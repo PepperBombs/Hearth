@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=65"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hearth"
+version = "0.1.0.dev0"
+description = "Local-first personal server core"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "mcp>=2.4.1,<3",
+  "jsonschema>=4.26,<5",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=9,<10",
+  "mypy>=2.5,<3",
+  "ruff>=0.17.8,<0.18",
+  "types-jsonschema>=4.26,<5",
+]
+
+[project.scripts]
+hearth-owner = "hearth.owner_cli:main"
+hearth-mcp = "hearth.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+hearth = ["migrations/*.sql"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+# Maintained separately; kept in their original style.
+extend-exclude = ["src/hearth/adapters", "tests/test_markdown.py", "tests/test_portable.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.mypy]
+files = ["src", "tests"]
+python_version = "3.11"
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+[[tool.mypy.overrides]]
+module = "hearth.*"
+disallow_untyped_defs = true
+disallow_any_generics = true
+warn_return_any = true
