@@ -1,0 +1,1703 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#FFFFFF">
+<title>Hearth 演示</title>
+<link rel="icon" id="favicon" href="data:,">
+<style>
+:root {
+  --ground: #F3F4F6; --surface: #FFFFFF; --raised: #FFFFFF; --ink: #17181C; --sec: #50545C; --ter: #696D75;
+  --hair: #E5E7EA; --fill: #EDEFF2; --hover: #F6F7F9; --accent: #EE7A2B; --on-accent: #22130A; --mark: rgba(238, 122, 43, .24);
+  --green: #1D6A4C; --plum: #7A4568; --danger: #B3261E; --veil: rgba(20, 22, 28, .34);
+  --float: 0 0 0 .5px rgba(20, 24, 32, .08), 0 2px 6px rgba(20, 24, 32, .05), 0 12px 32px -8px rgba(20, 24, 32, .18);
+  --font: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --t13: 13px; --t14: 14px; --t15: 15px; --t17: 17px; --t22: 22px;
+  --spring: cubic-bezier(.3, 1.18, .4, 1); --push: cubic-bezier(.25, .9, .3, 1);
+  --h: 100dvh; --side: 228px; --list: 408px; --focus: var(--ink);
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --ground: #0E0F11; --surface: #17181B; --raised: #222428; --ink: #ECEDEF; --sec: #B5B9C0; --ter: #9095A0;
+  --hair: #2A2C31; --fill: #282A2F; --hover: #1E2024; --mark: rgba(238, 122, 43, .36);
+  --green: #7FCBA8; --plum: #D6A8C8; --danger: #FF9A8F; --veil: rgba(0, 0, 0, .58);
+  --float: 0 0 0 .5px rgba(255, 255, 255, .1), 0 12px 36px -8px rgba(0, 0, 0, .7);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { background: var(--ground); color: var(--ink); font: 400 15px/1.6 var(--font); -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+h1, h2, h3, p, ul, ol, dl, dd, fieldset, figure { margin: 0; padding: 0; border: 0; }
+ul, ol { list-style: none; }
+a { color: inherit; text-decoration: none; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; text-align: inherit; }
+[hidden] { display: none !important; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+h1:focus-visible, h2:focus-visible, [tabindex="-1"]:focus-visible { outline: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.i { width: 22px; height: 22px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.i.s { width: 18px; height: 18px; stroke-width: 1.9; }
+.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.num { font-variant-numeric: tabular-nums; }
+mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1px; margin: 0 -1px; }
+
+/* ---------- frame ---------- */
+#app { height: var(--h); position: relative; display: flex; overflow: hidden; }
+.side { width: var(--side); flex: none; display: flex; flex-direction: column; padding: 14px 10px 12px; gap: 2px; overflow-y: auto; scrollbar-width: none; }
+.brand { display: flex; align-items: center; justify-content: space-between; min-height: 36px; padding: 0 0 0 10px; margin-bottom: 10px; font-size: var(--t17); font-weight: 600; letter-spacing: -.01em; }
+.go { display: flex; align-items: center; gap: 11px; min-height: 38px; padding: 0 10px; border-radius: 10px; font-weight: 500; width: 100%; }
+.go .cut { flex: 1; }
+.go:hover { background: color-mix(in srgb, var(--fill) 60%, transparent); }
+.go[aria-current] { background: var(--fill); }
+.go .tile { margin: 0 -1px; }
+.side hr { border: 0; border-top: 1px solid var(--hair); margin: 10px; width: auto; }
+.side .label { font-size: var(--t13); color: var(--ter); padding: 0 10px 4px; }
+.side .push { flex: 1; min-height: 12px; }
+.demo { font-size: var(--t13); color: var(--ter); min-height: 28px; padding: 0 8px; border-radius: 8px; white-space: nowrap; position: relative; }
+.demo:hover { color: var(--ink); }
+.side .demo { text-align: left; padding: 0 10px; }
+.page { flex: 1; min-width: 0; position: relative; background: var(--surface); margin: 8px 8px 8px 0; border-radius: 16px; overflow: hidden; box-shadow: 0 0 0 1px var(--hair); display: flex; flex-direction: column; }
+.view { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--hair) transparent; }
+.icon { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none; }
+.icon:hover { background: var(--fill); }
+.icon[aria-pressed="true"], .icon[aria-expanded="true"] { background: var(--fill); }
+.rail .side { width: 60px; align-items: stretch; }
+.rail .side .cut, .rail .brand span, .rail .side .label { display: none; }
+.rail .brand { padding: 0; justify-content: center; }
+.rail .go { justify-content: center; padding: 0; }
+.rail .side .demo { padding: 0; text-align: center; font-size: var(--t13); line-height: 1.3; white-space: normal; }
+
+.head { display: flex; align-items: center; gap: 2px; min-height: 52px; padding: 8px 10px 4px 18px; flex: none; }
+.head h1 { font-size: var(--t17); font-weight: 600; letter-spacing: -.01em; }
+.head .push { flex: 1; }
+.btn { min-height: 34px; padding: 0 12px; border-radius: 10px; font-weight: 500; font-size: var(--t14); display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; background: var(--fill); }
+.btn:hover { background: color-mix(in srgb, var(--fill) 88%, var(--ink)); }
+.btn.go1 { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.go1:hover { background: color-mix(in srgb, var(--accent) 90%, #fff); }
+.btn.bare { background: none; }
+.btn.bare:hover { background: var(--fill); }
+.btn.danger { color: var(--danger); }
+.btn:disabled { opacity: .45; cursor: default; }
+.link { font-weight: 500; text-decoration: underline; text-decoration-color: var(--hair); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+.link:hover { text-decoration-color: currentColor; }
+
+/* ---------- 我的数据 ---------- */
+.data { flex-direction: row; }
+.list { width: var(--list); flex: none; display: flex; flex-direction: column; min-height: 0; position: relative; }
+.grip { width: 9px; margin: 0 -4px; flex: none; cursor: col-resize; position: relative; z-index: 2; touch-action: none; }
+.grip::after { content: ""; position: absolute; inset: 0 4px; background: var(--hair); transition: background .15s; }
+.grip:hover::after, .grip:focus-visible::after { background: var(--ter); }
+.grip:focus-visible { outline: none; }
+.find { display: flex; align-items: center; gap: 8px; margin: 2px 14px 0; padding: 0 4px 0 11px; height: 38px; border-radius: 11px; background: var(--fill); }
+.find:focus-within { box-shadow: 0 0 0 2px var(--ink); }
+.find .i { color: var(--ter); }
+.find input { flex: 1; min-width: 0; border: 0; background: none; outline: none; height: 100%; padding: 0; }
+.find input::-webkit-search-cancel-button { display: none; }
+.find .icon { width: 30px; height: 30px; border-radius: 8px; }
+.find .icon .i { color: var(--ink); }
+.find .icon.on .i { color: var(--accent); }
+::placeholder { color: var(--ter); opacity: 1; }
+.tabs { display: flex; gap: 1px; overflow-x: auto; scrollbar-width: none; padding: 8px 14px 6px; flex: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { flex: none; height: 30px; padding: 0 9px; border-radius: 9px; font-size: var(--t14); color: var(--sec); white-space: nowrap; }
+.tab:hover { background: var(--hover); }
+.tab[aria-pressed="true"] { background: var(--fill); color: var(--ink); font-weight: 600; }
+.filters { padding: 6px 18px 12px; border-bottom: 1px solid var(--hair); display: grid; gap: 8px; }
+.facet { display: grid; grid-template-columns: 3.6em 1fr; align-items: start; }
+.facet legend { float: left; font-size: var(--t13); color: var(--ter); line-height: 28px; }
+.opts { display: flex; flex-wrap: wrap; gap: 4px; }
+.opt { min-height: 28px; padding: 0 10px; border-radius: 9px; font-size: var(--t14); color: var(--sec); }
+.opt:hover { background: var(--hover); }
+.opt[aria-pressed="true"] { background: var(--fill); color: var(--ink); font-weight: 600; }
+.meta { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 10px 0 18px; font-size: var(--t13); color: var(--ter); flex: none; }
+.meta .push { flex: 1; }
+.meta button { min-height: 28px; padding: 0 8px; border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; }
+.meta button:hover { background: var(--hover); color: var(--ink); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 18px 4px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 6px 0 11px; border-radius: 14px; border: 1px solid var(--hair); font-size: var(--t13); max-width: 100%; }
+.chip:hover { border-color: var(--ter); }
+.chip .i { width: 15px; height: 15px; color: var(--ter); }
+.group { position: sticky; top: 0; z-index: 1; background: var(--surface); font-size: var(--t13); font-weight: 500; color: var(--ter); padding: 10px 18px 5px; }
+.row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; margin: 0 8px; padding: 8px 10px; border-radius: 10px; position: relative; }
+.row:hover { background: var(--hover); }
+.row[aria-current] { background: var(--fill); }
+.row[aria-current]::after { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 2px; background: var(--accent); }
+.row .lead { color: var(--sec); display: grid; place-items: center; align-self: start; margin-top: 1px; }
+.row .t { font-weight: 500; line-height: 1.5; display: block; }
+.row .c { font-size: var(--t13); color: var(--ter); line-height: 1.5; display: block; }
+.row .end { font-size: var(--t13); color: var(--ter); text-align: right; align-self: start; line-height: 22.5px; display: grid; justify-items: end; }
+.row .marks { display: flex; gap: 5px; height: 19px; align-items: center; }
+.row .marks .i { width: 16px; height: 16px; stroke-width: 1.9; }
+.ask { color: var(--plum); } .shared { color: var(--green); }
+.box { width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 1.6px var(--ter); display: grid; place-items: center; color: transparent; }
+.box .i { width: 14px; height: 14px; stroke-width: 2.6; }
+[aria-checked="true"] .box { background: var(--accent); box-shadow: none; color: var(--on-accent); }
+.pick { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 5; background: var(--raised); border-radius: 16px; box-shadow: var(--float); display: flex; align-items: center; padding: 6px; gap: 2px; font-size: var(--t14); }
+.pick > span { flex: 1; padding-left: 10px; font-weight: 500; white-space: nowrap; }
+.blank { padding: 56px 32px; text-align: center; color: var(--sec); display: grid; gap: 14px; justify-items: center; }
+.blank .i { width: 30px; height: 30px; stroke-width: 1.3; color: var(--ter); }
+.blank strong { font-weight: 600; color: var(--ink); display: block; }
+
+/* ---------- detail ---------- */
+.detail { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface); }
+.detail .head { padding: 8px 14px 4px 44px; gap: 6px; }
+.detail .head .kind { font-size: var(--t13); color: var(--ter); display: flex; align-items: center; gap: 7px; min-width: 0; }
+.detail .head .back { display: none; }
+.doc { max-width: 700px; padding: 14px 44px 72px; }
+.doc > h1 { font-size: var(--t22); line-height: 1.45; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere; text-wrap: pretty; }
+.state { margin-top: 8px; color: var(--sec); }
+.state.un { color: var(--plum); } .state.yes { color: var(--green); }
+.body { font-size: var(--t17); line-height: 1.85; margin-top: 22px; overflow-wrap: anywhere; }
+.body h2 { font-size: var(--t17); font-weight: 600; margin: 22px 0 4px; } .body h2:first-child { margin-top: 0; }
+.body h2.top { font-size: var(--t17); }
+.body p + p { margin-top: 10px; }
+.body li { padding-left: 1.1em; position: relative; } .body li::before { content: ""; position: absolute; left: 2px; top: .82em; width: 5px; height: 5px; border-radius: 50%; background: var(--ter); }
+.body.sheeted { font-size: var(--t15); line-height: 1.6; overflow-x: auto; }
+.body table { border-collapse: collapse; min-width: 60%; } .body th { text-align: left; font-weight: 500; color: var(--ter); font-size: var(--t13); } .body th, .body td { padding: 8px 24px 8px 0; border-bottom: 1px solid var(--hair); white-space: nowrap; }
+.why { color: var(--sec); font-size: var(--t15); line-height: 1.75; margin-top: 10px; }
+.why b { font-weight: 500; color: var(--ter); font-size: var(--t13); margin-right: 10px; }
+.mine { color: var(--plum); font-size: var(--t15); margin-top: 10px; } .mine small { display: block; font-size: var(--t13); color: var(--ter); }
+.props { margin-top: 28px; border-top: 1px solid var(--hair); }
+.props > div { display: grid; grid-template-columns: 5em minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--hair); }
+.props dt { color: var(--ter); font-size: var(--t14); line-height: 24px; }
+.props dd p + p { margin-top: 4px; }
+.sec { margin-top: 30px; }
+.sec > h2 { font-size: var(--t14); font-weight: 600; margin-bottom: 4px; display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
+.rel { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 11px; align-items: center; min-height: 42px; margin: 0 -10px; padding: 5px 10px; border-radius: 10px; }
+.rel:hover { background: var(--hover); }
+.rel .i { color: var(--sec); } .rel time, .rel small { font-size: var(--t13); color: var(--ter); }
+.rel.lost { color: var(--ter); } .rel.lost:hover { background: none; }
+.ver { padding: 10px 0; border-bottom: 1px solid var(--hair); }
+.ver small { font-size: var(--t13); color: var(--ter); display: block; margin-bottom: 2px; }
+.ver ins { text-decoration: none; background: color-mix(in srgb, var(--green) 20%, transparent); border-radius: 3px; } .ver del { color: var(--ter); text-decoration-thickness: 1px; }
+.says { display: grid; gap: 14px; }
+.says > div { display: grid; grid-template-columns: 4em minmax(0, 1fr); gap: 10px; font-size: var(--t15); line-height: 1.75; }
+.says b { font-weight: 500; color: var(--ter); font-size: var(--t13); line-height: 26px; }
+.foot { margin-top: 26px; color: var(--ter); font-size: var(--t14); }
+
+/* ---------- 聊天 ---------- */
+.chat .head { border-bottom: 1px solid transparent; gap: 10px; padding-left: 18px; min-height: 60px; }
+.who { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.who h1 { font-size: var(--t17); }
+.log { display: flex; flex-direction: column; gap: 14px; padding: 18px 24px 20px; }
+.log > :first-child { margin-top: auto; }
+.log > * { width: 100%; max-width: 680px; margin-inline: auto; flex: none; }
+.me { display: flex; justify-content: flex-end; } .me span.b { background: var(--fill); border-radius: 18px 18px 6px 18px; padding: 8px 15px; max-width: 80%; font-size: 16px; }
+.ember { font-size: 16px; line-height: 1.75; max-width: 680px; }
+.ember + .ember { margin-top: -6px; }
+.refs { margin-top: 8px; display: grid; gap: 6px; justify-items: start; }
+.ref { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 11px; align-items: center; border: 1px solid var(--hair); border-radius: 13px; padding: 7px 14px 7px 11px; max-width: min(100%, 420px); min-height: 44px; line-height: 1.45; font-size: var(--t15); }
+.ref:hover { background: var(--hover); } .ref .i { color: var(--sec); }
+.ref small { display: block; font-size: var(--t13); color: var(--ter); }
+.wait { display: flex; gap: 5px; height: 28px; align-items: center; } .wait i { width: 6px; height: 6px; border-radius: 50%; background: var(--ter); animation: beat 1s infinite alternate ease-in-out; } .wait i:nth-child(2) { animation-delay: .2s; } .wait i:nth-child(3) { animation-delay: .4s; }
+@keyframes beat { from { opacity: .3; } }
+.fresh { animation: rise .24s var(--push) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+/* Hearth's own voice: ruled, sealed, never a bubble */
+.hearth { border: 1.5px solid var(--ink); border-radius: 6px; max-width: 440px; margin-left: max(0px, calc((100% - 680px) / 2)); }
+.hearth header { display: flex; align-items: center; gap: 8px; background: var(--ink); color: var(--surface); padding: 5px 12px; font-size: var(--t13); font-weight: 600; }
+.hearth div { padding: 10px 13px 4px; } .hearth p { line-height: 1.6; } .hearth p + p { color: var(--sec); font-size: var(--t14); margin-top: 2px; }
+.hearth .link { display: inline-flex; align-items: center; min-height: 40px; }
+.talk { flex: none; padding: 0 24px 16px; } .talk > * { max-width: 680px; margin-inline: auto; }
+.offers { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 10px; }
+.offer { min-height: 34px; padding: 5px 13px; border-radius: 17px; border: 1px solid var(--hair); font-size: var(--t14); line-height: 1.4; background: var(--surface); }
+.offer:hover { background: var(--hover); border-color: var(--ter); }
+.composer { display: flex; align-items: flex-end; gap: 4px; background: var(--raised); border-radius: 22px; box-shadow: var(--float); padding: 4px 4px 4px 16px; }
+.composer:focus-within { box-shadow: 0 0 0 2px var(--ink); }
+.composer textarea { flex: 1; min-width: 0; border: 0; background: none; resize: none; outline: none; padding: 6px 0; height: 36px; max-height: 120px; line-height: 24px; font-size: 16px; }
+.send { width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; flex: none; }
+.capture { display: flex; justify-content: space-between; align-items: center; font-weight: 500; font-size: var(--t14); padding: 0 4px 6px 16px; } .capture button { min-height: 32px; padding: 0 10px; color: var(--sec); }
+.fox { position: relative; flex: none; } .fx, .fx-group { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fx-group { transition: transform .3s var(--spring); }
+.fx-flameM { animation: sway 3.2s ease-in-out infinite alternate; } .fx-flameL, .fx-flameR { animation: sway 2.7s -1s ease-in-out infinite alternate-reverse; }
+.fx-eyeL, .fx-eyeR { animation: blink 5.6s infinite; }
+@keyframes sway { from { transform: rotate(-4deg); } to { transform: rotate(5deg); } }
+@keyframes blink { 0%, 95.5%, 100% { transform: none; } 97%, 98% { transform: scaleY(.08); } }
+.thinking .fx-group { transform: rotate(-9deg); } .thinking .fx-flameM { animation-duration: .5s; }
+.listening .fx-group { transform: rotate(6deg); }
+
+/* ---------- Spaces ---------- */
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 28px 22px; padding: 14px 18px 60px; max-width: 1180px; }
+.cover { position: relative; }
+.cover > a, .cover > .new { display: block; width: 100%; }
+.face { display: block; aspect-ratio: 4 / 3; border-radius: 18px; overflow: hidden; position: relative; transition: transform .25s var(--spring); }
+.cover > a:hover .face { transform: translateY(-2px); }
+.cover > a:focus-visible, .cover > .new:focus-visible { outline: none; } .cover > a:focus-visible .face, .cover > .new:focus-visible .face { outline: 2px solid var(--ink); outline-offset: 2px; }
+.face svg { width: 100%; height: 100%; display: block; }
+.cover .cap { display: grid; padding: 9px 44px 0 2px; } .cover .cap b { font-weight: 600; } .cover .cap small { font-size: var(--t13); color: var(--ter); }
+.cover .pin { position: absolute; right: -4px; bottom: 2px; } .pin[aria-pressed="true"] { background: none; } .pin[aria-pressed="true"] .i { fill: currentColor; }
+.new .face { box-shadow: inset 0 0 0 1px var(--hair); display: grid; place-items: center; color: var(--sec); } .new .face .i { width: 28px; height: 28px; }
+.tile { width: 24px; height: 24px; flex: none; display: block; border-radius: 7px; }
+
+.world { flex: 1; min-height: 0; display: flex; background: var(--w-ground); color: var(--w-ink); --focus: var(--w-ink); transition: background-color .3s; }
+.room { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.room .head .icon:hover, .room .btn.bare:hover { background: color-mix(in srgb, var(--w-ink) 12%, transparent); }
+.room .icon[aria-pressed="true"] { background: color-mix(in srgb, var(--w-ink) 14%, transparent); }
+.room .head .demo { color: var(--w-soft); }
+.in { max-width: 1000px; margin: 0 auto; padding: 6px 40px 80px; }
+.in > .title, .split .title { margin-bottom: 14px; } .title h1 { font-size: 30px; line-height: 1.3; font-weight: 600; letter-spacing: -.02em; overflow-wrap: anywhere; } .title p { color: var(--w-soft); }
+.w-btn { min-height: 36px; padding: 0 15px; border-radius: 18px; background: var(--w-accent); color: var(--w-on-accent); font-weight: 600; white-space: nowrap; }
+.w-btn.ghost { background: none; color: var(--w-ink); box-shadow: inset 0 0 0 1.5px var(--w-ink); }
+.add { display: grid; gap: 10px; } .add .ln { display: flex; align-items: center; gap: 8px; border-bottom: 1.5px solid var(--w-ink); }
+.add input:not([type=radio]) { flex: 1; min-width: 0; height: 46px; border: 0; background: none; outline: none; font-size: 16px; } .add ::placeholder, .hunt ::placeholder { color: var(--w-soft); }
+.add .ln:focus-within { box-shadow: 0 1.5px 0 var(--w-accent); }
+.moods { display: flex; flex-wrap: wrap; margin-left: -8px; } .moods label { position: relative; min-height: 36px; padding: 0 8px; display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: var(--t14); } .moods input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.moods i { width: 16px; height: 11px; border-radius: 2px; rotate: -8deg; box-shadow: inset 0 0 0 1px rgba(40, 20, 25, .3); } .moods label:has(:checked) { font-weight: 600; text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 2px; } .moods label:has(:focus-visible) { outline: 2px solid var(--w-ink); border-radius: 8px; }
+.hunt { display: flex; align-items: center; gap: 8px; margin-top: 20px; border-bottom: 1px solid var(--w-rule); } .hunt input { flex: 1; min-width: 0; height: 44px; border: 0; background: none; outline: none; font-size: 16px; } .hunt:focus-within { border-color: var(--w-ink); }
+.rows > li { padding: 12px 0 4px; border-bottom: 1px solid var(--w-rule); } .rows .t { font-size: var(--t17); line-height: 1.55; } .rows .used { color: var(--w-soft); text-decoration: line-through; text-decoration-thickness: 1px; }
+.rows .ft { display: flex; align-items: center; flex-wrap: wrap; gap: 0 14px; color: var(--w-soft); font-size: var(--t14); } .rows .ft button { min-height: 38px; min-width: 38px; color: var(--w-ink); text-align: center; } .rows .ft .push { flex: 1; } .rows .ft select { min-height: 38px; background: none; border: 0; padding: 0; color: inherit; } .rows option { color: #17181C; background: #fff; }
+.none { padding: 24px 0; color: var(--w-soft); }
+.split { display: grid; gap: 22px; }
+/* jar */
+.stage { position: relative; height: 344px; } .jarbox { position: absolute; left: 50%; bottom: 0; width: 264px; height: 282px; margin-left: -132px; } .jarbox svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.note.new { animation: fall .5s cubic-bezier(.5, 0, .8, .6) both; } @keyframes fall { from { translate: 0 -260px; opacity: .3; } }
+.slip { position: absolute; left: 50%; top: -42px; width: 78px; height: 128px; margin-left: -39px; background: var(--w-paper); color: var(--w-paper-ink); border-radius: 2px; box-shadow: 0 1px 2px rgba(40, 20, 25, .25); rotate: -4deg; touch-action: none; cursor: grab; display: flex; justify-content: center; padding-top: 12px; font-weight: 600; transition: transform .3s var(--spring); } .slip.held { cursor: grabbing; transition: none; }
+.hint { position: absolute; top: 6px; left: 0; width: calc(50% - 56px); color: var(--w-soft); font-size: var(--t14); line-height: 1.5; text-align: right; }
+.paper { background: var(--w-paper); color: var(--w-paper-ink); border-radius: 4px; box-shadow: 0 1px 1px rgba(40, 20, 25, .08), 0 16px 34px -14px rgba(40, 20, 25, .4); padding: 22px 20px 8px; --focus: var(--w-paper-ink); } .stage .paper { position: absolute; z-index: 2; left: 50%; top: 20px; width: min(330px, 100%); margin-left: calc(min(330px, 100%) / -2); rotate: -1.2deg; }
+.paper .big { font-size: var(--t22); line-height: 1.55; font-weight: 600; max-height: 180px; overflow: auto; text-wrap: pretty; } .acts { display: flex; flex-wrap: wrap; gap: 0 18px; margin-top: 12px; border-top: 1px solid rgba(60, 40, 45, .16); } .acts button { min-height: 44px; font-weight: 500; }
+/* balcony */
+.balcony { position: relative; margin: 0 -40px; } .plants { display: grid; grid-template-columns: repeat(auto-fit, minmax(158px, 1fr)); max-width: 1080px; padding: 0 28px; position: relative; } .plant { display: grid; justify-items: center; } .plant > button:first-child { width: 100%; display: block; } .plant svg { overflow: visible; width: 100%; max-width: 210px; height: 250px; display: block; margin: 0 auto; }
+.plank { padding: 12px 6px 22px; text-align: center; background: var(--w-floor); color: var(--w-floor-ink); width: 100%; border-top: 5px solid var(--w-rail); display: grid; gap: 2px; justify-items: center; } .plank b { font-weight: 600; font-size: var(--t17); } .plank small { font-size: var(--t13); } .plank button { min-height: 36px; margin-top: 6px; padding: 0 14px; border-radius: 18px; font-weight: 500; font-size: var(--t14); box-shadow: inset 0 0 0 1.5px currentColor; } .plank button.dry { background: var(--w-floor-ink); color: var(--w-floor); }
+.in.flush { min-height: 100%; display: flex; flex-direction: column; padding-bottom: 0; } .room > .scroll { overflow-x: hidden; } .flush .balcony { flex: 1; display: flex; flex-direction: column; } .flush .balcony::after { content: ""; flex: 1; min-height: 90px; background: var(--w-floor); box-shadow: 0 0 0 100vw var(--w-floor); clip-path: inset(0 -100vw); margin-top: -1px; }
+.plants { isolation: isolate; } .plank { position: relative; } .plank::before { content: ""; position: absolute; z-index: -1; top: -5px; bottom: 0; left: -100vw; right: -100vw; background: var(--w-floor); border-top: 5px solid var(--w-rail); }
+/* menu tags */
+.pegs { display: flex; gap: 18px; overflow-x: auto; padding: 26px 40px 22px; margin: 0 -40px; position: relative; scrollbar-width: none; } .peg { flex: none; width: 66px; height: 236px; background: var(--w-paper); color: var(--w-paper-ink); border-radius: 5px; writing-mode: vertical-rl; display: flex; align-items: center; justify-content: center; font-size: 27px; font-weight: 600; letter-spacing: .1em; position: relative; box-shadow: 0 10px 18px -8px rgba(30, 5, 0, .55); transform-origin: 50% -20px; transition: transform .28s var(--spring); --focus: var(--w-accent); padding-top: 14px; } .peg::before { content: ""; position: absolute; top: 9px; left: 50%; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--w-ground); } .peg::after { content: ""; position: absolute; top: -40px; left: 50%; height: 52px; border-left: 1.5px solid var(--w-soft); } .peg[aria-pressed="true"] { transform: translateY(12px); } .peg:hover { transform: rotate(1.4deg); } .peg[aria-pressed="true"]:hover { transform: translateY(12px); }
+.peg.blankpeg { background: none; box-shadow: inset 0 0 0 1.5px var(--w-soft); color: var(--w-ink); } .peg.blankpeg::before { display: none; }
+.tags { position: relative; } .tags::before { content: ""; position: absolute; top: 6px; left: -100vw; right: -100vw; height: 3px; background: var(--w-soft); opacity: .55; }
+.recipe { max-width: 620px; padding: 26px 28px 10px; font-size: var(--t17); line-height: 1.9; } .recipe h2 { font-size: var(--t22); font-weight: 600; margin-bottom: 8px; } .recipe q { display: block; quotes: "“" "”"; margin: 16px 0 4px; padding-left: 14px; border-left: 3px solid currentColor; } .recipe li { counter-increment: s; }
+/* court */
+.courtart { display: block; width: 100%; height: auto; } .score { position: relative; margin: 4px 0 22px; } .score p { position: absolute; inset: 0; display: grid; grid-template-columns: 40.300% 40.300%; justify-content: space-between; place-items: center; padding-bottom: 5%; font-size: 84px; font-weight: 600; line-height: 1; letter-spacing: -.04em; } .score small { position: absolute; bottom: 16%; left: 0; right: 0; display: grid; grid-template-columns: 40.300% 40.300%; justify-content: space-between; justify-items: center; font-size: var(--t14); font-weight: 500; }
+.sets > li { display: grid; grid-template-columns: 7.2em minmax(0, 1fr) auto; gap: 14px; align-items: center; border-bottom: 1px solid var(--w-rule); min-height: 60px; } .sets .pts { font-size: 24px; font-weight: 600; letter-spacing: -.02em; line-height: 1; } .sets .pts i { font-style: normal; opacity: .5; margin: 0 5px; font-weight: 400; } .sets small { display: block; color: var(--w-soft); font-size: var(--t13); } .sets button.t { display: block; width: 100%; min-height: 48px; }
+.lost-set { color: var(--w-soft); }
+.above { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; } .above .title { margin: 0; }
+/* talking to Ember about this Space */
+.panel { width: 340px; flex: none; background: var(--surface); color: var(--ink); border-left: 1px solid var(--hair); display: flex; flex-direction: column; min-height: 0; --focus: var(--ink); } .panel .log { padding: 10px 18px; } .panel .talk { padding: 0 14px 14px; } .panel .head { min-height: 52px; }
+
+/* ---------- sheets ---------- */
+dialog { border: 0; padding: 0; margin: auto; color: var(--ink); background: var(--raised); width: 440px; max-width: calc(100vw - 32px); max-height: calc(var(--h) - 48px); overflow: auto; border-radius: 22px; box-shadow: var(--float); overscroll-behavior: contain; --focus: var(--ink); }
+dialog::backdrop { background: var(--veil); }
+dialog[open] { animation: pop .22s var(--push); } @keyframes pop { from { opacity: 0; transform: translateY(12px) scale(.985); } }
+.sheet { padding: 22px 22px 18px; } .sheet h2 { font-size: var(--t17); font-weight: 600; line-height: 1.5; } .sheet h2 + p { margin-top: 4px; } .sheet p { color: var(--sec); } .sheet p + p { margin-top: 8px; }
+.sheet .ends { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; } .sheet .btn { min-height: 38px; padding: 0 16px; }
+.btn.kill { background: var(--danger); color: var(--raised); } .btn.kill:hover { background: color-mix(in srgb, var(--danger) 88%, var(--ink)); }
+.menu { display: grid; margin: 10px -10px 0; } .menu > button, .menu > a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 10px; border-radius: 10px; font-weight: 500; } .menu > :hover { background: var(--hover); } .menu .i { color: var(--sec); } .menu .danger, .menu .danger .i { color: var(--danger); } .menu small { font-weight: 400; font-size: var(--t13); color: var(--ter); display: block; line-height: 1.4; }
+.effects { margin-top: 14px; display: grid; gap: 14px; } .effects h3 { font-size: var(--t14); font-weight: 600; } .effects li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; align-items: center; min-height: 30px; font-size: var(--t14); color: var(--sec); } .effects .i { width: 18px; height: 18px; } .effects .tile { width: 20px; height: 20px; border-radius: 6px; }
+.form { display: grid; gap: 14px; margin-top: 14px; } .form label { display: grid; gap: 5px; font-size: var(--t13); color: var(--sec); } .form input, .form textarea, .form select { background: var(--fill); border: 0; border-radius: 11px; padding: 9px 12px; font-size: 16px; color: var(--ink); line-height: 1.6; width: 100%; outline: none; } .form textarea { min-height: 92px; resize: vertical; display: block; } .form :is(input, textarea, select):focus { box-shadow: 0 0 0 2px var(--ink); }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; background: var(--fill); border-radius: 12px; padding: 3px; margin-top: 14px; } .seg label { position: relative; min-height: 34px; display: grid; place-items: center; border-radius: 9px; cursor: pointer; font-size: var(--t14); } .seg input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; } .seg label:has(:checked) { background: var(--raised); font-weight: 600; box-shadow: 0 1px 3px rgba(20, 24, 32, .14); } .seg label:has(:focus-visible) { outline: 2px solid var(--ink); }
+dialog.official { border-radius: 8px; border: 2px solid var(--ink); width: 500px; } .official > header { background: var(--ink); color: var(--raised); padding: 12px 22px 13px; display: grid; grid-template-columns: 26px 1fr; gap: 0 12px; align-items: center; } .official > header .i { width: 26px; height: 26px; grid-row: span 2; } .official > header b { font-weight: 600; font-size: var(--t17); line-height: 1.45; } .official > header span { font-size: var(--t14); }
+.official dl { margin-top: 10px; } .official dl > div { display: grid; grid-template-columns: 5.4em 1fr; gap: 10px; padding: 9px 0; border-top: 1px solid var(--hair); } .official dt { color: var(--ter); font-size: var(--t14); line-height: 24px; } .official dd b { font-weight: 600; } .official .mine { margin-top: 4px; font-size: var(--t14); }
+.official .ends > * { flex: 1; border-radius: 6px; min-height: 46px; font-weight: 600; font-size: var(--t15); } .official .no { background: none; box-shadow: inset 0 0 0 1.5px var(--ink); } .official .yes { background: var(--green); color: var(--raised); } .official .yes:hover { background: color-mix(in srgb, var(--green) 88%, var(--ink)); } .official .later { display: block; margin: 8px auto 0; min-height: 40px; padding: 0 16px; color: var(--sec); }
+.toast { position: absolute; z-index: 30; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--surface); border-radius: 14px; padding: 4px 6px 4px 16px; display: flex; align-items: center; gap: 6px; width: max-content; max-width: calc(100% - 28px); font-size: var(--t14); line-height: 1.5; --focus: var(--surface); animation: rise .22s var(--push); } .toast span { padding: 6px 8px 6px 0; } .toast button { min-height: 36px; padding: 0 12px; font-weight: 600; white-space: nowrap; text-decoration: underline; text-underline-offset: 4px; }
+.notice { display: flex; align-items: center; gap: 12px; padding: 6px 10px 6px 18px; font-size: var(--t14); border-bottom: 1px solid var(--hair); flex: none; } .notice span { flex: 1; } .notice button { min-height: 36px; padding: 0 10px; font-weight: 500; }
+.pill, .hand, .scrim { display: none; }
+
+@media (min-width: 1200px) { .menuwall { display: grid; grid-template-columns: minmax(0, 540px) minmax(0, 1fr); gap: 32px; align-items: start; } .menuwall .pegs { margin-right: 0; padding-right: 6px; } .menuwall .recipe { margin-top: 38px; padding: 32px 34px 14px; } .menuwall .peg { width: 82px; height: 320px; font-size: 34px; } }
+@media (max-width: 1099px) and (min-width: 760px) { :root { --list: 316px; } .doc { padding-inline: 28px; } .detail .head { padding-left: 28px; } .in { padding-inline: 28px; } .balcony, .pegs { margin-inline: -28px; } .pegs { padding-inline: 28px; } .panel { width: 290px; } }
+@media (min-width: 1200px) { .split.two { grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); gap: 56px; } .two .stage { height: 440px; } .two .jarbox { width: 330px; height: 352px; margin-left: -165px; } .two .slip { width: 92px; height: 150px; margin-left: -46px; } .two .stage .paper { top: 56px; } }
+
+/* ---------- phone ---------- */
+@media (max-width: 759px) {
+  #app { background: var(--ground); }
+  .side { position: absolute; inset: 0 auto 0 0; width: 280px; padding: calc(18px + env(safe-area-inset-top)) 12px calc(16px + env(safe-area-inset-bottom)); visibility: hidden; transition: visibility 0s .28s; }
+  .side .brand { padding-left: 12px; } .side .fold { display: none; }
+  .go { min-height: 46px; font-size: 16px; gap: 13px; padding: 0 12px; border-radius: 13px; }
+  .page { position: absolute; inset: 0; margin: 0; border-radius: 0; box-shadow: none; transition: transform .28s var(--push), border-radius .28s; }
+  .drawer .side { visibility: visible; transition: none; }
+  .drawer .page { transform: translateX(280px); border-radius: 28px; box-shadow: var(--float); }
+  .drawer .scrim { display: block; position: absolute; inset: 0 0 0 280px; z-index: 40; background: color-mix(in srgb, var(--surface) 45%, transparent); }
+  .icon { width: 44px; height: 44px; border-radius: 14px; }
+  .hand { display: grid; }
+  .head { padding: calc(6px + env(safe-area-inset-top)) 6px 2px; min-height: 54px; }
+  .head h1 { font-size: var(--t17); }
+  .demo { min-height: 44px; } .btn { min-height: 44px; padding: 0 16px; font-size: var(--t15); border-radius: 13px; }
+  .data { display: block; } .list, .detail { position: absolute; inset: 0; width: 100%; } .grip { display: none; }
+  .list { transition: transform .28s var(--push); }
+  .detail { transform: translateX(100%); visibility: hidden; transition: transform .28s var(--push), visibility 0s .28s; z-index: 6; box-shadow: -1px 0 0 var(--hair); }
+  .data.open .detail { transform: none; visibility: visible; transition: transform .28s var(--push); } .data.open .list { transform: translateX(-18%); }
+  .detail .head { padding: calc(6px + env(safe-area-inset-top)) 6px 2px; gap: 2px; } .detail .head .back { display: grid; } .detail .head .btn { display: none; }
+  .find { height: 44px; margin-inline: 16px; border-radius: 14px; } .find input { font-size: 16px; } .find .icon { width: 44px; height: 44px; }
+  .find .icon:hover { background: none; }
+  .tabs { padding: 8px 16px 4px; gap: 2px; } .tab { height: 44px; padding: 0 12px; font-size: var(--t15); background: none; position: relative; z-index: 0; } .tab::before { content: ""; position: absolute; inset: 5px 0; border-radius: 11px; z-index: -1; } .tab[aria-pressed="true"], .tab:hover { background: none; } .tab[aria-pressed="true"]::before { background: var(--fill); }
+  .meta { padding: 0 10px 0 20px; min-height: 40px; } .meta button { min-height: 44px; padding: 0 10px; }
+  .chips { padding: 0 20px 2px; } .chip { min-height: 44px; padding: 0 10px 0 16px; border-radius: 22px; font-size: var(--t14); }
+  .group { padding: 10px 20px 5px; }
+  .row { margin: 0; padding: 10px 20px; border-radius: 0; column-gap: 14px; min-height: 64px; } .row .t { font-size: 16px; } .row[aria-current] { background: none; } .row[aria-current]::after { display: none; } .row:active { background: var(--fill); }
+  /* The floating bar owns a strip at the bottom. Scrollers stop above it, so nothing can rest underneath. */
+  .page { --bar: calc(80px + env(safe-area-inset-bottom)); }
+  .list > .scroll, .view > .scroll:not(.log), .room > .scroll, .detail:has(> .bottom) > .scroll { margin-bottom: var(--bar); -webkit-mask-image: linear-gradient(to top, transparent, #000 12px); mask-image: linear-gradient(to top, transparent, #000 12px); }
+  .panelled .room > .scroll { margin-bottom: 0; -webkit-mask-image: none; mask-image: none; }
+  .world:not(.panelled) .room:has(.flush) { background: linear-gradient(to top, var(--w-floor) calc(var(--bar) + 12px), var(--w-ground) 0); }
+  .list > .scroll { padding-bottom: 16px; }
+  .doc { padding: 10px 20px calc(28px + env(safe-area-inset-bottom)); max-width: none; } .props dt { font-size: var(--t14); } .rel { min-height: 50px; } .link { min-height: 44px; }
+  .textact { min-height: 44px; }
+  .bottom { position: absolute; z-index: 7; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); background: var(--raised); border-radius: 22px; box-shadow: var(--float); display: flex; padding: 6px; gap: 4px; } .bottom .btn { flex: 1 1 auto; background: none; border-radius: 16px; padding: 0 10px; } .bottom .btn.go1 { background: var(--accent); } .bottom .i { display: none; }
+  .pick { left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); border-radius: 22px; z-index: 12; } .pick .btn { padding: 0 11px; } .pick > span { padding-left: 12px; }
+  .pill { display: flex; position: absolute; z-index: 5; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--raised); border-radius: 28px; box-shadow: var(--float); padding: 5px; gap: 2px; transition: transform .28s var(--push); }
+  .pill a { min-width: 48px; height: 46px; border-radius: 23px; display: flex; align-items: center; justify-content: center; gap: 7px; font-weight: 600; font-size: var(--t14); white-space: nowrap; transition: background .2s; } .pill a[aria-current] { background: var(--fill); padding: 0 15px 0 13px; } .pill a.sp[aria-current] { padding: 0; } .pill .tile { width: 27px; height: 27px; border-radius: 8px; } .pill a:not([aria-current]) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .pill a.sp span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .nopill .pill { transform: translate(-50%, 90px); visibility: hidden; transition: transform .28s var(--push), visibility 0s .28s; }
+  .chat .head { padding-left: 6px; min-height: 60px; } .log { padding: 14px 18px; gap: 14px; }
+  .talk { padding: 0 14px calc(84px + env(safe-area-inset-bottom)); } .typing .talk { padding-bottom: 12px; } .typing .pill { display: none; }
+  .offers { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 2px 14px 10px; } .offer { flex: none; min-height: 44px; border-radius: 22px; padding: 5px 16px; font-size: var(--t15); }
+  .composer { border-radius: 26px; } .composer textarea { height: 44px; padding: 10px 0; } .send { width: 44px; height: 44px; } .capture button { min-height: 44px; }
+  .hearth .link { min-height: 44px; } .hearth { margin-left: 0; }
+  .shelf { grid-template-columns: 1fr 1fr; gap: 20px 14px; padding: 8px 16px 20px; } .face { border-radius: 20px; } .cover .pin { right: -8px; bottom: -2px; } .cover .cap { padding-right: 36px; }
+  .world { flex-direction: column; } .in { padding: 0 20px 24px; } .balcony, .pegs { margin-inline: -20px; } .pegs { padding-inline: 20px; } .title h1 { font-size: 28px; } .plants { grid-template-columns: 1fr 1fr; padding: 0; } .plant svg { height: clamp(140px, calc(var(--h, 100dvh) / 2 - 250px), 200px); } .flush .balcony::after { min-height: 0; }
+  .w-btn { min-height: 44px; border-radius: 22px; padding: 0 18px; } .plank button, .rows .ft button, .rows .ft select, .moods label { min-height: 44px; min-width: 44px; } .score p { font-size: 58px; }
+  .panel { width: 100%; border-left: 0; border-radius: 22px 22px 0 0; box-shadow: var(--float); padding: 10px 0 0; z-index: 4; } .panel .head, .panel .log { display: none; } .panel .talk { padding-bottom: calc(78px + env(safe-area-inset-bottom)); } .panel .lastline { padding: 4px 20px 10px; }
+  .sets > li { grid-template-columns: 5.6em minmax(0, 1fr) auto; }
+  dialog { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 26px 26px 0 0; } dialog[open] { animation: up .28s var(--push); } @keyframes up { from { transform: translateY(60%); } }
+  .sheet { padding: 22px 20px calc(18px + env(safe-area-inset-bottom)); } .sheet .ends > * { flex: 1; min-height: 48px; border-radius: 15px; } .menu > button, .menu > a { min-height: 50px; font-size: 16px; }
+  .seg label { min-height: 44px; } .filters { padding: 8px 0 0; border: 0; gap: 4px; } .facet { grid-template-columns: 1fr; } .facet legend { line-height: 24px; } .opt { min-height: 44px; padding: 0 14px; border-radius: 13px; font-size: var(--t15); }
+  .opts { margin-left: -4px; }
+  dialog.official { width: 100%; border-width: 3px 0 0; border-radius: 0; } .official > header { padding-inline: 20px; } .official dl > div { grid-template-columns: 5em 1fr; } .official .ends > * { min-height: 50px; border-radius: 6px; } .official .later { min-height: 44px; }
+  .toast { bottom: calc(88px + env(safe-area-inset-bottom)); } .toast button { min-height: 44px; } .notice button { min-height: 44px; }
+}
+@media (min-width: 760px) { .bottom, .lastline { display: none; } .offers .offer { min-height: 34px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::backdrop { animation: none !important; transition: none !important; } }
+.i.more { stroke-width: 2.8; }
+@media (max-width: 759px) { .view.data { overflow: clip; } }
+@media (max-width: 359px) { .chat .head { gap: 2px; } .chat .head .demo { padding-inline: 4px; } .chat .who h1 { font-size: 16px; } }
+button.row { width: calc(100% - 16px); text-align: left; }
+@media (max-width: 759px) { button.row { width: 100%; } .opt { box-shadow: inset 0 0 0 1px var(--hair); } .opts { gap: 8px; } .opt[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--ink); } .facet { margin-top: 8px; } }
+.score small span { max-width: 64%; }
+.hearth { overflow: clip; } .hearth > header { border-radius: 5px 5px 0 0; margin: -1px -1px 0; }
+/* a text action at the end of a line: its words, not its box, sit on the column edge */
+.textact { min-height: 34px; min-width: 44px; text-align: right; font-weight: 500; font-size: var(--t14); white-space: nowrap; }
+.textact:hover { text-decoration: underline; text-decoration-color: var(--ter); text-underline-offset: 4px; }
+.textact.danger { color: var(--danger); }
+@media (max-width: 759px) { .textact { min-height: 44px; font-size: var(--t15); } }
+.rows .ft button:last-child { text-align: right; }
+.rows .ft .do { display: flex; gap: 14px; margin-left: auto; }
+.rows .ft .do button:last-child { margin-left: -14px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <nav class="side" id="side" aria-label="主导航"></nav>
+  <main class="page" id="page">
+    <div class="notice" id="notice" role="status" hidden></div>
+    <div class="view" id="view"></div>
+    <nav class="pill" id="pill" aria-label="底部导航"></nav>
+  </main>
+  <button class="scrim" id="scrim" aria-label="关上侧栏" hidden></button>
+</div>
+<dialog id="sheet"></dialog>
+<div id="live" class="sr" aria-live="polite"></div>
+<script>
+'use strict';
+/* ===== Demo content. One fictional person, one collection. Every page reads these same objects. ===== */
+const DAY = 864e5;
+const AGENTS = { 阿码: { does: '写代码的 agent', vendor: '远山模型' }, 小账: { does: '管收据和账单的 agent', vendor: '北岸模型' } };
+const MOODS = [{ id: 'spark', label: '兴奋', tint: '#FFD28A' }, { id: 'calm', label: '平静', tint: '#BFE0D2' }, { id: 'odd', label: '有点怪', tint: '#D9C6F0' }, { id: 'shy', label: '有点怕', tint: '#C4D3E6' }];
+
+/* A Space is a definition plus entries. Definitions are data; one renderer reads them. */
+const TEMPLATES = {
+  jar: {
+    look: 'jar', name: '灵感罐', hue: 'mist', view: 'own', hideDone: false, line: '写下来，丢进去，想用时抽一张',
+    fields: [{ id: 'text', type: 'text', label: '灵感', hint: '想到什么，写一句' }],
+    words: { unit: '张', noun: '纸条', add: '放进去', draw: '抽一张', done: '用掉了', undone: '放回去', doneNote: '用过了', empty: '罐子还空着。先丢一句进来，半句也行。' },
+    samples: [{ text: '把阳台那把旧椅子漆成蓝的' }, { text: '写一封十年后才能拆的信' }, { text: '周末不看地图，坐到终点站' }, { text: '用剩饭做一次锅巴' }],
+  },
+  book: {
+    look: 'book', name: '没想通的', hue: 'ink', view: 'own', hideDone: false, line: '只记读到哪儿卡住了',
+    fields: [{ id: 'text', type: 'text', label: '没想通的地方', hint: '哪儿没想通' }, { id: 'book', type: 'text', label: '哪本书', hint: '哪本书（可以不写）', optional: true }],
+    words: { unit: '个', noun: '问题', add: '记下来', draw: '随便翻一个', done: '想通了', undone: '又不通了', doneNote: '想通了', empty: '一个问题都没有。读到卡住的时候再来。' },
+    samples: [{ text: '守灯人为什么一直不肯换新灯？', book: '灯塔修理手册' }, { text: '最后那条河，是真的还是他梦见的？', book: '慢河' }],
+  },
+  balcony: {
+    look: 'balcony', name: '阳台', hue: 'leaf', view: 'own', hideDone: false, line: '谁渴了，看叶子就知道',
+    fields: [{ id: 'name', type: 'text', label: '名字', hint: '它叫什么' }, { id: 'every', type: 'number', label: '几天浇一次', hint: '3' }, { id: 'place', type: 'text', label: '放在哪', hint: '放在哪（可以不写）', optional: true }],
+    words: { unit: '盆', noun: '植物', add: '搬上阳台', draw: null, act: '浇过水了', empty: '阳台空着。搬一盆上来吧。' }, samples: [],
+  },
+  menu: {
+    look: 'menu', name: '外婆的菜', hue: 'lacquer', view: 'own', hideDone: false, line: '按她的说法记，不改成食谱腔',
+    fields: [{ id: 'name', type: 'text', label: '菜名', hint: '她怎么叫这道菜' }, { id: 'steps', type: 'long', label: '怎么做', hint: '照她说的写' }, { id: 'say', type: 'text', label: '她的原话', hint: '她的原话（可以不写）', optional: true }],
+    words: { unit: '道', noun: '菜', add: '挂上去', draw: null, empty: '一块菜牌都没有。先挂一道吧。' }, samples: [],
+  },
+  court: {
+    look: 'court', name: '周四羽毛球', hue: 'court', view: 'own', hideDone: false, line: '每局比分和一句话',
+    fields: [{ id: 'with', type: 'text', label: '对面是谁', hint: '对面是谁' }, { id: 'us', type: 'number', label: '我们', hint: '21' }, { id: 'them', type: 'number', label: '对面', hint: '17' }, { id: 'note', type: 'text', label: '一句话', hint: '一句话（可以不写）', optional: true }],
+    words: { unit: '局', noun: '比赛', add: '记一局', draw: null, empty: '还没有比分。打完再来。' }, samples: [],
+  },
+};
+
+function seed() {
+  const now = Date.now();
+  const ago = (d, h = 15, m = 0) => d === 0 ? now - (h * 60 + m) * 6e4 : new Date(now - d * DAY).setHours(h, m, 0, 0); // for today: h hours and m minutes back
+  const items = {};
+  const put = (id, type, o) => { items[id] = { id, type, from: [], ...o }; };
+  const file = (id, name, kind, at, from, text) => put(id, 'file', { name, kind, at, from, text, paused: false });
+  const mem = (id, status, by, text, at, from, x = {}) => put(id, 'memory', { status, at, from, versions: [{ n: 1, text, at, by }], ...x });
+  const talk = (id, title, at, lines) => put(id, 'chat', { title, at, msgs: lines.map(([w, t, refs], i) => ({ id: id + '-' + i, w, t, refs, at: at + i * 7e4 })) });
+
+  /* sources and files */
+  file('src-docs', '「我的文稿」文件夹', 'folder', ago(96, 20, 10), [], '你在 9 月选了这个文件夹，允许 Hearth 读里面的文字文件。只读，不改动原文件。');
+  file('src-cal', '家里的日历', 'calendar', ago(61, 9, 5), [], '你接进来的日历。Hearth 能看到时间和标题，看不到别人的备注。\n\n最近被挪动过的安排：\n周二 9:30 供应商电话，挪到 15:00\n周三 10:00 看铺面，挪到 14:30\n周一 9:00 对账，挪到 16:00');
+  file('f-station', '窗边小站 项目笔记.md', 'md', ago(12, 16, 5), ['src-docs'], '# 窗边小站\n\n一家靠窗的小店，旧书和咖啡各占一半。先做一个店里自己用的小工具，记借书和寄存。\n\n## 现在知道的\n\n- 头一批人都在店里用，不在家用\n- 店里的网不稳，晚上七点以后最差\n- 店员只有两个人，一个不爱用手机\n\n## 想清楚的\n\n先做离线版，暂时不要账号。借书只记名字和日期，还书划掉。真有人要在家查，再想联网的事。\n\n不做外卖。杯子端出去就回不来，窗边也没有地方让骑手等。\n\n## 时间\n\n希望明年春天开门，最好赶在四月之前，那时候窗外的树刚发芽。\n\n## 还没想好\n\n- 寄存的书丢了算谁的\n- 要不要给老顾客留一格固定的架子\n- 店名会不会太像车站');
+  file('f-net', '店里网络测速.csv', 'csv', ago(14, 22, 40), ['src-docs'], '时间,下载 Mbps,断线次数\n10:00,48,0\n13:00,41,0\n16:00,37,1\n19:00,6,4\n20:00,4,7\n21:00,5,6');
+  file('f-lease', '和房东谈续租的要点.txt', 'txt', ago(9, 11, 20), ['src-docs'], '房东的意思：再签一年，每月涨两百，热水器他来换。\n\n我的底线：涨可以，热水器必须在签字之前换好；阳台的架子留着。\n\n他提到隔壁那间三月会空出来，面积大一点，没有阳台。');
+  file('f-boxes', '搬家纸箱报价.csv', 'csv', ago(16, 19, 15), ['src-docs'], '店家,小箱,大箱,备注\n街口五金,3.5,6,自己去拿\n老周搬运,4,7.5,送上门\n旧货市场,1.5,3,二手，有的潮');
+  file('f-grandma', '外婆的菜 口述整理.md', 'md', ago(33, 21, 30), ['src-docs'], '# 外婆的菜\n\n电话里记的，她说一句我写一句。\n\n## 清汤抄手\n\n她不叫馄饨，叫抄手。皮要薄到能看见手指。汤里只放虾皮、紫菜和一点猪油，不放味精，“虾皮就是味精”。\n\n## 雪菜烧豆腐\n\n豆腐先用盐水泡一刻钟，不容易碎。雪菜要挤干，不然发酸。\n\n## 梅干菜扣肉\n\n肉皮朝下煎，煎到响声变小就好了。蒸两个钟头，中间不许掀盖。\n\n## 糖芋头\n\n芋头去皮要戴手套。快好的时候放桂花，早放就苦。\n\n## 她反复说的\n\n火小一点，人别走开。');
+  file('f-court', '周四羽毛球队二〇二七年上半年场地预订与分摊说明（含春节停场、临时换馆和请假怎么补钱，三月修订第二稿）.pdf', 'pdf', ago(20, 20, 45), ['src-docs'], '每周四 19:30 到 21:30，两片场地。\n\n春节前后停两周，停场不收钱。\n\n临时换馆提前一天在群里说。请假要在当天中午前，过了中午照样分摊。\n\n每人每月先交一百二，月底多退少补。');
+  file('f-laptop', '笔记本电脑 购买收据.pdf', 'pdf', ago(362, 14, 12), ['src-docs'], '商品：14 寸笔记本电脑，银色\n数量：1\n金额：6,299 元\n保修：自购买日起一年，电池除外\n\n凭此收据和机身编号保修。');
+  file('f-health', '体检报告摘要 2026.pdf', 'pdf', ago(74, 10, 30), ['src-docs'], '总体正常。\n\n维生素 D 偏低，建议多晒太阳。\n\n过敏史：青霉素。就诊时请主动告诉医生。\n\n建议一年后复查视力。');
+  file('f-light', '灯塔修理手册 摘抄.md', 'md', ago(47, 23, 10), ['src-docs'], '# 灯塔修理手册\n\n- “灯不是给船看的，是给守灯的人看的。”\n- “旧灯费油，可是他知道它哪天会坏。”\n- 第三章：他把新灯的箱子当凳子坐了一整年。\n\n读到这里没想通：他为什么一直不肯换？');
+  file('f-water', '阳台浇水表.csv', 'csv', ago(28, 8, 20), ['src-docs'], '植物,几天一次,位置\n薄荷,2,栏杆上\n龟背竹,7,靠墙\n仙人柱,20,最晒的角落\n绿萝,5,架子顶层');
+  file('f-dunhuang', '2019 年去敦煌的行程.txt', 'txt', new Date(2019, 4, 2, 9, 0).getTime(), ['src-docs'], '5 月 2 日 夜班飞机，凌晨一点到。一夜没睡，以后不坐了。\n5 月 3 日 上午补觉，下午去看石窟。\n5 月 4 日 沙丘，鞋里全是沙。\n5 月 5 日 回程改成了白天的火车，窗外一直是戈壁，很好。');
+  file('f-letter', '给十年后的自己.txt', 'txt', new Date(2021, 11, 31, 23, 40).getTime(), ['src-docs'], '你要是还在上班，就去把那家靠窗的店开了吧。\n\n要是已经开了，记得留一个位置给自己坐。');
+
+  /* conversations */
+  talk('c-meet', '上午的会能不能挪', ago(8, 10, 36), [['me', '周二上午那个供应商电话帮我挪一下，下午三点吧。'], ['ember', '挪好了，写在日历上。这是最近第三次把上午的会挪走，要不以后上午先别排？'], ['me', '先别下结论，这周是特殊。'], ['ember', '行，那我只当是个猜测，等你点头。']]);
+  talk('c-account', '窗边小站要不要做账号', ago(12, 16, 22), [['me', '借书要登记，是不是得做个账号？'], ['ember', '我不赞成。头一批人都站在店里，店里的网又撑不住。先记在店里那台机器上，够用了。'], ['me', '那有人想在家查呢？'], ['ember', '等真有人问第二次再说。'], ['me', '好，先做离线版，暂时不要账号。目标还是春天开门。']]);
+  talk('c-move', '续租还是搬走', ago(4, 18, 2), [['me', '纸箱有多大的？我量一下书。'], ['ember', '报价表里大箱是六十厘米。你是在准备搬家吗？'], ['me', '还没定，隔壁那间大一点，可是没有阳台。'], ['ember', '你那几盆植物怎么办，先想这个。'], ['me', '也是。先续一年吧，热水器换了再签。']]);
+  talk('c-grandma', '外婆的菜怎么记', ago(32, 20, 15), [['me', '我想把外婆的菜记下来，她说的跟网上的不一样。'], ['ember', '那就照她的说法记，别改成食谱腔。菜名也用她的叫法。'], ['me', '她管馄饨叫清汤抄手。'], ['ember', '记住了。']]);
+  talk('c-coffee', '咖啡和周四晚上', ago(20, 21, 0), [['me', '以后帮我点咖啡，不加糖。'], ['ember', '好。'], ['me', '还有周四晚上别排事，留给羽毛球。'], ['ember', '周四晚上空出来了。']]);
+  talk('c-now', '今天的聊天', ago(0, 1, 50), [['ember', '早。阿码想看「窗边小站」的一条决定，写交接要用。单子在 Hearth 那边，得你自己答。'], ['hearth', '', ['g-ama']], ['me', '我先看看。'], ['ember', '不急，它等着就行。']]);
+
+  /* memories */
+  mem('m-sugar', 'confirmed', 'you', '你喝咖啡不加糖。', ago(20, 21, 1), ['c-coffee']);
+  mem('m-thursday', 'confirmed', 'you', '周四晚上留给羽毛球，别排事。', ago(20, 21, 5), ['c-coffee', 'f-court']);
+  mem('m-morning', 'guess', 'ember', '你不喜欢上午开会。', ago(8, 10, 40), ['c-meet', 'src-cal'], { why: '最近三次上午的会，你都挪到了下午' });
+  mem('m-moving', 'guess', 'ember', '你在准备搬家。', ago(4, 18, 5), ['f-boxes', 'c-move'], { why: '你查过纸箱报价，又问了纸箱的尺寸' });
+  mem('m-warranty', 'agent', '小账', '你的旧笔记本这几天过保。', ago(2, 11, 30), ['f-laptop'], { why: '它说是从购买收据里看到的' });
+  mem('m-shrimp', 'confirmed', 'you', '外婆做菜不放味精，用虾皮提鲜。', ago(32, 20, 30), ['f-grandma']);
+  mem('m-chaoshou', 'confirmed', 'ember', '外婆管馄饨叫“清汤抄手”。', ago(32, 20, 22), ['f-grandma', 'c-grandma'], { confirmedAt: ago(32, 20, 25) });
+  mem('m-allergy', 'confirmed', 'ember', '你对青霉素过敏。', ago(74, 10, 35), ['f-health'], { confirmedAt: ago(73, 9, 0) });
+  mem('m-net', 'guess', 'ember', '店里的网晚上七点以后撑不住。', ago(14, 22, 45), ['f-net', 'f-station'], { why: '测速表里晚上断线最多，笔记里也提到了' });
+  mem('m-spring', 'confirmed', 'you', '你想让窗边小站在明年四月之前开门。', ago(12, 16, 30), ['f-station', 'c-account']);
+  mem('m-flight', 'guess', 'ember', '你怕坐夜班飞机。', ago(40, 12, 10), ['f-dunhuang'], { why: '旧行程里写着“以后不坐了”' });
+
+  /* decisions */
+  const dec = (id, title, status, at, from, versions, x = {}) => put(id, 'decision', { title, status, at, from, versions, ...x });
+  dec('d-offline', '窗边小站先做离线版', 'confirmed', ago(12, 16, 30), ['c-account', 'f-station'], [{ n: 1, text: '先做离线版，暂时不要账号。', why: '头一批人都在店里用，店里的网不稳。', at: ago(12, 16, 30), by: 'you' }], { private: '其实我也没把握客人会用。' });
+  dec('d-lease', '续租一年，不搬', 'confirmed', ago(9, 12, 0), ['f-lease', 'c-move'], [
+    { n: 1, text: '搬到隔壁那间，三月走。', why: '面积大一点。', at: ago(9, 12, 0), by: 'you' },
+    { n: 2, text: '再续租一年，热水器换好再签字。', why: '隔壁没有阳台，植物没地方放。', at: ago(4, 18, 20), by: 'you' }]);
+  dec('d-takeout', '店里不做外卖', 'confirmed', ago(12, 16, 50), ['f-station'], [{ n: 1, text: '不做外卖。', why: '杯子端出去就回不来，窗边也没有地方让骑手等。', at: ago(12, 16, 50), by: 'you' }]);
+  dec('d-shelf', '给老顾客留一格固定的架子', 'guess', ago(3, 9, 45), ['f-station'], [{ n: 1, text: '给老顾客留一格固定的架子。', why: '项目笔记的“还没想好”里提到过，Ember 觉得你倾向于留。', at: ago(3, 9, 45), by: 'ember' }]);
+
+  /* Spaces and what is inside them */
+  const space = (id, kind, at) => { const { samples, ...def } = JSON.parse(JSON.stringify(TEMPLATES[kind])); put(id, 'space', { def, at, history: [] }); };
+  const entry = (id, sp, at, values, x = {}) => put(id, 'entry', { space: sp, at, values, done: false, ...x });
+  space('sp-balcony', 'balcony', ago(28, 8, 30)); space('sp-menu', 'menu', ago(31, 20, 0)); space('sp-court', 'court', ago(55, 22, 0));
+  entry('e-mint', 'sp-balcony', ago(28, 8, 32), { name: '薄荷', every: '2', place: '栏杆上' }, { from: ['f-water'], last: ago(5, 8, 0), shape: 'leafy' });
+  entry('e-monstera', 'sp-balcony', ago(28, 8, 33), { name: '龟背竹', every: '7', place: '靠墙' }, { from: ['f-water'], last: ago(3, 8, 0), shape: 'broad' });
+  entry('e-cactus', 'sp-balcony', ago(28, 8, 34), { name: '仙人柱', every: '20', place: '最晒的角落' }, { from: ['f-water'], last: ago(6, 8, 0), shape: 'cactus' });
+  entry('e-pothos', 'sp-balcony', ago(28, 8, 35), { name: '绿萝', every: '5', place: '架子顶层' }, { from: ['f-water'], last: ago(1, 8, 0), shape: 'trail' });
+  entry('e-chaoshou', 'sp-menu', ago(31, 20, 5), { name: '清汤抄手', steps: '皮要薄到能看见手指。\n汤里放虾皮、紫菜和一点猪油，不放味精。\n水开下锅，浮起来再等半分钟。', say: '虾皮就是味精。' }, { from: ['f-grandma'] });
+  entry('e-tofu', 'sp-menu', ago(31, 20, 12), { name: '雪菜烧豆腐', steps: '豆腐先用盐水泡一刻钟。\n雪菜挤干，先炒香。\n豆腐下锅后少翻动。', say: '不挤干要发酸的。' }, { from: ['f-grandma'] });
+  entry('e-pork', 'sp-menu', ago(30, 19, 40), { name: '梅干菜扣肉', steps: '肉皮朝下煎，煎到响声变小。\n码进碗里，铺上梅干菜。\n蒸两个钟头，中间不许掀盖。', say: '你掀一次，我多等半个钟头。' }, { from: ['f-grandma'] });
+  entry('e-taro', 'sp-menu', ago(30, 19, 55), { name: '糖芋头', steps: '戴手套去皮，切滚刀块。\n小火煮到筷子能戳穿。\n快好的时候放桂花。', say: '早放就苦。' }, { from: ['f-grandma'] });
+  entry('e-m1', 'sp-court', ago(6, 21, 40), { with: '老周和小葵', us: '21', them: '17', note: '后场终于压住了' });
+  entry('e-m2', 'sp-court', ago(6, 21, 10), { with: '老周和小葵', us: '18', them: '21', note: '发球送了四分' });
+  entry('e-m3', 'sp-court', ago(13, 21, 30), { with: '两个新来的', us: '21', them: '9', note: '' });
+  entry('e-m4', 'sp-court', ago(20, 21, 35), { with: '阿远和他弟弟', us: '19', them: '21', note: '膝盖有点疼，下次先热身' });
+
+  /* grants */
+  const grant = (id, who, covers, purpose, at, x) => put(id, 'grant', { who, covers, purpose, at, state: 'allowed', until: null, ...x });
+  grant('g-ama', '阿码', [{ id: 'd-offline', v: 1 }], '写项目交接说明', ago(0, 2, 5), { state: 'pending' });
+  grant('g-receipt', '小账', [{ id: 'f-laptop', v: 1 }], '提醒你保修到期', ago(3, 9, 0), { until: now + 4 * DAY });
+  grant('g-notes', '阿码', [{ id: 'f-station', v: 1 }], '看懂要做什么', ago(11, 10, 0), { until: ago(10, 10, 0) });
+  grant('g-boxes', '小账', [{ id: 'f-boxes', v: 1 }, { id: 'f-lease', v: 1 }], '算搬家和续租哪个划算', ago(7, 13, 0), { until: now + 1 * DAY, revokedAt: ago(5, 9, 30) });
+
+  /* access records: who touched what, never the words themselves */
+  const log = (id, act, who, at, target, x = {}) => put(id, 'access', { act, who, at, target, ...x });
+  log('a1', 'read', '小账', ago(2, 11, 28), { id: 'f-laptop', type: 'file', v: 1 }, { grant: 'g-receipt' });
+  log('a2', 'read', '阿码', ago(11, 10, 14), { id: 'f-station', type: 'file', v: 1 }, { grant: 'g-notes' });
+  log('a3', 'denied', '阿码', ago(9, 15, 2), { id: 'f-station', type: 'file', v: 1 }, { grant: 'g-notes', why: '授权已经到期' });
+  log('a4', 'read', '小账', ago(6, 13, 20), { id: 'f-boxes', type: 'file', v: 1 }, { grant: 'g-boxes' });
+  log('a5', 'revoke', 'you', ago(5, 9, 30), { id: 'g-boxes', type: 'grant' });
+  log('a6', 'denied', '小账', ago(5, 9, 41), { id: 'f-lease', type: 'file', v: 1 }, { grant: 'g-boxes', why: '授权已经收回' });
+  log('a7', 'denied', '小账', ago(1, 16, 8), { id: 'f-health', type: 'file', v: 1 }, { why: '你从来没有允许过' });
+
+  return { v: 1, theme: 'auto', items, pins: ['sp-balcony', 'sp-menu'], live: 'c-now', ask: null, drawn: false };
+}
+
+/* ===== State, relations and the permission rules. No drawing in here. ===== */
+const KEY = 'hearth-v2-demo-1';
+let db, stored = true, storeWhy = '';
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+function parse(raw) {
+  try { const d = JSON.parse(raw); return d && d.v === 1 && d.items && Array.isArray(d.pins) ? d : null; } catch { return null; }
+}
+function load() {
+  try { localStorage.setItem(KEY + '-probe', '1'); localStorage.removeItem(KEY + '-probe'); } catch {
+    stored = false; storeWhy = '这个浏览器不让存东西。现在都能用，但刷新或关掉页面就没了。'; return seed();
+  }
+  const raw = localStorage.getItem(KEY);
+  if (!raw) return seed();
+  const d = parse(raw);
+  if (!d) storeWhy = '上次存的内容读不出来，只好从头开始。';
+  return d || seed();
+}
+function save() {
+  if (!stored) return;
+  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { stored = false; storeWhy = '浏览器的空间满了，新改动存不下。刷新后会丢。'; }
+}
+
+const get = (id) => db.items[id];
+const all = (type) => Object.values(db.items).filter((i) => !type || i.type === type);
+const last = (it) => it.versions[it.versions.length - 1];
+const versionOf = (it) => it.versions ? last(it).n : 1;
+const TYPE = { file: '文件与来源', chat: '对话', memory: '记忆', decision: '决定', space: 'Space 内容', entry: 'Space 内容', grant: '授权', access: '访问记录' };
+const NOUN = { file: '文件', chat: '对话', memory: '记忆', decision: '决定', space: 'Space', entry: 'Space 内容', grant: '授权' };
+const isSource = (it) => it.kind === 'folder' || it.kind === 'calendar';
+const nounOf = (it) => isSource(it) ? '来源' : NOUN[it.type] || TYPE[it.type];
+const groupOf = (it) => it.type === 'entry' ? 'space' : it.type;
+const entriesOf = (id) => all('entry').filter((e) => e.space === id).sort((a, b) => a.at - b.at);
+
+/* A grant is judged now, against what exists now. */
+function grantState(g, now = Date.now()) {
+  if (g.state === 'pending' || g.state === 'refused' || g.state === 'void') return g.state;
+  if (g.revokedAt) return 'revoked';
+  if (g.stoppedAt) return 'stopped';
+  if (now >= g.until) return 'expired';
+  if (g.covers.every((c) => !get(c.id))) return 'stopped';
+  if (g.covers.every((c) => !get(c.id) || versionOf(get(c.id)) !== c.v)) return 'outdated';
+  return 'open';
+}
+const covering = (id) => all('grant').filter((g) => g.covers.some((c) => c.id === id));
+const readable = (g, it) => grantState(g) === 'open' && g.covers.some((c) => c.id === it.id && c.v === versionOf(it));
+const readersOf = (it) => all('grant').filter((g) => readable(g, it));
+
+const derivedFrom = (id) => all().filter((i) => i.from.includes(id));
+const alive = (id, gone) => get(id) && !get(id).paused && !(gone && gone.has(id));
+const hasSource = (it, gone) => it.from.some((id) => alive(id, gone));
+/* Lost its evidence: it had some once, and none of it can be used any more. */
+const orphan = (it) => (it.type === 'memory' || it.type === 'decision') && it.from.length > 0 && !hasSource(it);
+const DELETABLE = { file: 1, chat: 1, memory: 1, decision: 1, space: 1, entry: 1 };
+
+/* The one place that works out what a deletion does. The sheet shows it; applyDelete carries it out. */
+function consequences(ids, removing = true) {
+  const picked = ids.map(get).filter((i) => i && (!removing || DELETABLE[i.type]));
+  const gone = new Set(picked.map((i) => i.id));
+  const inside = [];
+  if (removing) for (const p of picked) if (p.type === 'space') for (const e of entriesOf(p.id)) if (!gone.has(e.id)) { gone.add(e.id); inside.push(e); }
+  const goes = [];
+  if (removing) for (let more = true; more;) {
+    more = false;
+    for (const it of all()) {
+      if (gone.has(it.id) || !(it.type === 'memory' || it.type === 'decision') || it.status === 'confirmed') continue;
+      if (it.from.some((id) => gone.has(id)) && !hasSource(it, gone)) { gone.add(it.id); goes.push(it); more = true; }
+    }
+  }
+  const loses = all().filter((it) => !gone.has(it.id) && it.from.some((id) => gone.has(id)) && !hasSource(it, gone));
+  const live = all('grant').filter((g) => ['open', 'pending'].includes(grantState(g)) && g.covers.some((c) => gone.has(c.id)));
+  const left = (g) => g.covers.filter((c) => !gone.has(c.id) && get(c.id));
+  return { picked, inside, goes, loses, stops: live.filter((g) => !left(g).length), shrinks: live.filter((g) => left(g).length), gone, refused: ids.map(get).filter((i) => i && !DELETABLE[i.type]) };
+}
+const record = (act, who, x) => { const id = 'a-' + uid(); db.items[id] = { id, type: 'access', from: [], act, who, at: Date.now(), ...x }; return id; };
+function stopGrants(c, why) {
+  for (const g of c.stops) { if (g.state === 'pending') g.state = 'void'; else g.stoppedAt = Date.now(); g.stopWhy = why; }
+  for (const g of c.shrinks) g.covers = g.covers.filter((x) => !c.gone.has(x.id));
+}
+function applyDelete(ids) {
+  const c = consequences(ids), taken = [...c.gone].map(get), pins = db.pins.map((id, i) => [id, i]).filter(([id]) => c.gone.has(id)), live = c.gone.has(db.live) ? db.live : null;
+  stopGrants(c, '内容被你删掉了');
+  for (const id of c.gone) delete db.items[id];
+  db.pins = db.pins.filter((id) => !c.gone.has(id));
+  if (live) db.live = null;
+  const counts = {};
+  for (const t of taken) counts[nounOf(t)] = (counts[nounOf(t)] || 0) + 1;
+  record('delete', 'you', { counts });
+  return { c, undo() {
+    for (const t of taken) db.items[t.id] = t;
+    for (const [id, i] of pins) if (!db.pins.includes(id)) db.pins.splice(i, 0, id);
+    if (live && !db.live) db.live = live;
+    record('restore', 'you', { counts });
+  } };
+}
+function answerGrant(id, ok) {
+  const g = get(id);
+  if (!g || g.state !== 'pending') return 'gone';
+  if (g.covers.some((c) => !get(c.id) || versionOf(get(c.id)) !== c.v)) { g.state = 'void'; return 'void'; }
+  g.state = ok ? 'allowed' : 'refused'; g.answeredAt = Date.now();
+  if (ok) g.until = Date.now() + DAY;
+  record(ok ? 'grant' : 'refuse', 'you', { target: { id, type: 'grant' } });
+  return 'ok';
+}
+function revokeGrant(id) { const g = get(id); if (!g || grantState(g) !== 'open') return; g.revokedAt = Date.now(); record('revoke', 'you', { target: { id, type: 'grant' } }); }
+const DENY = { pending: '你还没回答', refused: '你没有给', void: '请求已经作废', revoked: '授权已经收回', stopped: '授权已经停掉', expired: '授权已经到期', outdated: '授权只管旧版本' };
+/* The demo's stand-in for an agent knocking. It gets only what the rules allow at this moment. */
+function tryRead(gid) {
+  const g = get(gid), got = [];
+  for (const c of g.covers) {
+    const it = get(c.id), ok = it && readable(g, it);
+    record(ok ? 'read' : 'denied', g.who, { target: { id: c.id, type: it ? it.type : c.type || 'file', v: ok ? c.v : it ? versionOf(it) : c.v }, grant: gid, ...(ok ? {} : { why: DENY[grantState(g)] || DENY.outdated }) });
+    if (ok) got.push(it);
+  }
+  return got;
+}
+function askAgain(gid) {
+  const g = get(gid), covers = g.covers.filter((c) => get(c.id)).map((c) => ({ id: c.id, v: versionOf(get(c.id)) })), id = 'g-' + uid();
+  db.items[id] = { id, type: 'grant', from: [], who: g.who, covers, purpose: g.purpose, at: Date.now(), state: 'pending', until: null };
+  return id;
+}
+function addVersion(id, text, why) {
+  const it = get(id), hit = all('grant').filter((g) => readable(g, it)), n = versionOf(it) + 1;
+  it.versions.push({ n, text, ...(why != null ? { why } : {}), at: Date.now(), by: 'you' });
+  it.status = 'confirmed'; it.confirmedAt = Date.now();
+  for (const g of covering(id)) if (g.state === 'pending') { g.state = 'void'; g.stopWhy = '内容改成了新版本'; }
+  return hit;
+}
+function pauseSource(id) { const it = get(id), c = consequences([id], false); stopGrants(c, '你停用了这个来源'); it.paused = true; return c; }
+
+/* Space edits change the definition only. Entries are never touched. */
+const EDITABLE = ['fields', 'hue', 'view', 'hideDone'];
+const EDITS = {
+  addField: (d, f) => { d.fields.push(clone(f)); }, dropField: (d, id) => { d.fields = d.fields.filter((f) => f.id !== id); },
+  hue: (d, x) => { d.hue = x; }, view: (d, x) => { d.view = x; }, hideDone: (d, x) => { d.hideDone = x; },
+};
+function editSpace(id, op, arg) { const s = get(id); s.history.push(clone(Object.fromEntries(EDITABLE.map((k) => [k, s.def[k]])))); s.history = s.history.slice(-20); EDITS[op](s.def, arg); }
+function undoSpace(id) { const s = get(id); Object.assign(s.def, s.history.pop()); }
+function createSpace(kind, change = {}) {
+  const { samples, ...def } = clone(TEMPLATES[kind]), id = 'sp-' + uid(), n = Date.now();
+  db.items[id] = { id, type: 'space', from: [], def: { ...def, ...change }, at: n, history: [] };
+  samples.forEach((values, i) => { const e = 'e-' + uid() + i; db.items[e] = { id: e, type: 'entry', from: [], space: id, values, done: false, at: n - (samples.length - i) * 1000 }; });
+  return id;
+}
+
+/* Ember's head is drawn once, strand by strand, onto a few offscreen layers.
+   Everything alive about the fox afterwards is a CSS transform on those layers. */
+const Ember = (() => {
+  const W = 400, H = 300, S = 1.25;
+  const FLAME_ROOT = [200, 128];
+
+  const rng = (a) => () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+  const noise = (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    return (hash(xi, yi) * (1 - u) + hash(xi + 1, yi) * u) * (1 - v)
+      + (hash(xi, yi + 1) * (1 - u) + hash(xi + 1, yi + 1) * u) * v;
+  };
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+  const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const css = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+
+  // shadow, mid, light
+  const FUR = {
+    orange: [[150, 56, 22], [236, 120, 42], [255, 178, 104]],
+    cream: [[190, 150, 132], [247, 233, 220], [255, 252, 246]],
+    dark: [[30, 18, 20], [66, 43, 41], [122, 90, 80]],
+    inner: [[112, 62, 56], [214, 168, 148], [250, 226, 206]],
+  };
+  const tone = (ramp, t) => t < 0.5 ? mix(ramp[0], ramp[1], clamp(t * 2)) : mix(ramp[1], ramp[2], clamp(t * 2 - 1));
+  const LIGHT = (() => { const v = [-0.42, -0.72, 0.56], l = Math.hypot(...v); return v.map((n) => n / l); })();
+
+  const layer = () => {
+    const c = document.createElement('canvas');
+    c.width = W * S; c.height = H * S;
+    const g = c.getContext('2d');
+    g.scale(S, S); g.lineCap = 'round';
+    return [c, g];
+  };
+
+  function hair(g, x, y, ang, len, w, col, bend) {
+    const mx = x + Math.cos(ang) * len * 0.55, my = y + Math.sin(ang) * len * 0.55;
+    g.strokeStyle = col; g.lineWidth = w;
+    g.beginPath(); g.moveTo(x, y);
+    g.quadraticCurveTo(mx, my, x + Math.cos(ang + bend) * len, y + Math.sin(ang + bend) * len);
+    g.stroke();
+  }
+
+  /* A soft body is a pile of ellipsoids. Strands are rooted on their visible surface,
+     lit by the surface normal, combed by a flow field, and painted back to front. */
+  function plush(g, seed, balls, opt) {
+    const R = rng(seed), out = [];
+    for (const b of balls) {
+      const [cx, cy, cz] = b.c, [rx, ry, rz] = b.r;
+      const base = opt.color(cx, cy, b, () => 0.5);
+      const gr = g.createRadialGradient(cx - rx * 0.3, cy - ry * 0.4, 2, cx, cy, Math.max(rx, ry));
+      gr.addColorStop(0, css(tone(base, 0.45))); gr.addColorStop(1, css(tone(base, 0.18)));
+      out.push({ z: cz - rz * 0.4, under: () => { g.fillStyle = gr; g.beginPath(); g.ellipse(cx, cy, rx * 0.95, ry * 0.95, 0, 0, 7); g.fill(); } });
+      const n = Math.round(b.n || rx * ry * 0.95);
+      for (let i = 0; i < n; i++) {
+        const nz = R() * 1.12 - 0.12, a = R() * 6.2832, q = Math.sqrt(Math.max(0, 1 - nz * nz));
+        const nx = q * Math.cos(a), ny = q * Math.sin(a);
+        const x = cx + nx * rx, y = cy + ny * ry, z = cz + nz * rz;
+        let hidden = false, near = 0;
+        for (const o of balls) {
+          if (o === b) continue;
+          const d = ((x - o.c[0]) / o.r[0]) ** 2 + ((y - o.c[1]) / o.r[1]) ** 2 + ((z - o.c[2]) / o.r[2]) ** 2;
+          if (d < 0.9) { hidden = true; break; }
+          if (o.c[2] >= cz) near = Math.max(near, 1 - (d - 0.9) / 0.7);
+        }
+        if (!hidden) out.push({ x, y, z, nx, ny, nz, b, near: clamp(near) });
+      }
+    }
+    out.sort((p, q) => p.z - q.z);
+    for (const p of out) {
+      if (p.under) { p.under(); continue; }
+      const lam = clamp(p.nx * LIGHT[0] + p.ny * LIGHT[1] + p.nz * LIGHT[2], -1, 1) * 0.5 + 0.5;
+      const clump = noise(p.x * 0.11 + 9, p.y * 0.11) - 0.5;
+      const ramp = opt.color(p.x, p.y, p.b, R);
+      let t = 0.06 + lam * 0.74 + clump * 0.3 + (R() - 0.5) * 0.24 - p.near * 0.2;
+      if (opt.shade) t += opt.shade(p.x, p.y, p.b);
+      const f = opt.comb(p.x, p.y, p.b);
+      const edge = 1 - clamp(p.nz);
+      const ang = Math.atan2(f[1] + p.ny * edge * 0.9, f[0] + p.nx * edge * 0.9) + clump * 1.1 + (R() - 0.5) * 0.7;
+      const len = (p.b.len || opt.len) * (0.65 + R() * 0.7) * (opt.long ? opt.long(p.x, p.y, p.b) : 1);
+      hair(g, p.x, p.y, ang, len, 0.7 + R() * 0.75, css(tone(ramp, clamp(t)), 0.92), (R() - 0.5) * 0.7);
+    }
+  }
+
+  const bez = (p, t) => {
+    const m = 1 - t, a = m * m * m, b = 3 * m * m * t, c = 3 * m * t * t, d = t * t * t;
+    return [a * p[0][0] + b * p[1][0] + c * p[2][0] + d * p[3][0], a * p[0][1] + b * p[1][1] + c * p[2][1] + d * p[3][1]];
+  };
+  /* Tail, ears and flame are tapered tubes along a curve, painted tip first like shingles. */
+  function tube(g, seed, o) {
+    const R = rng(seed), list = [];
+    const at = (t) => {
+      const p = bez(o.path, t), q = bez(o.path, Math.min(1, t + 0.01)), r = bez(o.path, Math.max(0, t - 0.01));
+      return [p, Math.atan2(q[1] - r[1], q[0] - r[0])];
+    };
+    g.beginPath();
+    const side = [[], []];
+    for (let i = 0; i <= 40; i++) {
+      const t = i / 40, [p, a] = at(t), w = o.width(t) * 0.88;
+      side[0].push([p[0] + Math.sin(a) * w, p[1] - Math.cos(a) * w]);
+      side[1].unshift([p[0] - Math.sin(a) * w, p[1] + Math.cos(a) * w]);
+    }
+    side.flat().forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+    g.closePath();
+    const [p0] = at(0), [p1] = at(1), lg = g.createLinearGradient(p0[0], p0[1], p1[0], p1[1]);
+    for (let i = 0; i <= 8; i++) lg.addColorStop(i / 8, css(tone(o.color(i / 8, 0, () => 0.5), 0.3)));
+    g.fillStyle = lg; g.fill();
+    for (let i = 0; i < o.n; i++) list.push([Math.pow(R(), o.pow || 1), Math.sin((R() - 0.5) * 2.7) * 1.02]);
+    list.sort((a, b) => b[0] - a[0]);
+    for (const [t, s] of list) {
+      const [p, a] = at(t), w = o.width(t);
+      const x = p[0] + Math.sin(a) * w * s, y = p[1] - Math.cos(a) * w * s;
+      const nx = Math.sin(a) * s, ny = -Math.cos(a) * s, nz = Math.sqrt(Math.max(0, 1 - s * s));
+      const lam = (nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]) * 0.5 + 0.5;
+      const clump = noise(x * 0.12 + 3, y * 0.12 + 7) - 0.5;
+      const tt = 0.08 + lam * 0.72 + clump * 0.3 + (R() - 0.5) * 0.22 + (o.shade ? o.shade(t, s) : 0);
+      const flare = (o.flare ?? 0.55) * -s;
+      const ang = a + flare + clump * 0.8 + (R() - 0.5) * 0.45;
+      hair(g, x, y, ang, o.len(t) * (0.65 + R() * 0.7), (o.w || 0.75) + R() * 0.75, css(tone(o.color(t, s, R), clamp(tt)), 0.92), (R() - 0.5) * 0.5);
+    }
+  }
+
+  function paintEar(k) {
+    const [c, g] = layer();
+    const X = (d) => 200 + k * d;
+    tube(g, 31 + k, {
+      path: [[X(50), 158], [X(62), 118], [X(82), 76], [X(99), 36]], n: 4800, len: () => 9, flare: 0.35,
+      width: (t) => 39 * Math.pow(1 - t, 0.62) + 3,
+      color: (t, s, R) => t + (R() - 0.5) * 0.12 > 0.64 ? FUR.dark : FUR.orange,
+    });
+    // the hollow of the ear, then the long pale tufts that grow across it
+    const hollow = { path: [[X(51), 152], [X(62), 122], [X(77), 90], [X(89), 62]] };
+    tube(g, 41 + k, {
+      ...hollow, n: 1500, len: () => 6, flare: 0.1, width: (t) => 25 * Math.pow(1 - t, 0.7) + 1,
+      color: () => FUR.inner, shade: (t) => -0.42 + t * 0.1,
+    });
+    tube(g, 51 + k, {
+      path: [[X(41), 152], [X(50), 130], [X(61), 108], [X(72), 88]], n: 620, len: (t) => 24 - t * 10, flare: 0.5,
+      width: (t) => 17 * (1 - t * 0.75), color: () => FUR.cream, shade: () => 0.02, w: 0.8,
+    });
+    return c;
+  }
+
+  const EYES = [[153, 190], [247, 190]];
+  function paintHead() {
+    const [c, g] = layer();
+    const X = 200, Y = 186;
+    const balls = [
+      { id: 'skull', c: [X, Y - 6, 0], r: [98, 86, 78], n: 12000 },
+      { id: 'cheek', c: [X - 53, Y + 26, 12], r: [49, 42, 50], n: 3400 },
+      { id: 'cheek', c: [X + 53, Y + 26, 12], r: [49, 42, 50], n: 3400 },
+      { id: 'muzzle', c: [X, Y + 37, 56], r: [35, 25, 34], n: 2600, len: 6 },
+    ];
+    // orange mask: comes down the nose as a wedge, white climbs the cheeks to the eyes
+    const line = (dx) => dx < 12 ? 25 - dx * 0.55 : dx < 48 ? 18.4 - (dx - 12) * -0.12 : 22.7 - (dx - 48) * 0.36;
+    plush(g, 61, balls, {
+      len: 9.5,
+      comb: (x, y) => {
+        const dx = x - X, dy = y - (Y + 26), l = Math.hypot(dx, dy) || 1;
+        return [dx / l, dy / l + (y > Y + 20 ? 0.35 : 0)];
+      },
+      color: (x, y, b, R) => {
+        const dx = Math.abs(x - X), dy = y - Y;
+        return dy + (R() - 0.5) * 7 + (noise(x * 0.09, y * 0.09) - 0.5) * 7 > line(dx) ? FUR.cream : FUR.orange;
+      },
+      long: (x, y) => {
+        const dx = Math.abs(x - X), dy = y - Y;
+        return 1 + 0.4 * smooth(74, 100, dx) * smooth(6, 30, dy) * (1 - smooth(40, 62, dy)) + 0.25 * smooth(52, 70, dy);
+      },
+      shade: (x, y, b) => {
+        let s = 0;
+        for (const [ex, ey] of EYES) s -= 0.16 * (1 - smooth(15, 25, Math.hypot((x - ex), (y - ey) * 0.95)));
+        if (b.id === 'muzzle') s += 0.1;
+        return s - 0.12 * smooth(Y + 56, Y + 76, y);
+      },
+    });
+    // mouth, stitched rather than drawn
+    g.strokeStyle = 'rgba(70,38,36,.78)'; g.lineWidth = 2.1;
+    g.beginPath(); g.moveTo(X, Y + 38); g.lineTo(X, Y + 45);
+    g.moveTo(X - 13, Y + 45); g.quadraticCurveTo(X - 7, Y + 52, X, Y + 45); g.quadraticCurveTo(X + 7, Y + 52, X + 13, Y + 45); g.stroke();
+    // nose
+    const ng = g.createRadialGradient(X - 4, Y + 21, 1, X, Y + 28, 16);
+    ng.addColorStop(0, '#6d5350'); ng.addColorStop(0.35, '#33211f'); ng.addColorStop(1, '#180d0f');
+    g.fillStyle = ng; g.beginPath();
+    g.moveTo(X, Y + 39); g.bezierCurveTo(X - 7, Y + 37, X - 15, Y + 29, X - 13, Y + 23);
+    g.bezierCurveTo(X - 11, Y + 17, X + 11, Y + 17, X + 13, Y + 23);
+    g.bezierCurveTo(X + 15, Y + 29, X + 7, Y + 37, X, Y + 39); g.fill();
+    g.fillStyle = 'rgba(255,244,238,.75)'; g.beginPath(); g.ellipse(X - 4, Y + 22.5, 4, 1.9, -0.25, 0, 7); g.fill();
+    return c;
+  }
+
+  function paintEye(i) {
+    const [c, g] = layer();
+    const [x, y] = EYES[i], rx = 15.5, ry = 17.5;
+    g.fillStyle = 'rgba(58,26,20,.55)'; g.beginPath(); g.ellipse(x, y + 0.5, rx + 2.4, ry + 2, 0, 0, 7); g.fill();
+    const e = g.createRadialGradient(x + 1, y + 9, 1, x, y, ry + 1);
+    e.addColorStop(0, '#8a4a24'); e.addColorStop(0.42, '#3d1f18'); e.addColorStop(0.8, '#180c0e'); e.addColorStop(1, '#0e0708');
+    g.fillStyle = e; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill();
+    g.fillStyle = '#fffaf5'; g.beginPath(); g.ellipse(x - 4.6, y - 6, 4.6, 5.2, -0.3, 0, 7); g.fill();
+    g.fillStyle = 'rgba(255,226,196,.7)'; g.beginPath(); g.ellipse(x + 5, y + 6.6, 2.4, 2, 0, 0, 7); g.fill();
+    return c;
+  }
+
+  // Forehead flame: three tongues, each its own layer so they can sway out of step.
+  const HOT = [[232, 104, 30], [250, 140, 44], [255, 176, 72], [255, 219, 142]];
+  const heat = (t) => { const v = clamp(t) * 3, i = Math.min(2, Math.floor(v)); return mix(HOT[i], HOT[i + 1], v - i); };
+  function paintFlame(i) {
+    const [c, g] = layer();
+    const [fx, fy] = FLAME_ROOT;
+    const T = [
+      { path: [[fx - 10, fy + 14], [fx - 32, fy - 10], [fx - 44, fy - 26], [fx - 27, fy - 58]], w: 15, n: 1300 },
+      { path: [[fx + 11, fy + 14], [fx + 34, fy - 4], [fx + 36, fy - 24], [fx + 31, fy - 46]], w: 13, n: 1100 },
+      { path: [[fx, fy + 24], [fx - 30, fy - 22], [fx + 30, fy - 52], [fx + 4, fy - 108]], w: 23, n: 2900 },
+    ][i];
+    tube(g, 71 + i, {
+      path: T.path, n: T.n, len: (t) => 15 - t * 3, flare: 0.3, w: 0.8,
+      width: (t) => T.w * Math.pow(Math.sin(Math.PI * clamp(0.2 + t * 0.8)), 0.85) + 0.5,
+      color: (t, s, R) => {
+        const h = heat(t * 0.95 + (1 - Math.abs(s)) * 0.24 - 0.06 + (R() - 0.5) * 0.14);
+        const root = 1 - smooth(0.04, 0.26, t + (R() - 0.5) * 0.1), hot = [mix(h, [190, 70, 20], 0.55), h, mix(h, [255, 246, 214], 0.5)];
+        return hot.map((c, k) => mix(c, FUR.orange[k], root));
+      },
+      shade: (t) => 0.12 + t * 0.08,
+    });
+    return c;
+  }
+
+  let master = null;
+  const layers = () => master || (master = {
+    earL: paintEar(-1), earR: paintEar(1), head: paintHead(), eyeL: paintEye(0), eyeR: paintEye(1),
+    flameL: paintFlame(0), flameR: paintFlame(1), flameM: paintFlame(2),
+  });
+  const HEAD = ['earL', 'earR', 'head', 'eyeL', 'eyeR', 'flameL', 'flameR', 'flameM'];
+  const CROP = [72, 6, 256, 268];
+
+  // Halve repeatedly so the fur stays soft at small sizes instead of shimmering.
+  function scaled(src, crop, w, h) {
+    let [sx, sy, sw, sh] = crop.map((n) => n * S), cur = src;
+    while (sw / 2 > w) {
+      const c = document.createElement('canvas'); c.width = Math.ceil(sw / 2); c.height = Math.ceil(sh / 2);
+      const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+      g.drawImage(cur, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      cur = c; sx = sy = 0; sw = c.width; sh = c.height;
+    }
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+    g.drawImage(cur, sx, sy, sw, sh, 0, 0, w, h);
+    return c;
+  }
+
+  function mount(el, width) {
+    const L = layers(), dpr = Math.min(3, Math.max(2, window.devicePixelRatio || 1)), height = Math.round(width * CROP[3] / CROP[2]);
+    el.textContent = ''; el.classList.add('fox'); el.style.width = width + 'px'; el.style.height = height + 'px';
+    const at = (x, y) => `${((x - CROP[0]) / CROP[2]) * 100}% ${((y - CROP[1]) / CROP[3]) * 100}%`;
+    const origin = { earL: at(144, 150), earR: at(256, 150), head: at(200, 260), eyeL: at(...EYES[0]), eyeR: at(...EYES[1]), flameL: at(190, 140), flameR: at(210, 140), flameM: at(200, 146) };
+    const g = document.createElement('div'); g.className = 'fx-group'; g.style.transformOrigin = origin.head;
+    for (const n of HEAD) { const c = scaled(L[n], CROP, Math.round(width * dpr), Math.round(height * dpr)); c.className = 'fx fx-' + n; c.style.transformOrigin = origin[n]; g.append(c); }
+    el.append(g);
+  }
+  function still(size) {
+    const c = document.createElement('canvas'), L = layers(), w = Math.round(size * CROP[2] / CROP[3]); c.width = c.height = size;
+    for (const n of HEAD) c.getContext('2d').drawImage(scaled(L[n], CROP, w, size), (size - w) / 2, 0);
+    return c;
+  }
+  return { mount, still };
+})();
+
+/* ===== helpers. User text only ever goes in through textContent. ===== */
+const $ = (q, el = document) => el.querySelector(q);
+function fill(el, attrs, kids) {
+  for (const [k, x] of Object.entries(attrs || {})) {
+    if (x == null || x === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), x); else if (k === 'value') el.value = x; else el.setAttribute(k, x === true ? '' : x);
+  }
+  for (const kid of kids.flat(4)) if (kid != null && kid !== false && kid !== '') el.append(kid);
+  return el;
+}
+const h = (tag, attrs, ...kids) => fill(document.createElement(tag), attrs, kids);
+const v = (tag, attrs, ...kids) => fill(document.createElementNS('http://www.w3.org/2000/svg', tag), attrs, kids);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const calm = matchMedia('(prefers-reduced-motion: reduce)'), phone = matchMedia('(max-width: 759px)'), narrow = matchMedia('(max-width: 1099px)'), darkOS = matchMedia('(prefers-color-scheme: dark)');
+const animate = (el, frames, opt) => calm.matches ? Promise.resolve() : el.animate(frames, opt).finished.catch(() => {});
+
+/* one icon set: 24 grid, one stroke */
+const PAGE = 'M7 3.5h6.500L18.500 8.500V19A1.500 1.500 0 0 1 17 20.500H7A1.500 1.500 0 0 1 5.500 19V5A1.500 1.500 0 0 1 7 3.500ZM13.500 3.500V7A1.500 1.500 0 0 0 15 8.500h3.500';
+const ICON = {
+  chat: 'M12 4.500c4.700 0 8.500 3.100 8.500 7.200s-3.800 7.200-8.500 7.200c-1.100 0-2.100-.2-3.100-.5L4.700 20l1-3.500c-1.400-1.300-2.200-3-2.200-4.800 0-4.100 3.800-7.200 8.500-7.200Z',
+  data: 'M4 9l1.700-3.700A1.500 1.500 0 0 1 7.100 4.500h9.800a1.500 1.500 0 0 1 1.400.8L20 9v9a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 18ZM4 9h16M9.500 13h5',
+  spaces: 'M5.500 4.500h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1ZM5.500 13.500h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1ZM14.500 13.500h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1ZM13.300 7.500a3.200 3.200 0 1 0 6.400 0 3.200 3.200 0 1 0-6.400 0Z',
+  menu: 'M5 9h14M5 15h14', side: 'M5.500 5h13A1.500 1.500 0 0 1 20 6.500v11a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 17.500v-11A1.500 1.500 0 0 1 5.500 5ZM9.500 5v14',
+  find: 'M11 17.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13ZM19.500 19.500l-3.900-3.900', filter: 'M4.500 8h8M17 8h2.500M4.500 16H7M11.500 16h8M14.700 10.200a2.200 2.200 0 1 0 0-4.400 2.200 2.200 0 0 0 0 4.400ZM9.300 18.200a2.200 2.200 0 1 0 0-4.400 2.200 2.200 0 0 0 0 4.400Z',
+  close: 'M7 7l10 10M17 7 7 17', back: 'M14.500 5.500 8 12l6.500 6.500', more: 'M6 12h.01M12 12h.01M18 12h.01', check: 'M5.500 12.500l4.200 4.200L18.500 8', plus: 'M12 5.500v13M5.500 12h13', up: 'M12 18.500v-13M6.500 11 12 5.500 17.500 11', sort: 'M8 5.500v13M8 18.500l-3-3M8 18.500l3-3M16 18.500v-13M16 5.500l-3 3M16 5.500l3 3',
+  pin: 'M9 4.500h6l-.6 5.200 2.600 3.300H7l2.600-3.300ZM12 13v6.500', trash: 'M5 7h14M9.500 7V5.500a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V7M7 7l.8 11.100a1.500 1.500 0 0 0 1.500 1.400h5.400a1.500 1.500 0 0 0 1.500-1.400L17 7M10.500 11v5M13.500 11v5',
+  edit: 'M5 19l.9-3.800L15.700 5.400a1.600 1.600 0 0 1 2.300 0l.6.6a1.600 1.600 0 0 1 0 2.300L8.800 18.100ZM13.800 7.300l2.900 2.900', save: 'M12 4.500v10M8 11l4 4 4-4M5 16v1.500A1.500 1.500 0 0 0 6.500 19h11a1.500 1.500 0 0 0 1.500-1.500V16',
+  pause: 'M9 6.500v11M15 6.500v11', play: 'M8.500 6l9 6-9 6Z', open: 'M8 16.500 16.500 8M9.500 7.500h7.500V15', select: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM8.700 12.200l2.300 2.300 4.300-4.600', gear: 'M4.500 7h9M17.500 7h2M4.500 12h2M10.500 12h9M4.500 17h7M15.500 17h4M15.500 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM8.500 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM13.500 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z',
+  hearth: 'M3 5.500h18M5 5.500v14h14v-14M9 19.500V15a3 3 0 0 1 6 0v4.500', shared: 'M9.500 11.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM4 18.500c.4-2.800 2.600-4.500 5.500-4.500s5.100 1.700 5.500 4.500M15.500 5.800a3 3 0 0 1 0 5.400M17.300 14.400c1.500.7 2.400 2.200 2.700 4.100', ask: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM9.800 10a2.300 2.300 0 1 1 3.400 2c-.8.4-1.200.9-1.200 1.700M12 16.300v.01',
+  memory: 'M7.500 4.500h9A1.500 1.500 0 0 1 18 6v13.500l-6-4-6 4V6a1.500 1.500 0 0 1 1.500-1.500Z', decision: 'M12 20v-7M12 13c0-3.500-5.500-2.500-5.500-7M12 13c0-3.500 5.500-2.500 5.500-7M4 8.300 6.500 5.500 9 8.300M15 8.300l2.500-2.800L20 8.300', grant: 'M8 16.500a4.500 4.500 0 1 0 0-9 4.500 4.500 0 0 0 0 9ZM12.500 12h8M17.500 12v3.500M20.500 12v2.500', access: 'M2.500 12S6 5.800 12 5.800 21.500 12 21.500 12 18 18.200 12 18.200 2.500 12 2.500 12ZM12 14.700a2.700 2.700 0 1 0 0-5.400 2.700 2.700 0 0 0 0 5.400Z',
+  folder: 'M4 7a1.500 1.500 0 0 1 1.500-1.500h4l2 2.500h7A1.500 1.500 0 0 1 20 9.500v8a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 17.500Z', calendar: 'M6 5.500h12A1.500 1.500 0 0 1 19.500 7v11a1.500 1.500 0 0 1-1.500 1.500H6A1.500 1.500 0 0 1 4.500 18V7A1.500 1.500 0 0 1 6 5.500ZM4.500 10h15M8.500 3.500v3.500M15.500 3.500v3.500',
+  txt: PAGE + 'M8.500 12h7M8.500 14.800h7M8.500 17.500h4', md: PAGE + 'M10.500 11.500l-1 6M14.500 11.500l-1 6M8.700 13.400h6.800M8.500 15.700h6.800', csv: PAGE + 'M8.500 11.500h7v6h-7ZM8.500 14.500h7M12 11.500v6', pdf: PAGE + 'M8.500 11.500h7v3.200h-7ZM8.500 17.500h7',
+};
+const icon = (name, cls = '') => v('svg', { class: `i ${name === 'more' ? 'more ' : ''}${cls}`, viewBox: '0 0 24 24', 'aria-hidden': 'true' }, v('path', { d: ICON[name] }));
+
+/* ===== dates and names ===== */
+const pad2 = (n) => String(n).padStart(2, '0');
+const hm = (t) => { const d = new Date(t); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
+const midnight = (t) => new Date(t).setHours(0, 0, 0, 0);
+const daysAgo = (t) => Math.round((midnight(Date.now()) - midnight(t)) / DAY);
+const dated = (t) => { const d = new Date(t), n = daysAgo(t); return n === 0 ? '今天' : n === 1 ? '昨天' : n === -1 ? '明天' : `${d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '年'}${d.getMonth() + 1}月${d.getDate()}日`; };
+const brief = (t) => { const d = new Date(t), n = daysAgo(t); return n === 0 ? hm(t) : n === 1 ? '昨天' : d.getFullYear() === new Date().getFullYear() ? `${d.getMonth() + 1}月${d.getDate()}日` : `${d.getFullYear()}年${d.getMonth() + 1}月`; };
+const full = (t) => `${dated(t)} ${hm(t)}`;
+const stamp = (it) => it.versions ? last(it).at : it.type === 'chat' && it.msgs.length ? it.msgs[it.msgs.length - 1].at : it.type === 'grant' ? Math.max(it.at, it.answeredAt || 0, it.revokedAt || 0) : it.edited || it.at;
+const by = (who) => who === 'you' ? '你' : who === 'ember' ? 'Ember' : `「${who}」`;
+
+const nameOfTarget = (t) => t && get(t.id) ? (t.type === 'grant' ? titleOf(get(t.id)) : `「${titleOf(get(t.id))}」`) : `一条已删除的${NOUN[t && t.type] || '内容'}`;
+const countWords = (c) => Object.entries(c).map(([k, n]) => `${n} ${k === '文件' || k === '来源' || k === 'Space' ? '个' : k === '对话' ? '段' : '条'}${k}`).join('、');
+function titleOf(it) {
+  if (it.type === 'file') return it.name;
+  if (it.type === 'memory') return last(it).text;
+  if (it.type === 'space') return it.def.name;
+  if (it.type === 'entry') { const x = it.values; return x.with ? `${x.us || 0} 比 ${x.them || 0}，对${x.with}` : x.text || x.name || '没写名字'; }
+  if (it.type === 'grant') { const st = grantState(it), names = it.covers.map((c) => get(c.id) ? `「${titleOf(get(c.id))}」` : '一条已删除的内容').join('和'); return `${it.who}${st === 'pending' ? '想读' : '读'}${names || '一条已删除的内容'}`; }
+  if (it.type === 'access') return { read: () => `${it.who}读了${nameOfTarget(it.target)}`, denied: () => `${it.who}想读${nameOfTarget(it.target)}，没给`, revoke: () => `你收回了：${nameOfTarget(it.target)}`, grant: () => `你允许了：${nameOfTarget(it.target)}`, refuse: () => `你没有给：${nameOfTarget(it.target)}`, delete: () => `你删除了 ${countWords(it.counts)}`, restore: () => `你撤销删除，恢复了 ${countWords(it.counts)}` }[it.act]();
+  return it.title;
+}
+const GRANT = { pending: '等你回答', refused: '你没有给', void: '已作废', revoked: '已收回', stopped: '已停掉', expired: '已到期', outdated: '只管旧版本，读不到新的', open: '' };
+const grantLine = (g) => grantState(g) === 'open' ? `能读，到${full(g.until)}` : GRANT[grantState(g)];
+const byline = (it) => it.status === 'guess' ? 'Ember 猜的，还不算数' : it.status === 'agent' ? `「${it.versions[0].by}」说的，还不算数` : last(it).by === 'you' ? (last(it).n > 1 ? '你改过' : it.type === 'decision' ? '你定的' : '你说的') : '你确认过';
+function contextOf(it) {
+  switch (it.type) {
+    case 'file': return it.paused ? '已停用' : it.kind === 'csv' ? `${it.text.trim().split('\n').length - 1} 行，${it.text.split('\n')[0].split(/[,，]/).join('、')}` : isSource(it) ? (it.kind === 'folder' ? `读进来 ${derivedFrom(it.id).filter((x) => x.type === 'file').length} 个文件` : '已接入') : it.text.replace(/[#\-*“”\n]+/g, ' ').trim().slice(0, 60);
+    case 'chat': return it.msgs.filter((m) => m.t).slice(-1).map((m) => (m.w === 'me' ? '你：' : m.w === 'ember' ? 'Ember：' : 'Hearth：') + m.t)[0] || '';
+    case 'memory': case 'decision': return (orphan(it) ? '没有出处了，' : '') + byline(it) + (it.type === 'decision' ? `，${last(it).text}` : '');
+    case 'space': return `${entriesOf(it.id).length} ${it.def.words.unit}${it.def.words.noun}`;
+    case 'entry': return get(it.space) ? get(it.space).def.name + (it.done ? `，${get(it.space).def.words.doneNote}` : it.values.note ? `，${it.values.note}` : it.values.steps ? `，${it.values.steps.split('\n')[0]}` : '') : '';
+    case 'grant': return `${it.purpose}，${grantLine(it)}`;
+    default: return it.why ? it.why : it.act === 'read' ? `按授权读的，第 ${it.target.v} 版` : it.target && it.target.v ? `第 ${it.target.v} 版` : { delete: '只记数量，不留内容', restore: '只记数量，不留内容', revoke: '从那时起它读不到', grant: '你亲自答的', refuse: '你亲自答的' }[it.act] || '';
+  }
+}
+function textOf(it) {
+  switch (it.type) {
+    case 'file': return it.text;
+    case 'chat': return it.msgs.map((m) => m.t).join('\n');
+    case 'memory': return last(it).text + (it.why ? '\n' + it.why : '');
+    case 'decision': return [last(it).text, last(it).why, it.private].filter(Boolean).join('\n');
+    case 'space': return it.def.line || '';
+    case 'entry': return get(it.space) ? get(it.space).def.fields.map((f) => shown(f, it)).filter(Boolean).join('\n') : '';
+    case 'grant': return `${it.purpose}\n${it.who}\n${AGENTS[it.who].vendor}`;
+    default: return it.why || '';
+  }
+}
+const shown = (f, e) => { const x = e.values[f.id]; return x == null || x === '' ? '' : f.type === 'choice' ? (f.options.find((o) => o.id === x) || {}).label || '' : String(x); };
+const leadOf = (it) => it.type === 'file' ? icon(it.kind) : it.type === 'space' ? tile(it) : it.type === 'entry' ? (get(it.space) ? tile(get(it.space)) : icon('spaces')) : icon(it.type);
+
+/* ===== palettes: the shell stays neutral, each Space brings its own ===== */
+const P = (ground, ink, soft, accent, onAccent, rule, paper = '#FFFFFF', paperInk = '#2B2226', x = {}) => ({ ground, ink, soft, accent, 'on-accent': onAccent, rule, paper, 'paper-ink': paperInk, ...x });
+const HUES = {
+  mist: [P('#DDE6EA', '#1D2C33', '#465962', '#24566B', '#FFFFFF', '#BCCBD2'), P('#17242A', '#E2EDF1', '#9DB2BB', '#A3CBDC', '#11262E', '#31454E', '#EEF3F4')],
+  garnet: [P('#EBD3D6', '#3B141C', '#754952', '#8B2439', '#FFFFFF', '#D3B0B6'), P('#33141B', '#F8E1E4', '#CFA2AA', '#F0A3B0', '#3A0F19', '#5A2E37', '#FAF0F0')],
+  red: [P('#C2301F', '#FFFFFF', '#FFE3DC', '#FFFFFF', '#A02013', '#DD7263'), P('#8E2115', '#FFF1ED', '#FFCFC5', '#FFE3DB', '#6B150B', '#B65245', '#FFF6F3')],
+  moss: [P('#DCE4D5', '#1F2B1C', '#50604A', '#3C5A2E', '#FFFFFF', '#BECBB4'), P('#1B2618', '#E5EEDF', '#A5B69D', '#B5D3A1', '#1A2912', '#38482F', '#F3F6EE')],
+  ink: [P('#D5E1DF', '#15302E', '#45605D', '#1C5954', '#FFFFFF', '#B2C7C3'), P('#122523', '#DFEEEB', '#9BB7B3', '#93CEC6', '#0C2725', '#2C4744', '#EDF5F3')],
+  leaf: [P('#C9E2EA', '#12323C', '#3A5A64', '#12323C', '#FFFFFF', '#9FC3CF', '#FFFFFF', '#12323C', { floor: '#F1E6D3', 'floor-ink': '#4A3524', rail: '#FFFFFF' }), P('#12222B', '#DDECF1', '#9DB6C0', '#DDECF1', '#12222B', '#2C434F', '#F1F5F6', '#12323C', { floor: '#2E2620', 'floor-ink': '#EFE0CB', rail: '#4A4038' })],
+  lacquer: [P('#8C2A1D', '#FDEFD9', '#F3CDB3', '#F8E3BE', '#5A160E', '#B0594A', '#FAEED6', '#4A1A12'), P('#451711', '#F8E6CC', '#D9A890', '#F0D6A8', '#451711', '#74382F', '#F0E0C2', '#4A1A12')],
+  court: [P('#1D6A5B', '#F4FCF8', '#C9E7DC', '#F3E15A', '#173A32', '#3F8677', '#FFFFFF', '#173A32'), P('#113B34', '#E9F6F0', '#A3CBBE', '#E8D858', '#113B34', '#2C5B51', '#F1F6F4', '#173A32')],
+};
+const theme = () => db.theme === 'auto' ? (darkOS.matches ? 'dark' : 'light') : db.theme;
+const palOf = (s) => HUES[s.def.hue][theme() === 'dark' ? 1 : 0];
+
+/* ===== icons and scenes for Spaces ===== */
+const TILES = {
+  jar: ['#24566B', () => [v('path', { d: 'M9 6.500h10M10 6.500v2.800c-2.200 1-3.300 2.600-3.300 5v5.200a2.300 2.300 0 0 0 2.300 2.300h10a2.300 2.300 0 0 0 2.300-2.300v-5.200c0-2.400-1.100-4-3.300-5V6.500', fill: 'none', stroke: '#fff', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }), v('path', { d: 'M9 17.500l4-1.500 1.500 3.500-4 .8ZM15 16.500l4 1-1 3-3.500-.5Z', fill: '#FFD28A' })]],
+  book: ['#1C5954', () => [v('path', { d: 'M9.500 6H20v16H9.500A1.500 1.500 0 0 1 8 20.500v-13A1.500 1.500 0 0 1 9.500 6Z', fill: '#fff' }), v('path', { d: 'M12 11.500a2 2 0 1 1 3 1.700c-.7.4-1 .8-1 1.500M14 17.300v.01', fill: 'none', stroke: '#1C5954', 'stroke-width': 1.8, 'stroke-linecap': 'round' })]],
+  balcony: ['#BFDDE6', () => [v('path', { d: 'M14 17V10M14 13c-4 .3-5.500-1.800-5.500-5 3.600 0 5.500 1.600 5.500 5ZM14 11.500c.2-3.600 2-5.300 5.500-5.300 0 3.500-1.700 5.300-5.500 5.300Z', fill: '#2F7A4B', stroke: '#2F7A4B', 'stroke-width': 1.2, 'stroke-linejoin': 'round' }), v('path', { d: 'M9.500 16.500h9l-1.200 6h-6.600Z', fill: '#C8643B' })]],
+  menu: ['#8C2A1D', () => [v('path', { d: 'M7 7h3.600v14H7ZM12.200 7h3.600v14h-3.600ZM17.400 7H21v14h-3.600Z', fill: '#FAEED6' }), v('path', { d: 'M8.800 10.500v6M14 10.500v7.500M19.200 10.500v5', stroke: '#8C2A1D', 'stroke-width': 1.3, 'stroke-linecap': 'round' })]],
+  court: ['#1D6A5B', () => [v('path', { d: 'M8 8.500l8.500 2.500 1.500 1.500-4 4-1.500-1.500ZM10.500 7.200l6 3.800M7 11.200l5.200 5', fill: 'none', stroke: '#fff', 'stroke-width': 1.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }), v('path', { d: 'M14.200 16.800l4.100-4.100a2.900 2.900 0 0 1-4.100 4.100Z', fill: '#F3E15A' }), v('circle', { cx: 18, cy: 16.500, r: 3, fill: '#F3E15A' })]],
+};
+function tile(s) {
+  const [bg, art] = TILES[s.def.look], own = s.def.look === 'jar' || s.def.look === 'book';
+  return v('svg', { class: 'tile', viewBox: '0 0 28 28', 'aria-hidden': 'true' }, v('rect', { width: 28, height: 28, rx: 8, fill: own ? HUES[s.def.hue][0][s.def.hue === 'red' ? 'ground' : 'accent'] : bg }), art());
+}
+const rand = (n) => { const s = Math.sin(n * 91.7 + 13.3) * 43758.5; return s - Math.floor(s); };
+let clipN = 0;
+function jarArt(s, layer, freshId) {
+  const pal = palOf(s), id = 'c' + (++clipN), dark = theme() === 'dark', edge = pal.accent, glass = 'M79 50 L80 74 C47 86 35 104 35 134 L35 254 Q35 290 76 290 L224 290 Q265 290 265 254 L265 134 C265 104 253 86 220 74 L221 50';
+  const art = v('svg', { viewBox: '0 0 300 320', 'aria-hidden': 'true' }), pick = s.def.fields.find((f) => f.type === 'choice');
+  if (layer !== 'front') art.append(
+    v('defs', {}, v('clipPath', { id }, v('path', { d: glass + ' Z' }))),
+    v('ellipse', { cx: 150, cy: 296, rx: 108, ry: 11, fill: dark ? '#000' : pal.ink, opacity: dark ? .35 : .13 }), v('path', { d: glass + ' Z', fill: dark ? pal.accent : '#fff', opacity: dark ? .1 : .5 }),
+    v('ellipse', { cx: 150, cy: 50, rx: 71, ry: 13, fill: dark ? 'rgba(0,0,0,.25)' : 'rgba(255,255,255,.5)', stroke: edge, 'stroke-width': 2.5 }),
+    v('g', { 'clip-path': `url(#${id})` }, entriesOf(s.id).filter((i) => !(s.def.hideDone && i.done)).slice(-32).map((it, i) => {
+      const row = Math.floor(i / 4), x = 72 + (i % 4) * 51 + (row % 2) * 12 - 6 + (rand(i) - .5) * 12, y = 268 - row * 26 + (rand(i + 50) - .5) * 9, r = (rand(i + 99) - .5) * 64, flip = rand(i + 7) > .5 ? 1 : -1;
+      const o = pick && pick.options.find((q) => q.id === it.values[pick.id]), tint = o ? o.tint : pal.paper;
+      return v('g', { class: 'note' + (it.id === freshId ? ' new' : ''), opacity: it.done ? .45 : 1 }, v('g', { transform: `translate(${x} ${y}) rotate(${r}) scale(${flip} 1)` },
+        v('path', { d: 'M-33 -10 L-1 -19 L-1 13 L-33 20Z', fill: tint }), v('path', { d: 'M-1 -19 L31 -11 L33 19 L-1 13Z', fill: tint }), v('path', { d: 'M-1 -19 L31 -11 L33 19 L-1 13Z', fill: '#2b2226', opacity: .13 }),
+        v('path', { d: 'M-26 -4 L-8 -9 M-26 4 L-12 0', stroke: '#2b2226', 'stroke-opacity': .3, 'stroke-width': 2, 'stroke-linecap': 'round' }), v('path', { d: 'M-33 -10 L-1 -19 L31 -11 L33 19 L-1 13 L-33 20Z M-1 -19 L-1 13', fill: 'none', stroke: '#2b2226', 'stroke-opacity': .3, 'stroke-width': 1.1, 'stroke-linejoin': 'round' })));
+    })));
+  if (layer !== 'back') art.append(v('path', { d: glass, fill: 'none', stroke: edge, 'stroke-width': 3, 'stroke-linecap': 'round' }), v('path', { d: 'M52 128 C52 112 58 103 70 97 M51 144 L51 216', fill: 'none', stroke: '#fff', 'stroke-width': 7, 'stroke-linecap': 'round', opacity: dark ? .3 : .95 }), v('path', { d: 'M79 50 C79 67 221 67 221 50', fill: 'none', stroke: edge, 'stroke-width': 5, 'stroke-linecap': 'round' }));
+  return art;
+}
+/* Plants droop and lose colour once they are overdue for water. */
+const thirsty = (e) => e.values.every && Date.now() - (e.last || e.at) > (Number(e.values.every) || 7) * DAY;
+function plantArt(e, i = 0) {
+  const dry = thirsty(e), G = dry ? ['#8C9A55', '#A7AE6B', '#75803F'] : ['#2F7F50', '#4FA468', '#1F6340'], shape = e.shape || ['leafy', 'broad', 'trail'][i % 3], kids = [], X = 105, base = 178;
+  const leaf = (x, y, a, l, w, c) => v('path', { d: `M0 0 C ${l * .25} ${-w} ${l * .8} ${-w * .8} ${l} 0 C ${l * .8} ${w * .8} ${l * .25} ${w} 0 0Z`, fill: c, transform: `translate(${x} ${y}) rotate(${a})` });
+  const pt = (p, t) => { const m = 1 - t; return [m * m * p[0] + 2 * m * t * p[2] + t * t * p[4], m * m * p[1] + 2 * m * t * p[3] + t * t * p[5]]; };
+  const stem = (p) => v('path', { d: `M${p[0]} ${p[1]} Q${p[2]} ${p[3]} ${p[4]} ${p[5]}`, fill: 'none', stroke: G[2], 'stroke-width': 3, 'stroke-linecap': 'round' });
+  if (shape === 'cactus') {
+    kids.push(v('path', { d: 'M82 180V92a23 23 0 0 1 46 0v88Z', fill: G[0] }), v('path', { d: 'M128 140h10a12 12 0 0 0 12-12v-16a8 8 0 0 0-16 0v12h-6ZM82 124H72a10 10 0 0 1-10-10V98a7 7 0 0 1 14 0v11h6Z', fill: G[0] }), v('path', { d: 'M94 84v94M105 76v102M116 84v94', stroke: G[1], 'stroke-width': 2.5, 'stroke-linecap': 'round', 'stroke-dasharray': '1 9' }), v('path', { d: 'M105 70c-9-2-11-12-6-16 1 5 4 6 6 6s5-1 6-6c5 4 3 14-6 16Z', fill: '#EE8FA0' }));
+  } else if (shape === 'broad') {
+    [[-1, 50, 62], [1, 44, 70], [-1, 22, 28], [1, 14, 36], [-1, 66, 112], [1, 62, 118]].forEach(([k, dx, y], n) => { const ty = y + (dry ? 46 : 0), p = [X, base, X + k * dx * .2, ty + 34, X + k * dx, ty]; const a = (k > 0 ? -28 : 208) + (dry ? k * 62 : 0); kids.push(stem(p), v('g', { transform: `translate(${p[4]} ${p[5]}) rotate(${a})` }, v('path', { d: 'M-8 0C-4-30 26-34 50-4 C28 30-4 30-8 0Z', fill: G[n % 2] }), v('path', { d: 'M-4 0H42M14-22l7 12M26-20l5 11M14 20l7-12M26 17l5-10', stroke: G[2], 'stroke-width': 2, 'stroke-linecap': 'round', fill: 'none' }))); });
+  } else if (shape === 'trail') {
+    [[-1, 62, 60, 214], [1, 66, 70, 226], [-1, 34, 40, 150], [1, 30, 44, 138], [-1, 8, 74, 110]].forEach(([k, dx, up, end], n) => { const p = [X + k * 8, base, X + k * dx * 1.1, base - up, X + k * dx, end + (dry ? 14 : 0)]; kids.push(stem(p)); for (let t = .28, q = 0; t <= 1.01; t += .18, q++) { const [x, y] = pt(p, t); kids.push(leaf(x, y, (q % 2 ? 20 : 150) + (dry ? (q % 2 ? 50 : -50) : 0), 24, 11, G[(q + n) % 2])); } });
+  } else {
+    [[-46, 74], [-24, 48], [0, 36], [24, 50], [46, 78]].forEach(([dx, y], n) => { const f = dry ? 1.35 : 1, p = [X + dx * .25, base, X + dx * .45, (base + y) / 2 - (dry ? 14 : 0), X + dx * f, y + (dry ? 58 : 0)]; kids.push(stem(p)); for (let t = .3, q = 0; t <= 1.01; t += .175, q++) { const [x, y2] = pt(p, t), d = dry ? 44 : 0; kids.push(leaf(x, y2, -24 + d, 21, 9, G[(q + n) % 2]), leaf(x, y2, 204 - d, 21, 9, G[(q + n + 1) % 2])); } });
+  }
+  const pot = ['#C8643B', '#F4F1EA', '#3E6E8E', '#E0A63A'][(i + ({ broad: 0, cactus: 0, trail: 0 }[shape] || 0)) % 4];
+  return v('svg', { viewBox: '0 0 210 250', 'aria-hidden': 'true' }, shape === 'trail' ? null : kids, v('path', { d: 'M62 176h86v16h-86Z', fill: pot }), v('path', { d: 'M68 192h74l-9 58H77Z', fill: pot }), v('path', { d: 'M68 192h74l-1.500 9h-71Z', fill: '#000', opacity: .13 }), v('path', { d: 'M120 192h22l-9 58h-20Z', fill: '#000', opacity: .07 }), shape === 'trail' ? kids : null);
+}
+function courtArt(pal) {
+  return v('svg', { class: 'courtart', viewBox: '0 0 760 250', preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true' }, v('rect', { x: 2, y: 2, width: 756, height: 246, rx: 4, fill: '#fff', opacity: .07 }),
+    v('path', { d: 'M4 4H756V246H4ZM4 26H756M4 224H756M46 4V246M714 4V246M260 4V246M500 4V246M46 125H84M222 125H260M500 125H538M676 125H714', fill: 'none', stroke: pal.ink, 'stroke-width': 3, opacity: .55 }), v('path', { d: 'M380 0V250', stroke: pal.accent, 'stroke-width': 4, 'stroke-dasharray': '2 5' }));
+}
+function faceOf(s) {
+  const pal = palOf(s), list = entriesOf(s.id), wrap = (...k) => v('svg', { viewBox: '0 0 320 240', preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true' }, v('rect', { width: 320, height: 240, fill: pal.ground }), k);
+  const put = (el, x, y, w, hh) => { fill(el, { x, y, width: w, height: hh }, []); return el; };
+  if (s.def.look === 'balcony') return wrap(v('rect', { y: 184, width: 320, height: 56, fill: pal.floor }), v('rect', { y: 180, width: 320, height: 5, fill: pal.rail }), list.slice(0, 3).map((e, i) => put(plantArt(e, i), -8 + i * 104, 30, 128, 152)));
+  if (s.def.look === 'menu') return wrap(v('path', { d: 'M0 34H320', stroke: pal.soft, 'stroke-width': 2 }), list.slice(0, 5).map((e, i) => v('g', { transform: `translate(${28 + i * 68} 0) rotate(${[1, -1.500, .6, -.8, 1][i]} 25 34)` }, v('path', { d: 'M25 34V60', stroke: pal.soft, 'stroke-width': 1.5 }), v('rect', { y: 52, width: 50, height: 160, rx: 4, fill: pal.paper }), v('circle', { cx: 25, cy: 62, r: 3, fill: pal.ground }), v('text', { 'text-anchor': 'middle', 'font-size': 22, 'font-weight': 600, fill: pal['paper-ink'] }, [...titleOf(e)].slice(0, 5).map((c, k) => v('tspan', { x: 25, y: 94 + k * 26 }, c))))));
+  if (s.def.look === 'court') { const m = list[list.length - 1]; return wrap(v('path', { d: 'M20 30H300V210H20ZM20 46H300M20 194H300M112 30V210M208 30V210', fill: 'none', stroke: pal.ink, 'stroke-width': 2.5, opacity: .5 }), v('path', { d: 'M160 22V218', stroke: pal.accent, 'stroke-width': 3, 'stroke-dasharray': '2 4' }), m && [v('text', { x: 66, y: 137, 'text-anchor': 'middle', 'font-size': 50, 'font-weight': 600, fill: pal.ink }, m.values.us || 0), v('text', { x: 254, y: 137, 'text-anchor': 'middle', 'font-size': 50, 'font-weight': 600, fill: pal.ink }, m.values.them || 0)]); }
+  if (s.def.look === 'jar') return wrap(put(jarArt(s), 60, 14, 200, 213));
+  return wrap(v('rect', { x: 92, y: 34, width: 136, height: 178, rx: 10, fill: s.def.hue === 'red' ? '#7A150A' : pal.accent }), v('rect', { x: 106, y: 184, width: 122, height: 16, rx: 3, fill: pal.paper }), v('path', { d: 'M196 34h16v52l-8-8-8 8Z', fill: pal.paper }), v('text', { x: 154, y: 148, 'text-anchor': 'middle', 'font-size': 76, 'font-weight': 600, fill: theme() === 'dark' && s.def.hue !== 'red' ? pal.ground : '#fff' }, '?'));
+}
+
+(() => {
+  'use strict';
+  /* ===== interface state, never stored with the data ===== */
+  const F0 = { q: '', type: '', source: '', status: '', who: '', time: '', sort: 'time' };
+  const ui = { f: { ...F0 }, sel: null, panel: false, talk: false, busy: false, capture: null, page: 0, says: '', closed: false, editing: null, paper: null, find: '', draft: {}, open: {}, fresh: null, drawer: false, rail: null, route: null, from: null, composing: false, shownPeg: {} };
+  const app = $('#app'), page = $('#page'), view = $('#view');
+
+  /* ===== routes: one hash per view ===== */
+  const read = () => { const [a, b] = location.hash.replace(/^#\/?/, '').split('/'); let id = b || null; try { id = b ? decodeURIComponent(b) : null; } catch { id = null; } return { at: ['data', 'chat', 'spaces'].includes(a) ? a : 'data', id }; };
+  const link = (id) => '#/data/' + encodeURIComponent(id), spaceLink = (id) => '#/spaces/' + encodeURIComponent(id);
+  const depth = () => (history.state && history.state.i) || 0;
+  function nav(hash, replace) {
+    if (location.hash === hash) { closeDrawer(); return; }
+    history[replace ? 'replaceState' : 'pushState']({ i: depth() + (replace ? 0 : 1) }, '', hash); go();
+  }
+  const back = (fallback) => depth() > 0 ? history.back() : nav(fallback, true);
+  function go() {
+    const was = ui.route, r = read();
+    ui.route = r; closeDrawer(); if ($('#sheet').open) $('#sheet').close();
+    if (!was || was.at !== r.at || was.id !== r.id) { ui.editing = null; ui.capture = null; ui.page = 0; ui.closed = false; if (r.at !== 'spaces' || !was || was.id !== r.id) { ui.paper = null; ui.find = ''; ui.draft = {}; ui.talk = false; ui.says = ''; if (db.ask === 'red') db.ask = null; } }
+    draw(was);
+  }
+
+  /* ===== drawing ===== */
+  let mounted = '';
+  function draw(was) {
+    const r = ui.route, kind = r.at === 'spaces' && r.id ? 'space' : r.at;
+    document.documentElement.dataset.theme = theme(); $('meta[name=theme-color]').content = theme() === 'dark' ? '#17181B' : '#FFFFFF';
+    drawSide(); drawPill(); drawNotice();
+    if (mounted !== kind) { mounted = kind; view.textContent = ''; view.className = 'view'; ({ data: mountData, chat: mountChat, spaces: mountSpaces, space: () => {} })[kind](); }
+    ({ data: drawData, chat: drawChat, spaces: drawSpaces, space: drawSpace })[kind]();
+    app.classList.toggle('nopill', (kind === 'data' && !!r.id && phone.matches) || !!ui.sel);
+    document.title = { data: '我的数据', chat: '聊天', spaces: 'Spaces', space: get(r.id) && get(r.id).def ? get(r.id).def.name : 'Spaces' }[kind] + ' - Hearth 演示';
+    if (was && (was.at !== r.at || was.id !== r.id)) settle(was, r);
+  }
+  /* where focus lands after moving */
+  function settle(was, r) {
+    if (r.at === 'data' && !r.id && was.at === 'data' && was.id) { const el = $(`[data-row="${CSS.escape(was.id)}"]`); if (el) return el.focus({ preventScroll: true }); }
+    if (r.at === 'data' && r.id && !phone.matches && document.activeElement && document.activeElement.dataset.row === r.id) return;
+    const t = r.at === 'data' && r.id ? $('.doc h1') : $('h1', view); if (t) t.focus({ preventScroll: true });
+  }
+  function commit() { save(); draw(); }
+  /* redraw a region without losing the caret, focus or scroll */
+  function keep(el, build) {
+    const a = document.activeElement, key = el.contains(a) && a.dataset.k, sel = key && a.selectionStart != null ? [a.selectionStart, a.selectionEnd] : null, lost = el.contains(a) && !key;
+    const tops = [...el.querySelectorAll('.scroll')].map((s) => s.scrollTop), mine = el.scrollTop;
+    el.textContent = ''; build(el);
+    el.scrollTop = mine; [...el.querySelectorAll('.scroll')].forEach((s, i) => { s.scrollTop = tops[i] || 0; });
+    const to = key && el.querySelector(`[data-k="${CSS.escape(key)}"]`);
+    if (to) { to.focus({ preventScroll: true }); if (sel) try { to.setSelectionRange(...sel); } catch { /* not text */ } } else if (key || lost) { const t = $('h1, h2', el); if (t) { t.tabIndex = -1; t.focus({ preventScroll: true }); } }
+  }
+  const iconBtn = (name, label, run, x = {}) => h('button', { class: 'icon', 'aria-label': label, title: label, onclick: run, ...x }, icon(name));
+  const demo = () => h('button', { class: 'demo', onclick: about }, '演示数据');
+  const hand = () => iconBtn('menu', '打开侧栏', openDrawer, { class: 'icon hand' });
+
+  function drawSide() {
+    const r = ui.route, rail = !phone.matches && (ui.rail == null ? narrow.matches : ui.rail); app.classList.toggle('rail', rail);
+    const item = (href, name, mark, on) => h('a', { class: 'go', href, 'data-k': 's' + href, 'aria-current': on && 'page', 'aria-label': rail ? name : null, title: rail ? name : null }, mark, h('span', { class: 'cut' }, name));
+    keep($('#side'), (el) => fill(el, {}, [
+      h('div', { class: 'brand' }, h('span', {}, 'Hearth'), iconBtn('side', rail ? '展开侧栏' : '收起侧栏', () => { ui.rail = !rail; drawSide(); }, { class: 'icon fold', 'data-k': 'fold', 'aria-expanded': String(!rail) })),
+      item('#/chat', '聊天', icon('chat'), r.at === 'chat'), item('#/data', '我的数据', icon('data'), r.at === 'data'), item('#/spaces', 'Spaces', icon('spaces'), r.at === 'spaces' && !(r.id && db.pins.includes(r.id))),
+      db.pins.length > 0 && [h('hr'), h('p', { class: 'label' }, '固定的'), db.pins.filter(get).map((id) => item(spaceLink(id), get(id).def.name, tile(get(id)), r.at === 'spaces' && r.id === id))],
+      h('div', { class: 'push' }), h('button', { class: 'go', 'data-k': 'set', 'aria-label': '设置', title: rail ? '设置' : null, onclick: settings }, icon('gear'), h('span', { class: 'cut' }, '设置')), demo()]));
+    $('#side').inert = phone.matches && !ui.drawer; page.inert = phone.matches && ui.drawer; $('#scrim').hidden = !ui.drawer;
+  }
+  function openDrawer() { ui.drawer = true; app.classList.add('drawer'); drawSide(); $('#side a').focus({ preventScroll: true }); }
+  function closeDrawer() { if (!ui.drawer) return; ui.drawer = false; app.classList.remove('drawer'); drawSide(); const m = $('.hand', view); if (m) m.focus({ preventScroll: true }); }
+  function drawPill() {
+    const r = ui.route, pins = db.pins.filter(get).slice(0, innerWidth < 360 ? 1 : 2);
+    const a = (href, name, mark, on, cls) => h('a', { href, class: cls, 'data-k': 'p' + href, 'aria-current': on && 'page', 'aria-label': name }, mark, h('span', { 'aria-hidden': 'true' }, name));
+    keep($('#pill'), (el) => fill(el, {}, [a('#/chat', '聊天', icon('chat'), r.at === 'chat'), a('#/data', '我的数据', icon('data'), r.at === 'data'), a('#/spaces', 'Spaces', icon('spaces'), r.at === 'spaces' && !pins.includes(r.id)), pins.map((id) => a(spaceLink(id), get(id).def.name, tile(get(id)), r.at === 'spaces' && r.id === id, 'sp'))]));
+  }
+  function drawNotice() { const n = $('#notice'); n.hidden = !storeWhy; n.textContent = ''; if (storeWhy) n.append(h('span', {}, storeWhy), h('button', { onclick: () => { storeWhy = ''; drawNotice(); } }, '知道了')); }
+
+  /* ===== 我的数据 ===== */
+  const TABS = [['', '全部'], ['file', '文件'], ['chat', '对话'], ['memory', '记忆'], ['decision', '决定'], ['space', 'Space'], ['grant', '授权'], ['access', '访问']];
+  const FACETS = {
+    status: ['状态', [['open', '等你看一眼'], ['yours', '你确认过的'], ['orphan', '没有出处了'], ['off', '停用或失效']]],
+    source: ['来源', [['you', '你写的'], ['file', '文件'], ['chat', '对话'], ['agent', '别的 agent'], ['hearth', 'Hearth 记的']]],
+    who: ['谁能看', [['none', '没给别人看'], ...Object.keys(AGENTS).map((a) => [a, a + '能看'])]],
+    time: ['时间', [['0', '今天'], ['7', '最近 7 天'], ['30', '最近 30 天'], ['old', '更早']]],
+  };
+  const TEST = {
+    type: (it, x) => groupOf(it) === x,
+    status: (it, x) => x === 'open' ? it.status === 'guess' || it.status === 'agent' || (it.type === 'grant' && grantState(it) === 'pending') : x === 'yours' ? it.status === 'confirmed' : x === 'orphan' ? orphan(it) : it.paused || (it.type === 'grant' && !['open', 'pending'].includes(grantState(it))),
+    source: (it, x) => ({ file: it.type === 'file' || it.from.some((id) => get(id) && get(id).type === 'file'), chat: it.type === 'chat' || it.from.some((id) => get(id) && get(id).type === 'chat'), agent: !!it.versions && !['you', 'ember'].includes(it.versions[0].by), hearth: it.type === 'grant' || it.type === 'access', you: it.type === 'space' || it.type === 'entry' || (!!it.versions && last(it).by === 'you') })[x],
+    who: (it, x) => x === 'none' ? it.type !== 'grant' && it.type !== 'access' && !readersOf(it).length : readersOf(it).some((g) => g.who === x),
+    time: (it, x) => { const n = daysAgo(stamp(it)); return x === 'old' ? n > 30 : n <= Number(x); },
+  };
+  const terms = () => ui.f.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  function found() {
+    const q = terms(), f = ui.f;
+    const out = all().filter((it) => !(it.type === 'chat' && !it.msgs.length) && Object.keys(TEST).every((k) => !f[k] || TEST[k](it, f[k])) && (!q.length || (() => { const s = (titleOf(it) + '\n' + textOf(it)).toLowerCase(); return q.every((w) => s.includes(w)); })()));
+    return f.sort === 'name' ? out.sort((a, b) => titleOf(a).replace(/^[「“]/, '').localeCompare(titleOf(b).replace(/^[「“]/, ''), 'zh-Hans-CN')) : out.sort((a, b) => stamp(b) - stamp(a) || (a.id < b.id ? 1 : -1));
+  }
+  function hl(text, q = terms()) {
+    if (!q.length) return [text];
+    const low = text.toLowerCase(), out = []; let i = 0;
+    if (low.length !== text.length) return [text];
+    while (i < text.length) { let at = -1, len = 0; for (const w of q) { const p = low.indexOf(w, i); if (p >= 0 && (at < 0 || p < at || (p === at && w.length > len))) { at = p; len = w.length; } } if (at < 0) break; if (at > i) out.push(text.slice(i, at)); out.push(h('mark', {}, text.slice(at, at + len))); i = at + len; }
+    if (i < text.length) out.push(text.slice(i));
+    return out;
+  }
+  function snippet(it) {
+    const q = terms(), c = contextOf(it); if (!q.length || q.every((w) => (titleOf(it) + c).toLowerCase().includes(w))) return c;
+    const t = textOf(it).replace(/\s+/g, ' '), low = t.toLowerCase(), at = Math.min(...q.map((w) => low.indexOf(w)).filter((n) => n >= 0));
+    return isFinite(at) ? (at > 9 ? '…' : '') + t.slice(Math.max(0, at - 9), at + 60) : c;
+  }
+  const groupName = (it) => { const t = stamp(it), n = daysAgo(t), d = new Date(t); return n <= 0 ? '今天' : n === 1 ? '昨天' : n <= 7 ? '最近 7 天' : d.getFullYear() === new Date().getFullYear() ? (d.getMonth() === new Date().getMonth() ? '这个月早些时候' : `${d.getMonth() + 1}月`) : `${d.getFullYear()}年${d.getFullYear() === new Date().getFullYear() - 1 ? `${d.getMonth() + 1}月` : ''}`; };
+  const setF = (k, x) => { ui.f[k] = x; try { sessionStorage.setItem(KEY + '-f', JSON.stringify(ui.f)); } catch { /* only for this view */ } drawListHead(); drawList(true); drawDetail(); };
+  const clearF = (keepQ) => { const q = ui.f.q; Object.assign(ui.f, F0, keepQ ? { q } : {}, { sort: ui.f.sort }); $('#q').value = ui.f.q; setF('sort', ui.f.sort); };
+
+  function mountData() {
+    view.classList.add('data');
+    const q = h('input', { id: 'q', type: 'search', placeholder: '搜标题和全文', 'aria-label': '搜标题和全文', autocomplete: 'off', enterkeyhint: 'search', value: ui.f.q, oninput: (e) => setF('q', e.target.value), onkeydown: (e) => {
+      if (e.isComposing) return;
+      if (e.key === 'Escape') { e.stopPropagation(); if (ui.f.q) { e.target.value = ''; setF('q', ''); } else e.target.blur(); }
+      if (e.key === 'ArrowDown') { e.preventDefault(); const r = $('.row'); if (r) r.focus(); }
+    } });
+    const list = h('section', { class: 'list', 'aria-label': '列表' }, h('div', { id: 'lh' }), h('div', { class: 'find' }, icon('find', 's'), q, h('span', { id: 'fb', style: 'display:flex' })), h('div', { id: 'lt' }), h('div', { class: 'scroll', id: 'rows', onkeydown: listKeys }), h('div', { id: 'lp' }));
+    const grip = h('div', { class: 'grip', role: 'separator', tabindex: 0, 'aria-orientation': 'vertical', 'aria-label': '调整列表宽度', 'aria-valuemin': 300, 'aria-valuemax': 560 });
+    const size = (w) => { w = Math.round(Math.min(560, Math.max(300, Math.min(w, view.clientWidth - 340)))); document.documentElement.style.setProperty('--list', w + 'px'); grip.setAttribute('aria-valuenow', w); };
+    grip.setAttribute('aria-valuenow', 408);
+    grip.addEventListener('pointerdown', (e) => { grip.setPointerCapture(e.pointerId); const move = (m) => size(m.clientX - view.getBoundingClientRect().left); grip.addEventListener('pointermove', move); grip.addEventListener('lostpointercapture', () => grip.removeEventListener('pointermove', move), { once: true }); });
+    grip.addEventListener('keydown', (e) => { const d = { ArrowLeft: -24, ArrowRight: 24 }[e.key]; if (d) { e.preventDefault(); size(list.offsetWidth + d); } });
+    view.append(list, grip, h('section', { class: 'detail', id: 'detail', 'aria-label': '内容' }));
+  }
+  function drawData() { drawListHead(); drawList(); drawDetail(); view.classList.toggle('open', !!ui.route.id); const p = phone.matches; $('.list').inert = p && !!ui.route.id; $('#detail').inert = p && !ui.route.id; }
+  const facetForm = () => h('div', { class: 'filters' }, Object.entries(FACETS).map(([k, [name, opts]]) => h('fieldset', { class: 'facet' }, h('legend', {}, name), h('div', { class: 'opts' }, opts.map(([x, label]) => h('button', { class: 'opt', 'data-k': k + x, 'aria-pressed': String(ui.f[k] === x), onclick: () => { setF(k, ui.f[k] === x ? '' : x); const box = $('#facets'); if (box) keep(box, (b) => b.append(facetForm())); const n = $('#howmany'); if (n) n.textContent = `看这 ${found().length} 条`; } }, label))))));
+  function drawListHead() {
+    const f = ui.f, active = Object.keys(FACETS).filter((k) => f[k]);
+    keep($('#lh'), (el) => el.append(h('div', { class: 'head' }, hand(), h('h1', { tabindex: -1 }, '我的数据'), phone.matches && demo(), h('span', { class: 'push' }), iconBtn('select', ui.sel ? '退出多选' : '选几条', () => pickMode(!ui.sel), { 'data-k': 'pick', 'aria-pressed': String(!!ui.sel) }), iconBtn('save', '导出全部', () => exportSheet(all().filter((i) => !(i.type === 'chat' && !i.msgs.length)).map((i) => i.id), true), { 'data-k': 'xall' }))));
+    keep($('#fb'), (el) => fill(el, {}, [f.q && iconBtn('close', '清空搜索', () => { $('#q').value = ''; setF('q', ''); $('#q').focus(); }), iconBtn('filter', active.length ? `筛选，已用 ${active.length} 个` : '筛选', () => phone.matches ? filterSheet() : (ui.panel = !ui.panel, drawListHead()), { 'data-k': 'filter', class: 'icon' + (active.length ? ' on' : ''), 'aria-expanded': phone.matches ? null : String(ui.panel) })]));
+    const n = found().length, tabs = $('.tabs'), x = tabs ? tabs.scrollLeft : 0;
+    keep($('#lt'), (el) => fill(el, {}, [
+      h('div', { class: 'tabs', role: 'group', 'aria-label': '按类型看' }, TABS.map(([t, label]) => h('button', { class: 'tab', 'data-k': 't' + t, 'data-type': t || 'all', 'aria-pressed': String(f.type === t), 'aria-label': t ? TYPE[t] : '全部', onclick: () => setF('type', t) }, label))),
+      ui.panel && !phone.matches && facetForm(),
+      active.length > 0 && h('div', { class: 'chips' }, active.map((k) => { const label = FACETS[k][1].find(([y]) => y === f[k])[1]; return h('button', { class: 'chip', 'data-k': 'c' + k, 'aria-label': `去掉筛选：${label}`, onclick: () => setF(k, '') }, label, icon('close')); })),
+      h('div', { class: 'meta' }, h('span', { class: 'num', role: 'status' }, `${n} 条`), h('span', { class: 'push' }), h('button', { 'data-k': 'sort', 'aria-label': f.sort === 'time' ? '现在按时间排，改成按名字' : '现在按名字排，改成按时间', onclick: () => setF('sort', f.sort === 'time' ? 'name' : 'time') }, icon('sort', 's'), f.sort === 'time' ? '按时间' : '按名字'))]));
+    if ($('.tabs')) $('.tabs').scrollLeft = x;
+  }
+  function filterSheet() { sheet('筛选', h('div', { id: 'facets' }, facetForm()), h('div', { class: 'ends' }, h('button', { class: 'btn', onclick: () => { clearF(true); const b = $('#facets'); b.textContent = ''; b.append(facetForm()); $('#howmany').textContent = `看这 ${found().length} 条`; } }, '都清掉'), h('button', { class: 'btn go1', id: 'howmany', onclick: shutSheet }, `看这 ${found().length} 条`))); }
+  const currentId = (rows) => ui.route.id || (phone.matches || ui.closed || !rows.length ? null : rows[0].id);
+  function drawList(top) {
+    const box = $('#rows'); if (!box) return;
+    const rows = found(), now = currentId(rows), scroll = top ? 0 : box.scrollTop, a = document.activeElement, focus = box.contains(a) && a.dataset.row; let group = null;
+    box.textContent = '';
+    for (const it of rows) {
+      if (ui.f.sort === 'time') { const g = groupName(it); if (g !== group) box.append(h('h2', { class: 'group' }, group = g)); }
+      const ask = it.status === 'guess' || it.status === 'agent' || (it.type === 'grant' && grantState(it) === 'pending'), shared = readersOf(it).length > 0, on = ui.sel && ui.sel.has(it.id);
+      box.append(h(ui.sel ? 'button' : 'a', { class: 'row', 'data-row': it.id, href: ui.sel ? null : link(it.id), role: ui.sel ? 'checkbox' : null, 'aria-checked': ui.sel ? String(on) : null, 'aria-current': !ui.sel && it.id === now && 'true', onclick: ui.sel ? () => { on ? ui.sel.delete(it.id) : ui.sel.add(it.id); drawList(); drawPick(); } : null },
+        h('span', { class: 'lead' }, ui.sel ? h('span', { class: 'box' }, icon('check')) : leadOf(it)),
+        h('span', { style: 'min-width:0' }, h('span', { class: 't cut' }, h('span', { class: 'sr' }, TYPE[it.type] + '：'), hl(titleOf(it))), h('span', { class: 'c cut' }, hl(snippet(it)))),
+        h('span', { class: 'end num' }, brief(stamp(it)), h('span', { class: 'marks' }, ask && h('span', { class: 'ask', title: '等你看一眼' }, icon('ask'), h('span', { class: 'sr' }, '等你看一眼')), shared && h('span', { class: 'shared', title: '有 agent 能看' }, icon('shared'), h('span', { class: 'sr' }, '有 agent 能看'))))));
+    }
+    if (!rows.length) { const any = Object.keys(FACETS).some((k) => ui.f[k]) || ui.f.type; box.append(h('div', { class: 'blank' }, icon('find'), h('p', {}, h('strong', {}, ui.f.q ? `没找到“${ui.f.q.trim()}”` : '没有同时符合的内容'), any ? '去掉一两个条件再看看。' : '换个词试试，标题和全文都会找。'), any ? h('button', { class: 'btn', onclick: () => clearF(true) }, '清掉筛选') : h('button', { class: 'btn', onclick: () => clearF() }, '清空搜索'))); }
+    { const els = [...box.querySelectorAll('.row')], stop = els.find((e) => e.dataset.row === (focus || now)) || els[0]; els.forEach((e) => { e.tabIndex = e === stop ? 0 : -1; }); }
+    box.scrollTop = scroll;
+    if (now && ui.seen !== now) { ui.seen = now; const el = $('.row[aria-current]', box); if (el && !focus) reveal(el, box, true); }
+    if (focus) { const el = $(`[data-row="${CSS.escape(focus)}"]`, box) || $('.row', box); if (el) el.focus({ preventScroll: true }); }
+    drawPick();
+  }
+  /* scroll the list only, never the shell around it */
+  function reveal(el, box, mid) { const a = el.getBoundingClientRect(), b = box.getBoundingClientRect(), head = 40; if (a.top >= b.top + head && a.bottom <= b.bottom - 8) return; box.scrollTop += mid ? a.top - b.top - (b.height - a.height) / 2 : a.top < b.top + head ? a.top - b.top - head : a.bottom - b.bottom + 8; }
+  function listKeys(e) {
+    const rows = [...document.querySelectorAll('#rows .row')], i = rows.indexOf(document.activeElement); if (i < 0) return;
+    const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: rows.length - 1 }[e.key];
+    if (e.key === 'ArrowUp' && i === 0) { e.preventDefault(); $('#q').focus(); return; }
+    if (to != null && rows[to]) { e.preventDefault(); const id = rows[to].dataset.row; rows[i].tabIndex = -1; rows[to].tabIndex = 0; rows[to].focus(); if (!ui.sel && !phone.matches) nav(link(id), !!ui.route.id); const el = $(`[data-row="${CSS.escape(id)}"]`); el.focus({ preventScroll: true }); reveal(el, $('#rows')); }
+    if (e.key === 'Enter' && !ui.sel) { e.preventDefault(); nav(link(rows[i].dataset.row)); const t = $('.doc h1'); if (t) t.focus({ preventScroll: true }); }
+  }
+  function pickMode(on) { ui.sel = on ? new Set() : null; draw(); }
+  function drawPick() {
+    keep($('#lp'), (el) => { if (!ui.sel) return; const ids = [...ui.sel].filter(get), can = ids.filter((id) => DELETABLE[get(id).type]), rows = found();
+      el.append(h('div', { class: 'pick', role: 'toolbar', 'aria-label': '多选' }, h('span', { class: 'num', role: 'status' }, `选了 ${ids.length} 条`), h('button', { class: 'btn bare', 'data-k': 'pall', onclick: () => { const every = rows.every((r) => ui.sel.has(r.id)); rows.forEach((r) => every ? ui.sel.delete(r.id) : ui.sel.add(r.id)); drawList(); } }, '全选'), h('button', { class: 'btn bare', 'data-k': 'px', disabled: !ids.length, onclick: () => exportSheet(ids) }, '导出'), h('button', { class: 'btn bare danger', 'data-k': 'pd', disabled: !can.length, onclick: () => deleteSheet(ids) }, '删除'), iconBtn('close', '退出多选', () => pickMode(false), { 'data-k': 'pc' }))); });
+  }
+
+  /* ----- one item ----- */
+  const relRow = (id, note) => { const it = get(id); return it ? h('a', { class: 'rel', href: link(id), 'data-k': 'r' + id }, leadOf(it), h('span', { class: 'cut' }, titleOf(it)), note ? h('small', { class: 'num' }, note) : h('time', { class: 'num' }, brief(stamp(it)))) : h('div', { class: 'rel lost' }, icon('trash'), h('span', { class: 'cut' }, '一条已删除的内容')); };
+  const section = (title, rows, extra) => rows.length > 0 && h('section', { class: 'sec' }, h('h2', {}, title, extra), rows);
+  function prose(text, kind) {
+    if (kind === 'csv') { const rows = text.split('\n').map((l) => l.split(/[,，](?=\S)/)); return h('div', { class: 'body sheeted', tabindex: 0, role: 'region', 'aria-label': '表格' }, h('table', {}, h('thead', {}, h('tr', {}, rows[0].map((c) => h('th', { scope: 'col' }, hl(c))))), h('tbody', {}, rows.slice(1).map((r) => h('tr', {}, r.map((c) => h('td', { class: 'num' }, hl(c)))))))); }
+    const box = h('div', { class: 'body' }); let ul = null, para = [];
+    const flush = () => { if (para.length) { box.append(h('p', { class: 'wrap' }, hl(para.join('\n')))); para = []; } };
+    for (const l of text.split('\n')) {
+      const head = kind === 'md' && l.match(/^(#{1,3}) (.+)/), li = kind === 'md' && l.match(/^- (.+)/);
+      if (!li) ul = null;
+      if (head) { flush(); box.append(h('h2', { class: head[1].length === 1 && 'top' }, hl(head[2]))); } else if (li) { flush(); if (!ul) box.append(ul = h('ul')); ul.append(h('li', {}, hl(li[1]))); } else if (!l.trim()) flush(); else para.push(l);
+    }
+    flush(); return box;
+  }
+  function diff(a, b) {
+    const A = [...a], B = [...b], L = Array.from({ length: A.length + 1 }, () => new Uint16Array(B.length + 1)), out = [];
+    for (let i = A.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const add = (tag, c) => { const p = out[out.length - 1]; if (p && p.tag === tag) p.s += c; else out.push({ tag, s: c }); };
+    let i = 0, j = 0; while (i < A.length || j < B.length) if (i < A.length && j < B.length && A[i] === B[j]) { add('', A[i++]); j++; } else if (i < A.length && (j >= B.length || L[i + 1][j] >= L[i][j + 1])) add('del', A[i++]); else add('ins', B[j++]);
+    return out.map((p) => p.tag ? h(p.tag, {}, p.s) : p.s);
+  }
+  function versionsOf(it) {
+    if (!it.versions || it.versions.length < 2) return null;
+    const cmp = ui.open['v' + it.id], vs = [...it.versions].reverse(), whole = (x) => x.text + (x.why ? `\n理由：${x.why}` : '');
+    return h('section', { class: 'sec' }, h('h2', {}, '版本', h('button', { class: 'textact', 'data-k': 'cmp', onclick: () => { ui.open['v' + it.id] = !cmp; drawDetail(); } }, cmp ? '看原文' : '看改了哪儿')), vs.map((x, i) => h('div', { class: 'ver' }, h('small', { class: 'num' }, `第 ${x.n} 版，${full(x.at)}，${x.by === 'you' ? '你写的' : by(x.by) + '写的'}`), h('p', { class: 'wrap' }, cmp && vs[i + 1] ? diff(whole(vs[i + 1]), whole(x)) : whole(x)))));
+  }
+  function stateOf(it) {
+    if (it.type === 'memory' || it.type === 'decision') {
+      const line = it.status === 'guess' ? `Ember ${it.type === 'decision' ? '整理' : '猜'}的，你点头才算数。` : it.status === 'agent' ? `另一个 agent「${it.versions[0].by}」说的，你点头才算数。` : last(it).by === 'you' ? (last(it).n > 1 ? `你${dated(last(it).at)}改的，算数。` : it.type === 'decision' ? '你定的，算数。' : '你亲口说的，算数。') : `${by(last(it).by)}说的，你${dated(it.confirmedAt || it.at)}确认了，算数。`;
+      return [h('p', { class: 'state' + (it.status === 'confirmed' ? '' : ' un') }, line), orphan(it) && h('p', { class: 'state un' }, '原来的出处删掉或停用了，现在没有东西能证明它。')];
+    }
+    if (it.type === 'grant') return h('p', { class: 'state' + (grantState(it) === 'open' ? ' yes' : grantState(it) === 'pending' ? ' un' : '') }, ({ open: `现在能读，${full(it.until)}自动失效。`, pending: '等你回答。你没点头之前，它什么也读不到。', refused: '你没有给，它读不到。', void: `这次请求作废了${it.stopWhy ? `，因为${it.stopWhy}` : ''}。`, revoked: `你${it.revokedAt ? full(it.revokedAt) : ''}收回了，从那时起它读不到。`, stopped: `已经停掉，因为${it.stopWhy || '内容不在了'}。`, expired: `${it.until ? full(it.until) : ''}到期，它读不到了。`, outdated: '内容改过以后，它读不到新版本，得重新来问。' })[grantState(it)]);
+    if (it.type === 'file' && it.paused) return h('p', { class: 'state un' }, '已停用。Ember 不再用它，也不会再给别人看。');
+    return null;
+  }
+  function readersLine(it) {
+    const open = readersOf(it), readers = new Set(open.map((g) => g.who));
+    const past = [...new Map(all('access').filter((a) => a.act === 'read' && a.target.id === it.id).sort((a, b) => a.at - b.at).map((a) => [a.who + a.target.v, a])).values()].filter((a) => !readers.has(a.who) || a.target.v !== versionOf(it));
+    return [open.length ? open.map((g) => h('p', {}, h('a', { class: 'link', href: link(g.id), 'data-k': 'who' + g.id }, g.who), `能看，到${full(g.until)}。内容也会经过${AGENTS[g.who].vendor}。`)) : h('p', {}, '没给别人看。'),
+      past.map((a) => h('p', { style: 'color:var(--ter)' }, `${a.who}${dated(a.at)}读过${it.versions ? `第 ${a.target.v} 版` : ''}，那次收不回来。`))];
+  }
+  function bodyOf(it) {
+    const T = it.type;
+    if (T === 'file') return isSource(it) ? h('div', { class: 'body' }, it.text.split('\n\n').map((p) => h('p', { class: 'wrap' }, hl(p)))) : prose(it.text, it.kind);
+    if (T === 'chat') return h('div', { class: 'body says' }, it.msgs.filter((m) => m.t || (m.refs || []).length).map((m) => h('div', {}, h('b', {}, m.w === 'me' ? '你' : m.w === 'ember' ? 'Ember' : m.w === 'hearth' ? 'Hearth' : 'Hearth'), h('span', { class: 'wrap' }, hl(m.t || (get(m.refs[0]) ? titleOf(get(m.refs[0])) : '一条已删除的内容'))))));
+    if (T === 'decision') return [h('div', { class: 'body' }, h('p', { class: 'wrap' }, hl(last(it).text))), last(it).why && h('p', { class: 'why wrap' }, h('b', {}, '理由'), hl(last(it).why)), it.private && h('p', { class: 'mine wrap' }, h('small', {}, '只写给自己的，允许别人读决定也不带上'), hl(it.private))];
+    if (T === 'memory') return it.why && it.status !== 'confirmed' && h('p', { class: 'why' }, h('b', {}, '为什么这么想'), hl(it.why));
+    if (T === 'entry') { const s = get(it.space); return s && h('dl', { class: 'props' }, s.def.fields.map((f) => shown(f, it) && h('div', {}, h('dt', {}, f.label), h('dd', { class: 'wrap' }, hl(shown(f, it))))), it.last && h('div', {}, h('dt', {}, '上次浇水'), h('dd', { class: 'num' }, full(it.last))), it.done && h('div', {}, h('dt', {}, '记号'), h('dd', {}, s.def.words.doneNote))); }
+    if (T === 'space') return it.def.line && h('div', { class: 'body' }, h('p', {}, it.def.line));
+    return null;
+  }
+  function actionsOf(it) {
+    const id = it.id, A = (label, ic, run, x = {}) => ({ label, ic, run, ...x }), del = A('删除', 'trash', () => deleteSheet([id]), { danger: true });
+    switch (it.type) {
+      case 'memory': case 'decision': return [it.status !== 'confirmed' && A('对，算数', 'check', () => { const m = get(id); m.status = 'confirmed'; m.confirmedAt = Date.now(); commit(); say('确认了'); }, { main: true }), A(it.status === 'confirmed' ? '改一下' : '不对，改一下', 'edit', () => { ui.editing = id; drawDetail(); $('#fix').focus(); }), del];
+      case 'file': return [!isSource(it) && A('导出', 'save', () => exportSheet([id])), it.paused ? A('重新启用', 'play', () => { get(id).paused = false; commit(); toast('又能用了。之前停掉的授权不会自己回来。'); }) : A('停用', 'pause', () => pauseSheet(id)), del];
+      case 'chat': return [db.live === id && A('接着聊', 'chat', () => nav('#/chat')), A('导出', 'save', () => exportSheet([id])), del];
+      case 'space': return [A('打开', 'open', () => nav(spaceLink(id)), { main: true }), A('改名', 'edit', () => rename(id)), del];
+      case 'entry': return [A('打开 Space', 'open', () => nav(spaceLink(get(id).space))), A('改', 'edit', () => entrySheet(get(id).space, id)), del];
+      case 'grant': { const st = grantState(it); return [st === 'pending' && A('看清楚再答', 'grant', () => askSheet(id), { main: true }), st === 'open' && A('收回', 'close', () => revokeSheet(id), { main: true }), ['refused', 'revoked', 'expired', 'outdated', 'void', 'stopped'].includes(st) && it.covers.some((c) => get(c.id) && !get(c.id).paused) && A('让它再问', 'ask', () => again(id)), st !== 'pending' && st !== 'void' && A(`演一次：${it.who}来读`, 'access', () => knock(id))].filter(Boolean); }
+      default: return [];
+    }
+  }
+  function drawDetail() {
+    const el = $('#detail'); if (!el) return;
+    const rows = found(), id = currentId(rows), it = id && get(id);
+    const top = el.dataset.of === id ? ($('.scroll', el) || {}).scrollTop || 0 : 0; el.dataset.of = id || '';
+    keep(el, (box) => {
+      const backBtn = iconBtn('back', '返回', () => back('#/data'), { class: 'icon back', 'data-k': 'back' });
+      if (!it) { box.append(h('div', { class: 'head' }, backBtn), h('div', { class: 'blank', style: 'margin:auto' }, icon(id ? 'trash' : 'data'), h('p', {}, h('strong', { tabindex: -1 }, id ? '这条内容已经不在了' : '选一条看看'), id ? '可能是你删掉了它。' : '上下键也能翻。'))); return; }
+      const acts = actionsOf(it).filter(Boolean), btn = (a) => h('button', { class: 'btn' + (a.main ? ' go1' : '') + (a.danger ? ' danger bare' : a.main ? '' : ' bare'), 'data-k': 'act' + a.label, onclick: a.run }, icon(a.ic, 's'), a.label), T = it.type;
+      const fromRows = it.from.map((x) => relRow(x)), made = derivedFrom(id).sort((a, b) => a.type < b.type ? -1 : 1);
+      box.append(h('div', { class: 'head' }, backBtn, h('span', { class: 'kind' }, leadOf(it), h('span', { class: 'cut' }, isSource(it) ? '来源' : TYPE[T])), h('span', { class: 'push' }), phone.matches ? demo() : acts.map(btn)),
+        h('div', { class: 'scroll' }, h('article', { class: 'doc' }, h('h1', { tabindex: -1 }, hl(titleOf(it))), stateOf(it), ui.editing === id ? fixForm(it) : bodyOf(it),
+          T === 'grant' && grantFacts(it), T === 'access' && accessFacts(it),
+          T !== 'grant' && T !== 'access' && h('dl', { class: 'props' },
+            h('div', {}, h('dt', {}, '时间'), h('dd', { class: 'num' }, full(it.at) + (stamp(it) !== it.at && T !== 'chat' ? `，${dated(stamp(it))}改过` : ''))),
+            h('div', {}, h('dt', {}, '从哪来'), h('dd', {}, originLine(it))),
+            h('div', {}, h('dt', {}, '谁能看'), h('dd', {}, readersLine(it)))),
+          section('出处', fromRows), T === 'entry' && section('在哪个 Space 里', [relRow(it.space)]), T === 'space' && section('里面的内容', entriesOf(id).map((e) => relRow(e.id))),
+          section('由它得出的', made.map((x) => relRow(x.id))), versionsOf(it),
+          T !== 'grant' && T !== 'access' && section('相关授权', covering(id).sort((a, b) => b.at - a.at).map((g) => relRow(g.id, GRANT[grantState(g)] || '现在能读'))),
+          section('聊天里提到过', all('chat').filter((c) => c.id !== id && c.msgs.some((m) => (m.refs || []).includes(id))).map((c) => relRow(c.id))),
+          T === 'chat' && section('聊天里提到的', [...new Set(it.msgs.flatMap((m) => m.refs || []))].map((x) => relRow(x))),
+          T !== 'access' && section('访问记录', all('access').filter((a) => (a.target && a.target.id === id) || (T === 'grant' && a.grant === id)).sort((a, b) => b.at - a.at).map((a) => relRow(a.id))),
+          T === 'access' && h('p', { class: 'foot' }, '访问记录只能看，不能改也不能删。留着它，才查得清谁看过什么。'), T === 'grant' && h('p', { class: 'foot' }, '授权不能删，只能收回，这样以后还查得到。'))));
+      if (acts.length && phone.matches && ui.editing !== id) box.append(h('div', { class: 'bottom', role: 'toolbar', 'aria-label': '能做的事' }, acts.map(btn)));
+    });
+    const s = $('.scroll', el); if (s) s.scrollTop = top;
+  }
+  function originLine(it) {
+    if (it.type === 'file') return isSource(it) ? '你自己接进来的' : it.from.some(get) ? '从你选的文件夹里读进来的' : '你导入的，原来的文件夹已经移除';
+    if (it.type === 'chat') return '你和 Ember 说的话';
+    if (it.type === 'space') return '你做的';
+    if (it.type === 'entry') return it.from.length ? (it.from.some(get) ? '照着文件整理的' : '照着文件整理的，那个文件已经删了') : '你在 Space 里写的';
+    const first = it.versions[0].by; return first === 'you' ? '你自己说的' : first === 'ember' ? `Ember 从${[...new Set(it.from.map(get).filter(Boolean).map((x) => x.type === 'chat' ? '对话' : x.kind === 'calendar' ? '日历' : '文件'))].join('和') || '以前的内容'}里看出来的` : `「${first}」告诉 Hearth 的`;
+  }
+  const grantFacts = (g) => h('dl', { class: 'props' }, [['谁', `${g.who}，${AGENTS[g.who].does}`], ['还会传给', `${AGENTS[g.who].vendor}，${g.who}背后的模型商`], ['拿去做什么', g.purpose], ['问的时间', full(g.at)], ['到什么时候', g.until ? `${full(g.until)}` : '还没有给']].map(([k, x]) => h('div', {}, h('dt', {}, k), h('dd', { class: 'num' }, x))),
+    h('div', {}, h('dt', {}, '管哪些内容'), h('dd', {}, g.covers.map((c) => { const it = get(c.id); return h('p', {}, it ? h('a', { class: 'link', href: link(c.id), 'data-k': 'cov' + c.id }, titleOf(it)) : '一条已删除的内容', `，第 ${c.v} 版`, it && versionOf(it) !== c.v && `（现在是第 ${versionOf(it)} 版，不在内）`); }), !g.covers.length && '没有剩下的内容')));
+  const accessFacts = (a) => h('dl', { class: 'props' }, [['时间', full(a.at)], ['谁', a.who === 'you' ? '你' : `${a.who}，${AGENTS[a.who].does}`], a.act === 'read' && ['还传给了', AGENTS[a.who].vendor], a.target && a.target.v && ['哪一版', `第 ${a.target.v} 版`], a.why && ['为什么没给', a.why]].filter(Boolean).map(([k, x]) => h('div', {}, h('dt', {}, k), h('dd', { class: 'num' }, x))),
+    a.target && h('div', {}, h('dt', {}, a.act === 'read' ? '看的是' : a.act === 'denied' ? '想看的是' : '管的是'), h('dd', {}, get(a.target.id) ? h('a', { class: 'link', href: link(a.target.id), 'data-k': 'tg' }, titleOf(get(a.target.id))) : `一条已删除的${NOUN[a.target.type]}，内容没有留下`)), a.grant && get(a.grant) && h('div', {}, h('dt', {}, '凭哪条授权'), h('dd', {}, h('a', { class: 'link', href: link(a.grant), 'data-k': 'gr' }, titleOf(get(a.grant))))));
+  function fixForm(it) {
+    const id = it.id, x = last(it), a = h('textarea', { id: 'fix', maxlength: 400, 'data-k': 'fix' }, x.text), b = it.type === 'decision' && h('textarea', { id: 'fixwhy', maxlength: 400, 'data-k': 'fixwhy' }, x.why || '');
+    const done = () => { ui.editing = null; drawDetail(); const t = $('.doc h1'); if (t) t.focus({ preventScroll: true }); };
+    return h('form', { class: 'form', onsubmit: (e) => { e.preventDefault(); const t = a.value.trim(), w = b ? b.value.trim() : null; if (!t) return a.focus(); if (!get(id)) return done(); if (t === x.text && (!b || w === (x.why || ''))) return done(); fix(id, t, w); done(); } }, h('label', {}, it.type === 'decision' ? '决定' : '改成', a), b && h('label', {}, '理由', b), h('div', { style: 'display:flex;gap:8px' }, h('button', { class: 'btn go1' }, `存成第 ${x.n + 1} 版`), h('button', { type: 'button', class: 'btn bare', onclick: done }, '不改了')));
+  }
+  function fix(id, text, why) {
+    const hit = addVersion(id, text, why), n = versionOf(get(id));
+    for (const g of hit) post('hearth', `内容改成了第 ${n} 版。${g.who}的允许只管第 ${g.covers.find((c) => c.id === id).v} 版，读不到新的。`, [g.id]);
+    commit(); toast(hit.length ? `存成第 ${n} 版。${hit[0].who}读不到新版本，要看得重新问你。` : `存成第 ${n} 版，旧的还在下面。`);
+  }
+
+  /* ----- deleting: say exactly what happens, then do exactly that ----- */
+  const effect = (title, list) => list.length > 0 && h('section', {}, h('h3', {}, title), h('ul', {}, list.slice(0, 6).map((x) => h('li', {}, leadOf(x), h('span', { class: 'cut' }, titleOf(x)))), list.length > 6 && h('li', {}, h('span'), `还有 ${list.length - 6} 条`)));
+  function deleteSheet(ids) {
+    const c = consequences(ids), one = c.picked.length === 1 && c.picked[0];
+    if (!c.picked.length) return toast('授权和访问记录不能删。');
+    const total = c.gone.size, reads = all('access').some((a) => a.target && c.gone.has(a.target.id));
+    sheet(one ? `删掉这${one.type === 'file' ? '个' : one.type === 'chat' ? '段' : one.type === 'space' ? '个' : '条'}${nounOf(one)}？` : `删掉这 ${c.picked.length} 条？`, one && h('p', { class: 'cut' }, titleOf(one)),
+      h('div', { class: 'effects' }, !one && effect('你选的', c.picked), effect(`里面的 ${c.inside.length} 条也会删掉`, c.inside), effect('只靠它才成立的，跟着删掉', c.goes), effect('会留下，但没有出处了', c.loses), effect('会停掉的授权', c.stops), effect('授权还在，但不再包含它', c.shrinks), c.refused.length > 0 && h('p', {}, `另外 ${c.refused.length} 条是授权或访问记录，删不掉，会留着。`),
+        h('p', {}, (reads ? '谁读过它的记录会留着，只是不再显示内容。' : '访问记录里会记下删了几条，不留内容。') + (c.stops.length ? '停掉的授权，撤销删除也不会恢复。' : ''))),
+      h('div', { class: 'ends' }, h('button', { class: 'btn', onclick: shutSheet }, '留着'), h('button', { class: 'btn kill', onclick: () => { shutSheet(); remove(ids); } }, total > 1 ? `删掉 ${total} 条` : '删掉')));
+  }
+  function remove(ids, quiet) {
+    const r = ui.route, { c, undo } = applyDelete(ids); ui.sel = null; if (ui.paper && c.gone.has(ui.paper)) ui.paper = null; save();
+    const here = (r.at === 'data' || r.at === 'spaces') && r.id && c.gone.has(r.id);
+    if (here) { if (r.at === 'data' && phone.matches && depth() > 0) { draw(); history.back(); } else nav('#/' + r.at, true); } else draw();
+    toast(quiet || (c.gone.size > 1 ? `删掉了 ${c.gone.size} 条` : '删掉了'), () => { undo(); commit(); toast(c.stops.length ? '内容回来了。停掉的授权没有恢复。' : '都回来了'); }, c.gone.size);
+  }
+  function pauseSheet(id) {
+    const c = consequences([id], false), src = isSource(get(id));
+    sheet(src ? '停用这个来源？' : '停用这个文件？', h('p', {}, src ? 'Hearth 不再从这里取新内容，已经读进来的不动。' : '内容还留着，只是 Ember 不再用它，也不再给别人看。'), h('div', { class: 'effects' }, effect('会暂时没有出处', c.loses.filter((x) => x.type === 'memory' || x.type === 'decision')), effect('会停掉的授权', c.stops), effect('授权还在，但不再包含它', c.shrinks)),
+      h('div', { class: 'ends' }, h('button', { class: 'btn', onclick: shutSheet }, '先不停'), h('button', { class: 'btn go1', onclick: () => { shutSheet(); pauseSource(id); commit(); toast('停用了，随时能重新启用'); } }, '停用')));
+  }
+
+  /* ----- export: a real local file with exactly what was picked ----- */
+  const strip = (it) => clone(it);
+  function markdown(items) {
+    const out = ['# Hearth 演示数据导出', '', `演示数据，内容都是编的。导出于 ${new Date().toLocaleString('zh-CN')}，共 ${items.length} 条。`, ''];
+    const ref = (t) => `${NOUN[t.type] || '内容'} ${t.id}`;
+    for (const it of items) {
+      out.push('---', '', `## ${it.type === 'grant' ? `${it.who}的授权` : it.type === 'access' ? '访问记录' : titleOf(it)}`, '', `编号：${it.id}　类型：${nounOf(it)}　时间：${new Date(it.at).toLocaleString('zh-CN')}`, '');
+      if (it.type === 'chat') it.msgs.filter((m) => m.t).forEach((m) => out.push(`**${m.w === 'me' ? '你' : m.w === 'ember' ? 'Ember' : 'Hearth'}**：${m.t}`, ''));
+      else if (it.versions) it.versions.forEach((x) => out.push(`第 ${x.n} 版：${x.text}${x.why ? `（理由：${x.why}）` : ''}`, ''));
+      else if (it.type === 'entry') out.push(...Object.entries(it.values).filter(([, x]) => x).map(([k, x]) => `- ${k}：${String(x).replace(/\n/g, ' / ')}`), '');
+      else if (it.type === 'space') out.push(it.def.line || '', '');
+      else if (it.type === 'grant') out.push(`用途：${it.purpose}`, '', `状态：${grantLine(it)}`, '', ...it.covers.map((c) => `- ${c.id} 第 ${c.v} 版`), '');
+      else if (it.type === 'access') out.push(`${it.who === 'you' ? '你' : it.who}：${{ read: '读取', denied: '被拒绝', revoke: '收回授权', grant: '允许', refuse: '拒绝', delete: '删除', restore: '撤销删除' }[it.act]}${it.target ? `，${ref(it.target)}` : `，${countWords(it.counts)}`}`, '');
+      else out.push(it.text, '');
+    }
+    return out.join('\n');
+  }
+  function download(name, text, type) { const url = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' })), a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); }
+  function exportSheet(ids, everything) {
+    const items = ids.map(get).filter(Boolean), d = new Date(), name = `hearth-演示数据-${everything ? '全部' : items.length + '条'}-${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`;
+    const go1 = (ext) => { shutSheet(); if (ext === 'json') download(name + '.json', JSON.stringify({ demo: true, note: 'Hearth 演示数据，内容都是编的', exportedAt: d.toISOString(), complete: !!everything, count: items.length, items: items.map(strip) }, null, 2), 'application/json'); else download(name + '.md', markdown(items), 'text/markdown'); toast(`存到这台设备了，共 ${items.length} 条`); if (ui.sel) pickMode(false); };
+    sheet(everything ? '导出全部数据' : items.length === 1 ? '导出这一条' : `导出这 ${items.length} 条`, h('p', {}, everything ? `一共 ${items.length} 条，存成这台设备上的一个文件。` : '只有选中的内容，不带相关的其他条目。'), h('div', { class: 'menu' }, h('button', { onclick: () => go1('json') }, icon('csv'), h('span', {}, 'JSON', h('small', {}, '完整，带编号和版本，方便搬家'))), h('button', { onclick: () => go1('md') }, icon('md'), h('span', {}, 'Markdown', h('small', {}, '适合直接读')))), h('div', { class: 'ends' }, h('button', { class: 'btn', onclick: shutSheet }, '取消')));
+  }
+
+  /* ===== permission: Hearth's own surface. Ember has no way to press these. ===== */
+  function askSheet(id) {
+    const g = get(id); if (!g || g.state !== 'pending') return;
+    const row = (k, ...x) => h('div', {}, h('dt', {}, k), h('dd', {}, x));
+    const answer = (ok) => () => {
+      const res = answerGrant(id, ok); shutSheet();
+      if (res !== 'ok') { commit(); return toast(res === 'void' ? '内容刚改过，这次请求作废了' : '这个请求已经处理过了'); }
+      const g2 = get(id); post('ember', ok ? '换我会把时间再缩短点。不过这样也行。' : '也好。没想清楚就先不给，它又饿不着。', [id]);
+      commit(); toast(ok ? `允许了，${full(g2.until)}到期` : `没有给，${g2.who}读不到`);
+    };
+    const d = sheet(null, h('h2', { tabindex: -1 }, `让${g.who}读${g.covers.length > 1 ? `这 ${g.covers.length} 条` : '这一条'}吗？`), h('dl', {},
+      row('谁要看', h('b', {}, g.who), `，${AGENTS[g.who].does}`), row('还会传给', h('b', {}, AGENTS[g.who].vendor), `，${g.who}背后的模型商，内容会经过它`),
+      row('看什么', g.covers.map((c) => { const it = get(c.id); return it && [h('p', {}, h('b', {}, `「${titleOf(it)}」，第 ${c.v} 版`)), it.versions ? h('p', { class: 'wrap' }, last(it).text + (last(it).why ? `\n理由：${last(it).why}` : '')) : h('p', { class: 'cut' }, it.text.slice(0, 80)), it.private && h('p', { class: 'mine' }, '你只写给自己的那句不在里面')]; })),
+      row('拿去做什么', g.purpose), row('到什么时候', h('b', { class: 'num' }, full(Date.now() + DAY)), '，到点自动失效')),
+    h('div', { class: 'ends' }, h('button', { class: 'btn no', onclick: answer(false) }, '不给'), h('button', { class: 'btn yes', onclick: answer(true) }, `允许读第 ${g.covers[0].v} 版`)), h('button', { class: 'later', onclick: shutSheet }, '等会儿再说'));
+    d.classList.add('official'); d.setAttribute('aria-label', 'Hearth 在问你'); d.prepend(h('header', {}, icon('hearth'), h('b', {}, 'Hearth 在问你'), h('span', {}, '这不是 Ember，Ember 不能替你回答。'))); d.scrollTop = 0; $('h2', d).focus({ preventScroll: true });
+  }
+  function revokeSheet(id) {
+    const g = get(id), reads = all('access').filter((a) => a.act === 'read' && a.grant === id).sort((a, b) => b.at - a.at)[0];
+    sheet(`不让${g.who}再读了？`, h('p', {}, '从现在起它读不到。'), h('p', {}, reads ? `它${full(reads.at)}已经读过，那次收不回来，它和${AGENTS[g.who].vendor}可能还留着。` : '它还没有读过，所以什么也没带走。'), h('div', { class: 'ends' }, h('button', { class: 'btn', onclick: shutSheet }, '先留着'), h('button', { class: 'btn go1', onclick: () => { shutSheet(); revokeGrant(id); post('hearth', `已收回。${g.who}从现在起读不到。${reads ? '之前读过的收不回来。' : ''}`, [id]); commit(); toast('收回了'); } }, '收回')));
+  }
+  function knock(id) { const got = tryRead(id), g = get(id); commit(); toast(got.length ? `${g.who}读到了${got.map((x) => `「${titleOf(x)}」`).join('和')}，访问记录里多了一条` : `${g.who}什么也没拿到，它只会看到“没有，或者你不能看”`); }
+  function again(id) { const n = askAgain(id); post('hearth', '', [n]); save(); if (ui.route.at === 'data') nav(link(n)); else draw(); askSheet(n); }
+
+  /* ===== 聊天. Ember is a script; nothing typed is interpreted. ===== */
+  let foxDone = false;
+  function mountFox(el) { requestAnimationFrame(() => setTimeout(() => { if (!el.isConnected) return; Ember.mount(el, 38); if (!foxDone) { foxDone = true; $('#favicon').href = Ember.still(64).toDataURL(); } })); }
+  function post(w, t, refs) {
+    if (!db.live || !get(db.live)) { const id = 'c-' + uid(); db.items[id] = { id, type: 'chat', from: [], title: '和 Ember 的聊天', at: Date.now(), msgs: [] }; db.live = id; }
+    const c = get(db.live), m = { id: uid(), w, t, at: Date.now(), ...(refs && refs.length ? { refs } : {}) };
+    c.msgs.push(m); if (c.msgs.length > 300) c.msgs = c.msgs.slice(-300);
+    ui.fresh = m.id; if (w === 'ember') ui.says = t; save(); return m;
+  }
+  async function reply(lines, after, refs) {
+    ui.busy = true; paintTalk();
+    for (const [i, t] of [lines].flat().entries()) { await wait(calm.matches ? 120 : 380 + Math.min(t.length * 8, 360)); post('ember', t, i === [lines].flat().length - 1 ? refs : null); paintTalk(); }
+    ui.busy = false; if (after) await after(); save(); draw();
+  }
+  function msgView(m) {
+    const fresh = m.id === ui.fresh ? ' fresh' : '', refs = (m.refs || []).map((id) => { const it = get(id); return it ? h('a', { class: 'ref', href: it.type === 'space' ? spaceLink(id) : link(id), 'data-k': 'ref' + m.id + id }, leadOf(it), h('span', { style: 'min-width:0' }, h('span', { class: 'cut', style: 'display:block' }, titleOf(it)), h('small', { class: 'cut' }, contextOf(it)))) : h('span', { class: 'ref' }, icon('trash'), h('span', { style: 'color:var(--ter)' }, '这条已经删掉了')); });
+    if (m.w === 'me') return h('div', { class: 'me' + fresh }, h('span', { class: 'b wrap' }, h('span', { class: 'sr' }, '你说：'), m.t));
+    if (m.w === 'ember') return h('div', { class: 'ember' + fresh }, h('p', { class: 'wrap' }, h('span', { class: 'sr' }, 'Ember：'), m.t), refs.length > 0 && h('div', { class: 'refs' }, refs));
+    const g = get(m.refs && m.refs[0]), wait1 = g && grantState(g) === 'pending';
+    return h('div', { class: 'hearth' + fresh, role: 'group', 'aria-label': 'Hearth 的消息' }, h('header', {}, icon('hearth', 's'), wait1 ? 'Hearth 在问你' : 'Hearth'), h('div', {}, m.t && h('p', {}, m.t), g ? h('p', {}, `${titleOf(g)}${wait1 ? '，要你点头。' : `：${grantLine(g)}。`}`) : h('p', {}, '这条授权已经不在了'), g && (wait1 ? h('button', { class: 'link', 'data-k': 'ans' + m.id, onclick: () => askSheet(g.id) }, '看清楚再答') : h('a', { class: 'link', 'data-k': 'hg' + m.id, href: link(g.id) }, '看这条授权'))));
+  }
+  function talkBox() {
+    const ta = h('textarea', { rows: 1, maxlength: 500, 'aria-label': '跟 Ember 说', placeholder: '跟 Ember 说', enterkeyhint: 'send', id: 'say', oninput: grow, onfocus: () => { app.classList.toggle('typing', phone.matches && (window.visualViewport ? visualViewport.height : innerHeight) < 560); const x = $('.fox'); if (x) x.classList.add('listening'); }, onblur: () => { app.classList.remove('typing'); const x = $('.fox'); if (x) x.classList.remove('listening'); }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); } } });
+    return h('div', { class: 'talk' }, h('p', { class: 'lastline', id: 'lastline' }), h('div', { class: 'offers', id: 'offers', role: 'group', 'aria-label': '可以这么说', tabindex: -1 }), h('div', { class: 'capture', id: 'capture', hidden: true }), h('form', { class: 'composer', onsubmit: (e) => { e.preventDefault(); send(); } }, ta, h('button', { class: 'send', 'aria-label': '发送' }, icon('up'))));
+  }
+  function grow() { const b = $('#say'); b.style.height = phone.matches ? '44px' : '36px'; b.style.height = Math.min(120, b.scrollHeight) + 'px'; }
+  function mountChat() {
+    view.classList.add('chat'); const fox = h('div', { class: 'fox', style: 'width:38px;height:40px', 'aria-hidden': 'true' });
+    view.append(h('div', { class: 'head' }, hand(), h('div', { class: 'who' }, fox, h('h1', { tabindex: -1 }, 'Ember')), h('span', { id: 'cd' }), h('span', { class: 'push' }), iconBtn('data', '以前的对话', () => { Object.assign(ui.f, F0, { type: 'chat' }); nav('#/data'); if ($('#q')) $('#q').value = ''; }), iconBtn('plus', '开始新对话', () => { db.live = null; db.ask = null; ui.capture = null; commit(); $('#say').focus(); })), h('div', { class: 'scroll log', id: 'log', role: 'log', 'aria-label': '和 Ember 的聊天', tabindex: -1 }), talkBox());
+    if (phone.matches) $('#cd').append(demo());
+    mountFox(fox); watchLog();
+  }
+  let atEnd = true, logH = 0;
+  const ro = new ResizeObserver((x) => { const l = x[0].target; logH = l.clientHeight; if (atEnd) l.scrollTop = l.scrollHeight; });
+  function watchLog() { const l = $('#log'); atEnd = true; ro.disconnect(); if (!l) return; ro.observe(l); l.addEventListener('scroll', () => { if (l.clientHeight === logH) atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 60; }, { passive: true }); }
+  let logOf = '';
+  function paintTalk() {
+    const l = $('#log'), c = db.live && get(db.live), msgs = c ? c.msgs : [], key = (c ? c.id + msgs.length : 'none') + ui.busy;
+    if (l) { const moved = key !== logOf; logOf = key; keep(l, (el) => { if (!msgs.length) el.append(h('div', { class: 'blank', style: 'margin:auto' }, icon('chat'), h('p', {}, '想留住点什么，或者理一理什么，都行。'))); msgs.forEach((m) => el.append(msgView(m))); if (ui.busy) el.append(h('div', { class: 'wait', role: 'status', 'aria-label': 'Ember 在回话' }, h('i'), h('i'), h('i'))); }); if (moved) { atEnd = true; l.scrollTop = l.scrollHeight; } }
+    const x = $('.fox'); if (x) x.classList.toggle('thinking', ui.busy);
+    const ll = $('#lastline'); if (ll) { ll.textContent = ui.says; ll.hidden = !ui.says || !phone.matches || ui.route.at === 'chat'; }
+    const o = $('#offers'); if (!o) return;
+    const had = o.contains(document.activeElement); o.textContent = '';
+    if (!ui.busy && !ui.capture) { const list = offers(), room = phone.matches || list.length <= 5 ? list.length : 4; if (ui.page * room >= list.length) ui.page = 0; list.slice(ui.page * room, ui.page * room + room).forEach((s) => o.append(h('button', { class: 'offer', onclick: () => tap(s) }, s.label))); if (room < list.length) o.append(h('button', { class: 'offer', style: 'border-color:transparent;color:var(--ter)', onclick: () => { ui.page++; paintTalk(); } }, '还能说别的')); }
+    o.hidden = !o.childNodes.length; o.scrollLeft = 0;
+    const cap = $('#capture'); cap.textContent = ''; cap.hidden = !ui.capture; if (ui.capture) cap.append(h('span', {}, ui.capture.label), h('button', { onclick: () => { ui.capture = null; paintTalk(); } }, '算了')); $('#say').placeholder = ui.capture ? ui.capture.hint : '跟 Ember 说';
+    if (had) (o.firstChild || $('.send')).focus({ preventScroll: true });
+  }
+  const drawChat = paintTalk;
+  async function send() {
+    const b = $('#say'), t = b.value.trim(); if (!t || ui.busy) return; b.value = ''; grow(); post('me', t); paintTalk();
+    if (ui.capture) { const c = ui.capture; ui.capture = null; return c.run(t); }
+    await reply(['这句我听不懂。这是个演示，我的话都是提前写好的，没有接 AI。', '能做的都在下面，挑一句点吧。']);
+  }
+  async function tap(s) { if (ui.busy) return; ui.capture = null; ui.page = 0; post('me', s.label); await s.run(); save(); draw(); }
+  function capture(label, hint, run) { ui.capture = { label, hint, run }; paintTalk(); $('#say').focus(); }
+
+  const byLook = (k) => all('space').find((s) => s.def.look === k);
+  function memoryLine() { const c = (s) => all('memory').filter((m) => m.status === s).length, n = all('memory').length; return !n ? '现在什么都不记得。你删干净了。' : `一共 ${n} 件。` + [c('confirmed') && `${c('confirmed')} 件你确认过`, c('guess') && `${c('guess')} 件是我猜的`, c('agent') && `${c('agent')} 件是别的 agent 说的`].filter(Boolean).join('，') + '。' + (c('guess') + c('agent') ? '没确认的都不算数，比如这几条，你帮我看看。' : ''); }
+  function offers() {
+    const S = (label, run) => ({ label, run }), out = [];
+    if (db.ask && ASKS[db.ask]) return ASKS[db.ask]();
+    if (ui.route.at === 'spaces' && ui.route.id && get(ui.route.id)) return spaceOffers(ui.route.id);
+    const jar = byLook('jar'), book = byLook('book'), pend = all('grant').find((g) => grantState(g) === 'pending'), dec = get('d-offline'), openG = all('grant').filter((g) => grantState(g) === 'open'), done = all('grant').filter((g) => g.answeredAt || g.revokedAt), guess = all('memory').filter((m) => m.status !== 'confirmed');
+    if (pend) out.push(S('谁在等我回答？', () => reply(`${pend.who}。它想读一条东西，单子在这儿，你点开看清楚再答。`, async () => { post('hearth', '', [pend.id]); })), S('你替我答应吧', () => reply('这个我答不了，也不该我答。要我说，先看它拿去做什么，再看会传到谁手里。', null, [pend.id])));
+    out.push(S('你记得我什么？', () => reply(memoryLine(), null, all('memory').filter((m) => m.status !== 'confirmed').slice(0, 3).map((m) => m.id))));
+    if (guess.length) out.push(S('你猜的，算数吗？', () => reply('不算。你没点头，它就只是我瞎琢磨，我不会拿它当真。')));
+    if (guess.some((m) => m.status === 'agent')) out.push(S('「小账」说的能信吗？', () => reply('先别全信。我只知道话是它说的，对不对我没法担保，你看一眼再定。', null, guess.filter((m) => m.status === 'agent').map((m) => m.id))));
+    if (dec) out.push(S('当初为什么先做离线版？', () => reply('你自己定的。理由和那次聊天都在，点开就能看。', null, ['d-offline', 'c-account'].filter(get))));
+    if (!jar) out.push(S('帮我做个灵感罐', () => reply(['行。不过先说一句，我不想把它做成待办清单。灵感一排队就没劲了。', '丢进罐子里，想用的时候伸手抽一张，怎么样？'], async () => { db.ask = 'jar'; })));
+    else out.push(S(`打开「${jar.def.name}」`, async () => { nav(spaceLink(jar.id)); }));
+    if (jar && !db.pins.includes(jar.id)) out.push(S(`把「${jar.def.name}」固定到导航`, async () => { togglePin(jar.id, true); await reply('固定好了，导航里就能点开。'); }));
+    if (jar && !book) out.push(S('再做一个，记书里没想通的', () => reply('这个我喜欢。不记读完几本，只记哪儿没想通，对吧？', async () => { db.ask = 'book'; })));
+    out.push(S('现在谁能看我的东西？', () => reply(openG.length ? `现在有 ${openG.length} 条授权开着，别的都没给。` : '现在谁都不能看。以前读过的收不回来。', null, openG.map((g) => g.id))));
+    if (done.length) out.push(S('收回来，它就忘了吗？', () => reply('忘不了。读过的它可能留着，它背后的模型商也可能留着。收回只管以后。')));
+    if (pend || openG.some((g) => g.who === '阿码')) out.push(S('换你，你给吗？', () => reply('写交接要用，我会给。但只给这一条，别图省事把整个项目都打开。')));
+    return out;
+  }
+  const change = (id, op, arg, line) => async () => { ui.busy = true; paintTalk(); await wait(calm.matches ? 80 : 320); editSpace(id, op, arg); post('ember', line); ui.busy = false; draw(); };
+  function spaceOffers(id) {
+    const s = get(id), d = s.def, w = d.words, S = (label, run) => ({ label, run }), out = [], has = (f) => d.fields.some((x) => x.id === f), paper = d.look === 'jar' || d.look === 'book';
+    if (s.history.length) out.push(S('撤销刚才那次改动', async () => { undoSpace(id); post('ember', `退回去了。${w.noun}一${w.unit}没动。`); }));
+    if (paper) {
+      if (!has('mood')) out.push(S('给每条加个心情', change(id, 'addField', { id: 'mood', type: 'choice', label: '心情', options: MOODS }, '加好了。旧的那几条先空着，你想补再补，我不替你猜。')));
+      if (d.look === 'jar') out.push(d.view === 'own' ? S('别用罐子，摊开成一列', change(id, 'view', 'list', `摊开了。「${w.draw}」还在上面，我可舍不得拿掉。`)) : S('收回罐子里', change(id, 'view', 'own', '都收回去了。我还是喜欢这样。')));
+      if (d.hue !== 'red') out.push(S('换成大红色', () => reply('大红我不太赞成，一打开像有人在喊你。石榴色暗一点，看久了不累。你定。', async () => { db.ask = 'red'; })));
+      if (d.hue !== 'moss') out.push(S('换成苔绿色', change(id, 'hue', 'moss', '苔绿。这个耐看。')));
+      out.push(S(d.hideDone ? `${w.doneNote}的也摆出来` : `${w.doneNote}的先收起来`, change(id, 'hideDone', !d.hideDone, d.hideDone ? '都摆出来了。' : '收起来了，没删。搜一下还能找到。')));
+      if (has('mood')) out.push(S('还是不要心情了', change(id, 'dropField', 'mood', '拿掉了。你填过的我没扔，哪天加回来还在。')));
+      out.push(S('说一句，原样放进去', () => reply(`说吧。我一个字不改，放进「${d.name}」。`, async () => { capture(`原样放进「${d.name}」`, d.fields[0].hint, async (t) => { addEntry(id, { [d.fields[0].id]: t }); await reply('放好了。'); }); })));
+    } else {
+      out.push(d.view === 'own' ? S('摊开成一列', change(id, 'view', 'list', '摊开了。好找，就是没那么好看。')) : S('变回原来的样子', change(id, 'view', 'own', '回来了。还是这样有意思。')));
+      if (!has('remark')) out.push(S('加一栏备注', change(id, 'addField', { id: 'remark', type: 'text', label: '备注', hint: '备注（可以不写）', optional: true }, '加好了。旧的先空着。'))); else out.push(S('不要备注了', change(id, 'dropField', 'remark', '拿掉了。写过的我没扔。')));
+    }
+    return out;
+  }
+  const ASKS = {
+    jar: () => [{ label: '就这么办', run: () => make('jar', {}, '好，我来搭一个。', '好了。里面四张是编的例子，不想要就删。') }, { label: '我就想要一列清单', run: () => make('jar', { view: 'list' }, '也行，你说了算。', '好了，一列。哪天嫌它像待办了，再叫我收回罐子里。') }, { label: '先不做了', run: () => { db.ask = null; return reply('好，想到再说。'); } }],
+    book: () => [{ label: '对，就这么记', run: () => make('book', {}, '好。', '好了。里面两个问题和书都是编的。') }, { label: '先不做了', run: () => { db.ask = null; return reply('好，想到再说。'); } }],
+    red: () => { const id = ui.route.id, set = (hue, line) => () => { db.ask = null; return change(id, 'hue', hue, line)(); }; return [{ label: '听你的，石榴色', run: set('garnet', '石榴色。晚上看也舒服。') }, { label: '就要大红', run: set('red', '行，大红。觉得吵了就跟我说。') }]; },
+  };
+  async function make(kind, how, before, after) { db.ask = null; await reply(before); const id = createSpace(kind, how); save(); await reply(after, null, [id]); }
+
+  /* ===== Spaces ===== */
+  function togglePin(id, on) { const has = db.pins.includes(id); if (on === has) return; db.pins = has ? db.pins.filter((x) => x !== id) : [...db.pins, id]; save(); }
+  function mountSpaces() { view.append(h('div', { class: 'head' }, hand(), h('h1', { tabindex: -1 }, 'Spaces'), h('span', { id: 'cd' }), h('span', { class: 'push' }), iconBtn('plus', '新建 Space', newSpace)), h('div', { class: 'scroll' }, h('div', { class: 'shelf', id: 'shelf' }))); }
+  function drawSpaces() {
+    $('#cd').textContent = ''; if (phone.matches) $('#cd').append(demo());
+    keep($('#shelf'), (el) => fill(el, {}, [all('space').sort((a, b) => a.at - b.at).map((s) => { const on = db.pins.includes(s.id); return h('div', { class: 'cover' }, h('a', { href: spaceLink(s.id), 'data-k': 'o' + s.id }, h('span', { class: 'face' }, faceOf(s)), h('span', { class: 'cap' }, h('b', { class: 'cut' }, s.def.name), h('small', { class: 'cut' }, `${entriesOf(s.id).length} ${s.def.words.unit}${s.def.words.noun}`))), iconBtn('pin', on ? `取消固定「${s.def.name}」` : `固定「${s.def.name}」`, () => { togglePin(s.id); draw(); toast(on ? '从导航里拿掉了，东西还在' : '固定到导航了'); }, { class: 'icon pin', 'aria-pressed': String(on), 'data-k': 'pin' + s.id })); }),
+      h('div', { class: 'cover' }, h('button', { class: 'new', 'data-k': 'new', onclick: newSpace }, h('span', { class: 'face' }, icon('plus')), h('span', { class: 'cap' }, h('b', {}, '新建'), h('small', {}, '或者跟 Ember 说'))))]));
+  }
+  function newSpace() {
+    const kinds = ['jar', 'book'].filter((k) => !byLook(k));
+    sheet('新建 Space', h('p', {}, kinds.length ? '演示里备好了这几种，照着现成的样子搭。' : '演示里备好的都已经有了。'), kinds.length > 0 && h('div', { class: 'menu' }, kinds.map((k) => h('button', { onclick: () => { shutSheet(); const id = createSpace(k); save(); nav(spaceLink(id)); } }, tile({ def: TEMPLATES[k] }), h('span', {}, TEMPLATES[k].name, h('small', {}, TEMPLATES[k].line))))), h('div', { class: 'ends' }, h('button', { class: 'btn', onclick: shutSheet }, kinds.length ? '取消' : '知道了')));
+  }
+  function addEntry(sid, values) { const id = 'e-' + uid(), n = entriesOf(sid).length; db.items[id] = { id, type: 'entry', from: [], space: sid, values, done: false, at: Date.now(), ...(get(sid).def.look === 'balcony' ? { last: Date.now(), shape: ['leafy', 'trail', 'broad'][n % 3] } : {}) }; ui.freshNote = id; commit(); ui.freshNote = null; return id; }
+  let panelFor = '';
+  function drawSpace() {
+    const id = ui.route.id, s = get(id);
+    if (!s || s.type !== 'space') { view.textContent = ''; view.append(h('div', { class: 'head' }, iconBtn('back', '返回', () => back('#/spaces'))), h('div', { class: 'blank', style: 'margin:auto' }, icon('spaces'), h('h1', { tabindex: -1, style: 'font-size:17px;font-weight:600' }, '这个 Space 不在了'), h('a', { class: 'btn', href: '#/spaces' }, '看看别的'))); mounted = ''; return; }
+    const pal = palOf(s), d = s.def, pinned = db.pins.includes(id);
+    if (!$('.world', view)) { view.textContent = ''; view.append(h('div', { class: 'world' }, h('div', { class: 'room' }))); panelFor = ''; }
+    const world = $('.world', view), room = $('.room', view); for (const [k, x] of Object.entries(pal)) world.style.setProperty('--w-' + k, x);
+    world.classList.toggle('panelled', ui.talk);
+    keep(room, (el) => el.append(h('div', { class: 'head' }, iconBtn('back', '返回', () => back('#/spaces'), { 'data-k': 'back' }), h('span', { class: 'push' }), phone.matches && demo(), iconBtn('pin', pinned ? '取消固定' : '固定到导航', () => { togglePin(id); draw(); toast(pinned ? '从导航里拿掉了，东西还在' : '固定到导航了'); }, { class: 'icon pin', 'aria-pressed': String(pinned), 'data-k': 'pin' }), iconBtn('chat', ui.talk ? '收起 Ember' : '跟 Ember 说怎么改', () => { ui.talk = !ui.talk; ui.says = ''; draw(); }, { 'data-k': 'talk', 'aria-pressed': String(ui.talk) }), iconBtn('more', '更多', () => spaceMenu(id), { 'data-k': 'more' })),
+      h('div', { class: 'scroll' }, h('div', { class: 'in' + (d.look === 'balcony' && d.view === 'own' ? ' flush' : '') }, (d.view === 'list' ? LOOKS.list : LOOKS[d.look])(s)))));
+    const want = ui.talk ? id + phone.matches : ''; if (want !== panelFor) { panelFor = want; const p = $('.panel', view); if (p) p.remove(); if (ui.talk) { const fox = h('div', { class: 'fox', style: 'width:32px;height:34px', 'aria-hidden': 'true' }); world.append(h('aside', { class: 'panel', 'aria-label': '跟 Ember 说' }, h('div', { class: 'head' }, h('div', { class: 'who' }, fox, 'Ember'), h('span', { class: 'push' }), iconBtn('close', '收起 Ember', () => { ui.talk = false; draw(); })), h('div', { class: 'scroll log', id: 'log', role: 'log', 'aria-label': '和 Ember 的聊天' }), talkBox())); if (!phone.matches) mountFox(fox); logOf = ''; watchLog(); } }
+    if (ui.talk) paintTalk();
+  }
+  const titleBlock = (s) => { const w = s.def.words, l = entriesOf(s.id), left = l.filter((e) => !e.done).length, used = l.length - left; return h('div', { class: 'title' }, h('h1', { tabindex: -1 }, s.def.name), h('p', {}, l.length ? `${left} ${w.unit}${w.noun}${used ? `，另外 ${used} ${w.unit}${w.doneNote}` : ''}` : w.empty)); };
+  const LOOKS = {
+    jar(s) { return h('div', { class: 'split two' }, h('div', {}, titleBlock(s), stage(s)), h('div', {}, addForm(s), rowsOf(s))); },
+    book(s) { const p = ui.paper && get(ui.paper); return h('div', { style: 'max-width:680px;margin:0 auto' }, h('div', { class: 'above' }, titleBlock(s), h('button', { class: 'w-btn ghost', 'data-k': 'draw', disabled: !entriesOf(s.id).length, onclick: () => pull(s.id) }, s.def.words.draw)), p && h('div', { style: 'margin:0 0 18px' }, paperOf(s, p)), addForm(s), rowsOf(s)); },
+    list(s) { const p = ui.paper && get(ui.paper); return h('div', { style: 'max-width:680px;margin:0 auto' }, h('div', { class: 'above' }, titleBlock(s), s.def.words.draw ? h('button', { class: 'w-btn ghost', 'data-k': 'draw', onclick: () => pull(s.id) }, s.def.words.draw) : h('button', { class: 'w-btn', 'data-k': 'addb', onclick: () => entrySheet(s.id) }, s.def.words.add)), p && h('div', { style: 'margin:0 0 18px' }, paperOf(s, p)), s.def.words.draw && addForm(s), rowsOf(s)); },
+    balcony(s) {
+      const list = entriesOf(s.id);
+      return [h('div', { class: 'above' }, titleBlock(s), h('button', { class: 'w-btn', 'data-k': 'addb', onclick: () => entrySheet(s.id) }, s.def.words.add)), h('div', { class: 'balcony' }, h('div', { class: 'plants' }, list.map((e, i) => { const dry = thirsty(e), n = daysAgo(e.last || e.at), next = Math.max(0, Math.ceil(((e.last || e.at) + (Number(e.values.every) || 7) * DAY - Date.now()) / DAY)); return h('div', { class: 'plant' }, h('button', { 'data-k': 'pl' + e.id, 'aria-label': `${titleOf(e)}，改一改`, onclick: () => entrySheet(s.id, e.id) }, plantArt(e, i)), h('div', { class: 'plank' }, h('b', { class: 'wrap' }, titleOf(e)), h('small', {}, dry ? `渴了，${n} 天没浇` : next ? `${next} 天后再浇` : '今天该浇了'), h('button', { class: dry && 'dry', 'data-k': 'w' + e.id, onclick: () => { const x = get(e.id); x.last = Date.now(); x.edited = Date.now(); commit(); say(`${titleOf(x)}浇过水了`); } }, s.def.words.act))); })))];
+    },
+    menu(s) {
+      const list = entriesOf(s.id), now = list.find((e) => e.id === ui.shownPeg[s.id]) || list[0];
+      return [titleBlock(s), h('div', { class: 'menuwall' }, h('div', { class: 'tags' }, h('div', { class: 'pegs', role: 'group', 'aria-label': '菜牌' }, list.map((e) => h('button', { class: 'peg', 'data-k': 'peg' + e.id, 'aria-pressed': String(now === e), onclick: () => { ui.shownPeg[s.id] = e.id; draw(); } }, h('span', {}, [...titleOf(e)].slice(0, 6).join('')))), h('button', { class: 'peg blankpeg', 'data-k': 'addb', 'aria-label': '挂一道新菜', onclick: () => entrySheet(s.id) }, icon('plus')))),
+        now && h('article', { class: 'paper recipe' }, h('h2', { class: 'wrap' }, titleOf(now)), (now.values.steps || '').split('\n').filter(Boolean).map((x) => h('p', { class: 'wrap' }, x)), now.values.say && h('q', { class: 'wrap' }, now.values.say), now.values.remark && s.def.fields.some((f) => f.id === 'remark') && h('p', { class: 'wrap' }, now.values.remark), h('div', { class: 'acts' }, h('button', { 'data-k': 'ed' + now.id, onclick: () => entrySheet(s.id, now.id) }, '改一改'), h('button', { 'data-k': 'where', onclick: () => nav(link(now.id)) }, '在我的数据里看'))))];
+    },
+    court(s) {
+      const list = entriesOf(s.id).reverse(), top = list[0], pal = palOf(s);
+      return h('div', { style: 'max-width:820px;margin:0 auto' }, h('div', { class: 'above' }, titleBlock(s), h('button', { class: 'w-btn', 'data-k': 'addb', onclick: () => entrySheet(s.id) }, s.def.words.add)), top && h('div', { class: 'score', role: 'img', 'aria-label': `最近一局 ${titleOf(top)}` }, courtArt(pal), h('p', { class: 'num' }, h('span', {}, top.values.us || 0), h('span', {}, top.values.them || 0)), h('small', {}, h('span', {}, '我们'), h('span', { class: 'cut' }, top.values.with))),
+        h('ul', { class: 'sets' }, list.map((e) => h('li', {}, h('span', { class: 'pts num' + (Number(e.values.us) < Number(e.values.them) ? ' lost-set' : '') }, e.values.us || 0, h('i', {}, ':'), e.values.them || 0), h('button', { class: 't', 'data-k': 'm' + e.id, 'aria-label': `${titleOf(e)}，改一改`, onclick: () => entrySheet(s.id, e.id) }, h('span', { class: 'cut', style: 'display:block' }, e.values.with), (e.values.note || e.values.remark) && h('small', {}, [e.values.note, s.def.fields.some((f) => f.id === 'remark') && e.values.remark].filter(Boolean).join('，'))), h('small', { class: 'num' }, brief(e.at))))));
+    },
+  };
+  function addForm(s) {
+    const id = s.id, d = s.def, main = d.fields[0];
+    return h('form', { class: 'add', onsubmit: (e) => { e.preventDefault(); const t = (ui.draft[main.id] || '').trim(); if (!t) return $(`[data-k="add-${main.id}"]`).focus(); const values = Object.fromEntries(Object.entries(ui.draft).map(([k, x]) => [k, x.trim()]).filter(([, x]) => x)); ui.draft = {}; addEntry(id, values); say(`${d.words.add}了`); } }, d.fields.map((f, i) => f.type === 'choice'
+      ? h('fieldset', { class: 'moods' }, h('legend', { class: 'sr' }, f.label), f.options.map((o) => h('label', {}, h('input', { type: 'radio', name: f.id, value: o.id, checked: ui.draft[f.id] === o.id, 'data-k': 'mood' + o.id, onchange: () => { ui.draft[f.id] = o.id; } }), h('i', { style: `background:${o.tint}` }), o.label)))
+      : h('div', { class: 'ln' }, h('input', { type: 'text', maxlength: 200, autocomplete: 'off', 'aria-label': f.label, placeholder: f.hint, 'data-k': 'add-' + f.id, value: ui.draft[f.id] || '', oninput: (e) => { ui.draft[f.id] = e.target.value; } }), i === 0 && h('button', { class: 'w-btn', type: 'submit', 'data-k': 'add' }, d.words.add))));
+  }
+  function rowsOf(s) {
+    const id = s.id, d = s.def, w = d.words, ul = h('ul', { class: 'rows' }); if (!entriesOf(id).length) return null;
+    const pick = d.fields.find((f) => f.type === 'choice'), paint = () => {
+      ul.textContent = ''; const q = ui.find.trim().toLowerCase(), list = entriesOf(id).reverse().filter((e) => q ? d.fields.some((f) => shown(f, e).toLowerCase().includes(q)) : !(d.hideDone && e.done));
+      if (!list.length) ul.append(h('li', { class: 'none' }, q ? `没找到带“${ui.find.trim()}”的${w.noun}。` : `都${w.doneNote}，收起来了。`));
+      for (const e of list) { const eid = e.id, rest = d.fields.slice(1).filter((f) => f.type !== 'choice' && f.type !== 'long' && f.id !== 'us' && f.id !== 'them').map((f) => shown(f, e) && (f.id === 'book' ? `《${shown(f, e)}》` : f.id === 'every' ? `${shown(f, e)} 天浇一次` : shown(f, e))).filter(Boolean).join('，');
+        ul.append(h('li', {}, h('p', { class: 't wrap' + (e.done ? ' used' : '') }, titleOf(e)), h('div', { class: 'ft' }, rest && h('span', {}, rest), pick && h('select', { 'aria-label': pick.label, 'data-k': 'pk' + eid, onchange: (x) => { const i = get(eid); if (x.target.value) i.values[pick.id] = x.target.value; else delete i.values[pick.id]; i.edited = Date.now(); commit(); } }, h('option', { value: '' }, `没写${pick.label}`), pick.options.map((o) => h('option', { value: o.id, selected: e.values[pick.id] === o.id }, o.label))), h('span', { class: 'num' }, brief(e.at)), h('span', { class: 'do' }, w.done && h('button', { 'data-k': 'dn' + eid, onclick: () => flip(eid) }, e.done ? w.undone : w.done), h('button', { 'data-k': 'ed' + eid, 'aria-label': `改：${titleOf(e)}`, onclick: () => entrySheet(id, eid) }, '改'), h('button', { 'data-k': 'rm' + eid, 'aria-label': `删掉：${titleOf(e)}`, onclick: () => remove([eid], `删掉了一${w.unit}`) }, '删掉'))))); }
+    }; paint();
+    return h('div', {}, h('label', { class: 'hunt' }, icon('find', 's'), h('span', { class: 'sr' }, `找${w.noun}`), h('input', { type: 'search', placeholder: `找一${w.unit}${w.noun}`, 'data-k': 'hunt', value: ui.find, oninput: (e) => { ui.find = e.target.value; paint(); } })), ul);
+  }
+  function flip(eid) { const e = get(eid); e.done = !e.done; e.edited = Date.now(); if (ui.paper === eid) ui.paper = null; const w = get(e.space).def.words; commit(); say(e.done ? w.done : w.undone); }
+  const paperOf = (s, e) => { const w = s.def.words, eid = e.id, id = s.id, meta = s.def.fields.slice(1).map((f) => shown(f, e)).filter(Boolean).join('，'); return h('div', { class: 'paper', role: 'group', 'aria-label': `抽到的${w.noun}` }, h('p', { class: 'big wrap' }, titleOf(e)), meta && h('p', {}, meta), h('div', { class: 'acts' }, h('button', { 'data-k': 'pdone', onclick: () => flip(eid) }, w.done), h('button', { 'data-k': 'pback', onclick: () => { ui.paper = null; draw(); } }, '折回去'), h('button', { 'data-k': 'draw', onclick: () => pull(id) }, `再来一${w.unit}`))); };
+  function pull(id, rect) {
+    const s = get(id), fresh = entriesOf(id).filter((e) => !e.done); if (!fresh.length) return toast(entriesOf(id).length ? `都${s.def.words.doneNote}。放一${s.def.words.unit}新的进来吧` : s.def.words.empty);
+    const pool = fresh.length > 1 ? fresh.filter((e) => e.id !== ui.paper) : fresh; ui.paper = pool[Math.floor(Math.random() * pool.length)].id; db.drawn = true; commit();
+    const card = $('.paper'), r = card.getBoundingClientRect(); if (navigator.vibrate && navigator.userActivation && navigator.userActivation.isActive) navigator.vibrate(12);
+    animate(card, rect ? [{ transform: `translate(${rect.left + rect.width / 2 - r.left - r.width / 2}px, ${rect.top + rect.height / 2 - r.top - r.height / 2}px) scale(${rect.width / r.width}, ${rect.height / r.height})` }, { transform: 'none' }] : [{ transform: 'translateY(40px) scale(.6)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 300, easing: 'cubic-bezier(.3,1.1,.4,1)' });
+    $('[data-k="pdone"]').focus({ preventScroll: true }); say('抽到：' + titleOf(get(ui.paper)));
+  }
+  function stage(s) {
+    const id = s.id, p = ui.paper && get(ui.paper), box = h('div', { class: 'stage' }), jar = h('div', { class: 'jarbox' }, jarArt(s, 'back', ui.freshNote));
+    if (!p && entriesOf(id).some((e) => !e.done)) {
+      const slip = h('button', { class: 'slip', 'data-k': 'slip', 'aria-label': s.def.words.draw }, '抽'); let y0 = null, up = 0, skip = false;
+      slip.addEventListener('pointerdown', (e) => { if (e.button) return; y0 = e.clientY; up = 0; skip = false; slip.setPointerCapture(e.pointerId); slip.classList.add('held'); });
+      slip.addEventListener('pointermove', (e) => { if (y0 == null) return; const raw = Math.max(-14, y0 - e.clientY); up = Math.min(128, raw < 40 ? raw * .55 : 22 + (raw - 40) * 1.05); if (Math.abs(raw) > 6) skip = true; slip.style.transform = `translateY(${-up}px)`; slip.firstChild.data = up > 78 ? '松手' : '抽'; });
+      const end = (go1) => () => { if (y0 == null) return; y0 = null; slip.classList.remove('held'); if (go1 && up > 78) return pull(id, slip.getBoundingClientRect()); slip.style.transform = ''; slip.firstChild.data = '抽'; };
+      slip.addEventListener('pointerup', end(true)); slip.addEventListener('pointercancel', end(false)); slip.addEventListener('click', () => { if (skip) { skip = false; return; } pull(id, slip.getBoundingClientRect()); }); jar.append(slip);
+    }
+    jar.append(jarArt(s, 'front')); box.append(jar); if (!db.drawn && !p && entriesOf(id).length) box.append(h('p', { class: 'hint' }, '捏住往上拉，', h('br'), '点一下也行')); if (p) box.append(paperOf(s, p)); return box;
+  }
+  function entrySheet(sid, eid) {
+    const s = get(sid), e = eid && get(eid), w = s.def.words, inputs = {};
+    const form = h('form', { class: 'form', onsubmit: (x) => { x.preventDefault(); const values = {}; for (const f of s.def.fields) { const t = inputs[f.id].value.trim(); if (!t && !f.optional && f.type !== 'choice') return inputs[f.id].focus(); if (t) values[f.id] = t; } shutSheet(); if (eid) { const it = get(eid); if (!it) return; it.values = { ...it.values, ...Object.fromEntries(s.def.fields.map((f) => [f.id, values[f.id] || ''])) }; it.edited = Date.now(); commit(); toast('改好了'); } else { const n = addEntry(sid, values); ui.shownPeg[sid] = n; draw(); toast(`${w.add}了`); } } },
+      s.def.fields.map((f) => h('label', {}, f.label, inputs[f.id] = f.type === 'long' ? h('textarea', { maxlength: 1000, placeholder: f.hint }, e ? e.values[f.id] || '' : '') : f.type === 'choice' ? h('select', {}, h('option', { value: '' }, '不写'), f.options.map((o) => h('option', { value: o.id, selected: e && e.values[f.id] === o.id }, o.label))) : h('input', { type: 'text', inputmode: f.type === 'number' ? 'numeric' : null, pattern: f.type === 'number' ? '[0-9]{1,3}' : null, title: f.type === 'number' ? '写个数字' : null, maxlength: 200, autocomplete: 'off', placeholder: f.hint, value: e ? e.values[f.id] || '' : '' }))),
+      eid && h('div', { style: 'display:flex;justify-content:space-between' }, ui.route.at === 'data' ? h('span') : h('a', { class: 'btn bare', style: 'padding:0;background:none', href: link(eid) }, '在我的数据里看'), ui.route.at !== 'data' && h('button', { type: 'button', class: 'textact danger', onclick: () => { shutSheet(); remove([eid], `删掉了一${w.unit}`); } }, '删掉')),
+      h('div', { class: 'ends', style: 'margin-top:4px' }, h('button', { type: 'button', class: 'btn', onclick: shutSheet }, '取消'), h('button', { class: 'btn go1' }, eid ? '存好' : w.add)));
+    sheet(eid ? '改一改' : w.add, form); inputs[s.def.fields[0].id].focus();
+  }
+  function rename(id) { const s = get(id), input = h('input', { type: 'text', maxlength: 16, value: s.def.name, 'aria-label': '新名字' }); sheet('叫它什么？', h('form', { class: 'form', onsubmit: (e) => { e.preventDefault(); const t = input.value.trim(); if (!t) return input.focus(); get(id).def.name = t; shutSheet(); commit(); } }, input, h('div', { class: 'ends', style: 'margin-top:4px' }, h('button', { type: 'button', class: 'btn', onclick: shutSheet }, '不改了'), h('button', { class: 'btn go1' }, '就叫这个')))); input.focus(); input.select(); }
+  function spaceMenu(id) { const s = get(id), run = (fn) => () => { shutSheet(); fn(); }; sheet(s.def.name, h('div', { class: 'menu' }, h('button', { onclick: run(() => rename(id)) }, icon('edit'), '改名'), h('button', { onclick: run(() => nav(link(id))) }, icon('data'), '在我的数据里看'), h('button', { onclick: run(() => exportSheet([id, ...entriesOf(id).map((e) => e.id)])) }, icon('save'), '导出'), h('button', { class: 'danger', onclick: run(() => deleteSheet([id])) }, icon('trash'), '删除')), h('div', { class: 'ends' }, h('button', { class: 'btn', onclick: shutSheet }, '关上'))); }
+
+  /* ===== sheets, toasts, settings ===== */
+  let sheetFrom = null, sheetKey = null, toastT;
+  function sheet(title, ...body) { const d = $('#sheet'); if (d.open) d.close(); sheetFrom = document.activeElement; sheetKey = sheetFrom && (sheetFrom.dataset.k ? `[data-k="${CSS.escape(sheetFrom.dataset.k)}"]` : null); d.className = ''; d.textContent = ''; d.setAttribute('aria-label', title || ''); d.append(h('div', { class: 'sheet' }, title && h('h2', { tabindex: -1 }, title), body)); d.showModal(); if (title) $('h2', d).focus({ preventScroll: true }); return d; }
+  function shutSheet() { const d = $('#sheet'); if (d.open) d.close(); }
+  function toast(text, undo) { const old = $('.toast'); if (old) old.remove(); clearTimeout(toastT); const t = h('div', { class: 'toast' }, h('span', {}, text), undo && h('button', { onclick: () => { t.remove(); undo(); } }, '撤销')), arm = () => { clearTimeout(toastT); toastT = setTimeout(() => t.remove(), undo ? 8000 : 4000); }; for (const e of ['pointerenter', 'focusin']) t.addEventListener(e, () => clearTimeout(toastT)); for (const e of ['pointerleave', 'focusout']) t.addEventListener(e, arm); page.append(t); say(text + (undo ? '，几秒内可以撤销' : '')); arm(); }
+  function say(t) { const a = $('#live'); a.textContent = ''; setTimeout(() => { a.textContent = t; }, 30); }
+  function about() { sheet('这是演示数据', h('p', {}, '里面的人、文件、对话和授权全是编的。你改的东西只存在这个浏览器里。'), h('p', {}, 'Ember 的话是提前写好的脚本，没有接 AI，也没有连 Hearth 后台。授权只演示规则，挡不住真的程序。'), h('div', { class: 'ends' }, h('button', { class: 'btn go1', onclick: shutSheet }, '知道了'))); }
+  function settings() {
+    closeDrawer();
+    sheet('设置', h('fieldset', { class: 'seg' }, h('legend', { class: 'sr' }, '外观'), [['auto', '跟随系统'], ['light', '亮'], ['dark', '暗']].map(([k, label]) => h('label', {}, h('input', { type: 'radio', name: 'theme', value: k, checked: db.theme === k, onchange: () => { db.theme = k; commit(); } }), label))), h('div', { class: 'menu' }, h('button', { onclick: () => { shutSheet(); exportSheet(all().filter((i) => !(i.type === 'chat' && !i.msgs.length)).map((i) => i.id), true); } }, icon('save'), '导出全部数据'), h('button', { onclick: () => { shutSheet(); about(); } }, icon('ask'), '关于这个演示'), h('button', { class: 'danger', onclick: () => { shutSheet(); sheet('从头再来？', h('p', {}, '你在这一版演示里改过的都会清掉，回到最初的样子。'), h('div', { class: 'ends' }, h('button', { class: 'btn', onclick: shutSheet }, '不清'), h('button', { class: 'btn kill', onclick: () => { shutSheet(); db = seed(); save(); ui.f = { ...F0 }; try { sessionStorage.removeItem(KEY + '-f'); } catch { /* nothing kept */ } ui.sel = null; mounted = ''; ui.route = null; nav('#/data', true); go(); toast('回到最初的样子了'); } }, '都清掉'))); } }, icon('trash'), '从头再来')), h('div', { class: 'ends' }, h('button', { class: 'btn', onclick: shutSheet }, '关上')));
+  }
+
+  /* ===== start ===== */
+  db = load();
+  try { const f = JSON.parse(sessionStorage.getItem(KEY + '-f')); if (f) Object.assign(ui.f, Object.fromEntries(Object.keys(F0).map((k) => [k, typeof f[k] === 'string' ? f[k] : F0[k]]))); } catch { /* start unfiltered */ }
+  save();
+  if (!/^#\/(data|chat|spaces)/.test(location.hash)) history.replaceState({ i: 0 }, '', '#/data'); else if (!history.state) history.replaceState({ i: 0 }, '');
+  go();
+  addEventListener('popstate', () => { if (!history.state) history.replaceState({ i: 1 }, ''); go(); });
+  document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a[href^="#/"]'); if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return; e.preventDefault(); nav(a.getAttribute('href')); });
+  $('#scrim').addEventListener('click', closeDrawer);
+  const d = $('#sheet');
+  d.addEventListener('click', (e) => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) shutSheet(); } });
+  d.addEventListener('close', () => { const to = sheetFrom && sheetFrom.isConnected ? sheetFrom : sheetKey && $(sheetKey); if (to) to.focus({ preventScroll: true }); });
+  addEventListener('keydown', (e) => {
+    if (d.open || e.isComposing) return; const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    if (e.key === '/' && !typing && ui.route.at === 'data') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
+    if (e.key === 'Escape') { if (ui.drawer) closeDrawer(); else if (ui.editing) { ui.editing = null; drawDetail(); $('.doc h1').focus({ preventScroll: true }); } else if (ui.sel) pickMode(false); else if (ui.talk) { ui.talk = false; draw(); } else if (ui.route.at === 'data' && !typing && !ui.closed) { const id = ui.route.id || ($('.row[aria-current]') || { dataset: {} }).dataset.row; if (ui.route.id) nav('#/data', phone.matches ? false : true); ui.closed = !phone.matches; drawData(); const el = id && $(`[data-row="${CSS.escape(id)}"]`); if (el) el.focus({ preventScroll: true }); } }
+  });
+  /* another tab changed something: take its version, unless this one is in the middle of typing Chinese */
+  let later = null; const sync = (raw) => { db = raw ? parse(raw) || db : seed(); if (ui.sel) ui.sel = new Set([...ui.sel].filter(get)); if (ui.editing && !get(ui.editing)) ui.editing = null; draw(); };
+  addEventListener('compositionstart', () => { ui.composing = true; }); addEventListener('compositionend', () => { ui.composing = false; if (later) { const f = later; later = null; f(); } });
+  addEventListener('storage', (e) => { if (e.key !== KEY && e.key !== null) return; const f = () => sync(localStorage.getItem(KEY)); if (ui.composing) later = f; else f(); });
+  darkOS.addEventListener('change', () => draw());
+  for (const m of [phone, narrow]) m.addEventListener('change', () => { closeDrawer(); mounted = ''; panelFor = ''; draw(); });
+  setInterval(() => { if (!d.open && !ui.editing && ui.route.at === 'data' && ui.route.id && get(ui.route.id) && get(ui.route.id).type === 'grant') draw(); }, 30000);
+  const vv = window.visualViewport, fit = () => { document.documentElement.style.setProperty('--h', vv.height + 'px'); if (vv.offsetTop) scrollTo(0, 0); app.classList.toggle('typing', phone.matches && document.activeElement.id === 'say' && vv.height < 560); }; if (vv) { vv.addEventListener('resize', fit); fit(); }
+})();
+</script>
+</body>
+</html>

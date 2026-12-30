@@ -1,0 +1,1571 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#F7F5F5">
+<title>Hearth 演示</title>
+<link rel="icon" id="favicon" href="data:,">
+<style>
+:root {
+  --ground: #F7F5F5; --ink: #2B2226; --soft: #6A5B61; --wash: #EAE5E7; --line: #D9D1D4; --sheet: #FFFFFF;
+  --fire: #EE7A2B; --on-fire: #2B1710; --pine: #1E5C49; --on-pine: #FFFFFF; --plum: #714863; --plum-wash: #F0E8EE;
+  --shelf: #B9A9AC; --glow: transparent; --veil: rgba(43, 34, 38, .42);
+  --shadow: 0 1px 1px rgba(60, 38, 44, .07), 0 14px 34px -14px rgba(60, 38, 44, .32);
+  --font: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --pad: 20px; --h: 100dvh;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --ground: #1B1416; --ink: #F3E8E3; --soft: #B9A6A3; --wash: #35282B; --line: #46373B; --sheet: #2A1F22;
+  --pine: #8CCDB4; --on-pine: #10281F; --plum: #D3A8C5; --plum-wash: #30232E;
+  --shelf: #7A5A4C; --glow: rgba(238, 112, 40, .17); --veil: rgba(8, 4, 5, .62);
+  --shadow: 0 1px 1px rgba(0, 0, 0, .3), 0 18px 40px -14px rgba(0, 0, 0, .7);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { background: var(--ground); color: var(--ink); font: 400 16px/1.7 var(--font); -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+h1, h2, h3, p, ul, ol, dl, dd, fieldset { margin: 0; padding: 0; border: 0; }
+ul, ol { list-style: none; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
+[hidden] { display: none !important; }
+:focus { outline: none; }
+:focus-visible { outline: 2.5px solid var(--focus, var(--ink)); outline-offset: 2px; border-radius: 8px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.wrap { overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* ---------- frame ---------- */
+#app {
+  height: var(--h); display: grid; position: relative; overflow: hidden;
+  grid-template: "mantel" auto "log" minmax(0, 1fr) "dock" auto / minmax(0, 1fr);
+  background: radial-gradient(90vmax 58vmax at 14% 104%, var(--glow), transparent 72%);
+}
+
+/* ---------- mantel ---------- */
+.mantel { grid-area: mantel; padding: env(safe-area-inset-top) 0 0; position: relative; z-index: 2; }
+.mantel-row { display: flex; align-items: flex-end; gap: 6px; padding: 8px 8px 0 var(--pad); min-height: 56px; }
+.wordmark { font-size: 19px; font-weight: 700; letter-spacing: -.02em; line-height: 1; padding-bottom: 13px; flex: none; }
+.shelf { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 2px; overflow-x: auto; scrollbar-width: none; padding: 0 10px; }
+.shelf::-webkit-scrollbar { display: none; }
+.has-pins .shelf { min-height: 62px; }
+.thing { flex: none; width: 60px; height: 60px; display: grid; place-items: end center; }
+.thing svg { display: block; width: 48px; height: 54px; }
+.thing:focus-visible { outline-offset: -2px; }
+.more { flex: none; width: 48px; height: 48px; display: grid; place-items: center; align-self: flex-end; }
+.board { height: 1px; margin: 0 var(--pad); background: var(--shelf); opacity: .28; border-radius: 2px; transition: height .5s, opacity .5s; }
+.has-pins .board { height: 3px; opacity: 1; }
+.names { display: none; }
+
+/* ---------- conversation ---------- */
+.log { grid-area: log; overflow-y: auto; overscroll-behavior: contain; padding: 20px var(--pad) 14px; display: flex; flex-direction: column; gap: 20px; mask-image: linear-gradient(transparent, #000 18px); }
+.log > :first-child { margin-top: auto; }
+.log > * { flex: none; width: 100%; max-width: 640px; margin-inline: auto; }
+.greet h1 { font-size: 34px; line-height: 1.28; font-weight: 700; letter-spacing: -.025em; }
+.greet p { margin-top: 14px; font-size: 18px; line-height: 1.75; }
+.greet .plain { font-size: 16px; color: var(--soft); line-height: 1.75; }
+.ember { font-size: 18px; line-height: 1.75; text-wrap: pretty; }
+.ember + .ember { margin-top: -10px; }
+.me { display: flex; justify-content: flex-end; }
+.me span { background: var(--wash); border-radius: 21px 21px 5px 21px; padding: 8px 16px; max-width: 82%; }
+.fresh { animation: arrive .32s cubic-bezier(.2, .8, .3, 1) both; }
+@keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
+
+/* a Space being shaped out of what was said */
+.made { display: grid; grid-template-columns: 116px 1fr; gap: 4px 18px; align-items: center; text-align: left; padding: 4px 0; }
+.made svg { width: 116px; height: 130px; grid-row: span 2; }
+.made strong { font-size: 21px; line-height: 1.4; letter-spacing: -.01em; display: block; align-self: end; }
+.made .parts { color: var(--soft); line-height: 1.65; }
+.made .parts li { display: block; }
+.made .open { align-self: start; }
+.textlink { min-height: 44px; font-weight: 600; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 5px; text-decoration-color: var(--shelf); text-align: left; }
+.forming .stroke { stroke-dasharray: 1; animation: draw 1.15s cubic-bezier(.5, 0, .2, 1) both; }
+.forming .fill { animation: seep .7s .8s ease-out both; }
+.forming .note { animation: drop .5s cubic-bezier(.4, 0, .7, 1) both; animation-delay: calc(1s + var(--i) * 90ms); }
+.forming + div strong, .forming + div .parts li, .forming + div .textlink { animation: seep .45s ease-out both; }
+.forming + div strong { animation-delay: .35s; }
+.forming + div .parts li { animation-delay: calc(.6s + var(--i) * .22s); }
+.forming + div .textlink { animation-delay: 1.4s; }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes seep { from { opacity: 0; } }
+@keyframes drop { from { opacity: 0; translate: 0 -130px; } }
+
+/* Hearth itself speaking: squared, ruled, ink on paper. Never looks like Ember. */
+.hearthline { border: 1.5px solid var(--ink); border-radius: 3px; display: grid; grid-template-columns: 44px 1fr; background: var(--sheet); }
+.hearthline .seal { background: var(--ink); color: var(--ground); display: grid; place-items: center; }
+.hearthline .seal svg { width: 22px; }
+.hearthline .txt { padding: 10px 14px; line-height: 1.6; }
+.hearthline .textlink { display: block; }
+
+/* ---------- dock ---------- */
+.dock { grid-area: dock; padding: 0 var(--pad) calc(6px + env(safe-area-inset-bottom)); position: relative; z-index: 4; }
+.dock > * { max-width: 640px; margin-inline: auto; }
+.band { display: flex; align-items: flex-end; gap: 6px; }
+.pet { flex: none; margin: 0 0 -7px -8px; position: relative; z-index: 1; }
+.pet:focus-visible { outline-offset: -4px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 14px; flex: 1; min-width: 0; align-content: flex-end; }
+.chip { min-height: 44px; padding: 8px 15px; border: 1.25px solid var(--line); border-radius: 21px 21px 21px 5px; line-height: 1.45; text-align: left; background: var(--ground); transition: background .15s; }
+.chip.other { border-color: transparent; background: none; color: var(--soft); padding-inline: 8px; }
+.chips:focus-visible { outline: none; }
+.chip:active { background: var(--wash); }
+.composer { display: flex; align-items: flex-end; gap: 6px; background: var(--sheet); border: 1.25px solid var(--line); border-radius: 27px; padding: 4px 4px 4px 18px; position: relative; }
+.composer:focus-within { border-color: var(--soft); }
+.composer textarea { flex: 1; min-width: 0; resize: none; border: 0; background: none; padding: 9px 0; height: 44px; max-height: 118px; line-height: 26px; outline: none; }
+::placeholder { color: var(--soft); opacity: 1; }
+.send { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--fire); color: var(--on-fire); display: grid; place-items: center; }
+.capture { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; }
+.capture button { min-height: 44px; min-width: 44px; color: var(--soft); font-weight: 400; }
+.honest { display: block; width: 100%; min-height: 28px; font-size: 13px; line-height: 20px; color: var(--soft); text-align: center; position: relative; }
+.honest::after { content: ""; position: absolute; inset: 0 0 -10px; }
+.says { display: none; }
+
+/* ---------- fox ---------- */
+.fox { position: relative; }
+.fx, .fx-group { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fx-group { transition: transform .5s cubic-bezier(.3, 1.4, .5, 1); }
+.fx-earL, .fx-earR, .fx-eyeL, .fx-eyeR { transition: transform .35s cubic-bezier(.3, 1.4, .5, 1); }
+.fx-flameM { animation: sway 3.4s ease-in-out infinite alternate; }
+.fx-flameL { animation: sway 2.7s -1s ease-in-out infinite alternate-reverse; }
+.fx-flameR { animation: sway 3.1s -.4s ease-in-out infinite alternate; }
+.fx-eyeL, .fx-eyeR { animation: blink 5.6s infinite; }
+.fx-earR { animation: twitch 9.3s infinite; }
+.fx-tail { animation: wag 5s ease-in-out infinite alternate; }
+@keyframes sway { from { transform: rotate(-4deg) skewX(3deg) scaleY(.98); } to { transform: rotate(4deg) skewX(-4deg) scaleY(1.04); } }
+@keyframes blink { 0%, 95.5%, 100% { transform: none; } 97%, 98% { transform: scaleY(.07); } }
+@keyframes twitch { 0%, 62%, 66%, 100% { transform: none; } 63% { transform: rotate(9deg); } 64% { transform: rotate(-3deg); } 65% { transform: rotate(6deg); } }
+@keyframes wag { from { transform: rotate(-1.5deg); } to { transform: rotate(2.5deg); } }
+/* listening: head leans in, ears come forward */
+[data-pose="listen"] .fx-group { transform: rotate(6deg) translateY(1%); }
+[data-pose="listen"] .fx-earL { transform: rotate(7deg) scaleY(1.07); }
+[data-pose="listen"] .fx-earR { animation: none; transform: rotate(-7deg) scaleY(1.07); }
+/* thinking: looks away and up, one ear folds, the flame works harder */
+[data-pose="think"] .fx-group { transform: rotate(-8deg) translateY(-1%); }
+[data-pose="think"] .fx-eyeL, [data-pose="think"] .fx-eyeR { animation: none; transform: translate(-1.2%, -1.8%) scaleY(.8); }
+[data-pose="think"] .fx-earR { animation: none; transform: rotate(22deg) scaleY(.86); }
+[data-pose="think"] .fx-flameM { animation-duration: .55s; }
+[data-pose="think"] .fx-flameL, [data-pose="think"] .fx-flameR { animation-duration: .42s; }
+[data-pose="happy"] .fx-group { transform: translateY(1.5%) rotate(3deg); }
+.fx-smile { opacity: 0; }
+[data-pose="happy"] .fx-smile { opacity: 1; }
+[data-pose="happy"] .fx-eyeL, [data-pose="happy"] .fx-eyeR { animation: none; opacity: 0; transition: none; }
+
+/* ---------- pane ---------- */
+.pane { grid-row: 1 / 3; grid-column: 1; z-index: 3; min-height: 0; display: flex; flex-direction: column; background: var(--ground); color: var(--ink); --focus: var(--ink); transition: background-color .5s, color .5s; }
+.bar { flex: none; display: flex; align-items: center; gap: 2px; padding: calc(4px + env(safe-area-inset-top)) 6px 4px; }
+.bar .icon { width: 44px; height: 44px; display: grid; place-items: center; }
+.bar .push { flex: 1; }
+.bar .word { min-height: 44px; padding: 0 12px; font-weight: 600; }
+.pane-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--pad) 28px; }
+.pane-in { max-width: 640px; margin-inline: auto; }
+.pane h1 { font-size: 32px; line-height: 1.3; font-weight: 700; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.pane .sub { color: var(--soft); }
+
+/* Space controls take their colours from the Space's own palette */
+.add { display: grid; gap: 10px; margin-top: 18px; }
+.line { display: flex; border-bottom: 2px solid var(--ink); align-items: flex-end; gap: 8px; }
+.add .field, .find input, .edit textarea { width: 100%; min-height: 48px; background: transparent; border: 0; border-radius: 0; padding: 10px 0; outline: none; }
+.line:focus-within { border-color: var(--accent, var(--ink)); box-shadow: 0 1px 0 var(--accent, var(--ink)); }
+.solid { min-height: 44px; padding: 8px 18px; border-radius: 22px; background: var(--accent, var(--ink)); color: var(--on-accent, var(--ground)); font-weight: 600; white-space: nowrap; }
+.line .solid { margin-bottom: 4px; }
+.solid.ghost { background: none; color: var(--ink); border: 1.5px solid var(--ink); }
+.choices { display: flex; flex-wrap: wrap; gap: 0 4px; margin-left: -10px; }
+.choices label { position: relative; min-height: 44px; display: flex; align-items: center; gap: 7px; padding: 0 10px; cursor: pointer; }
+.choices input { position: absolute; opacity: 0; inset: 0; margin: 0; width: 100%; height: 100%; cursor: pointer; }
+.swatch { width: 18px; height: 12px; border-radius: 2px; rotate: -8deg; box-shadow: inset 0 0 0 1px rgba(40, 20, 25, .3); flex: none; }
+.choices label:has(:checked) { font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.choices label:has(:focus-visible) { outline: 2.5px solid var(--ink); border-radius: 8px; }
+
+.stage { position: relative; height: 344px; margin-top: 2px; }
+.jarbox { position: absolute; left: 50%; bottom: 0; width: 264px; height: 282px; margin-left: -132px; }
+.jarbox svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.jarbox .note.new { animation: fall .62s cubic-bezier(.5, 0, .8, .6) both; }
+@keyframes fall { from { translate: 0 -260px; opacity: .3; } }
+.slip { position: absolute; left: 50%; top: -42px; width: 78px; height: 128px; margin-left: -39px; background: var(--paper); color: var(--paper-ink); border-radius: 2px; box-shadow: 0 1px 2px rgba(40, 20, 25, .25); rotate: -4deg; touch-action: none; cursor: grab; display: flex; justify-content: center; padding-top: 13px; font-weight: 600; transition: transform .35s cubic-bezier(.3, 1.5, .5, 1); }
+.slip.held { cursor: grabbing; transition: none; }
+.slip::before { content: ""; position: absolute; inset: 46px 0 auto; border-top: 1px solid rgba(60, 40, 45, .16); }
+.stage .hint { position: absolute; top: 8px; left: 0; width: calc(50% - 56px); color: var(--soft); font-size: 14px; line-height: 1.5; text-align: right; }
+.paper { background: var(--paper); color: var(--paper-ink); border-radius: 3px; box-shadow: var(--shadow); padding: 24px 22px 10px; --focus: var(--paper-ink); }
+.stage .paper { position: absolute; z-index: 2; left: 50%; top: 22px; width: min(330px, 100%); margin-left: calc(min(330px, 100%) / -2); rotate: -1.2deg; }
+.paper .big { font-size: 25px; line-height: 1.5; font-weight: 600; letter-spacing: -.01em; max-height: 190px; overflow: auto; text-wrap: pretty; }
+.paper .meta { margin-top: 8px; opacity: .78; }
+.paper .acts { display: flex; flex-wrap: wrap; gap: 0 18px; margin-top: 14px; border-top: 1px solid rgba(60, 40, 45, .16); }
+.acts button { min-height: 44px; min-width: 44px; font-weight: 600; text-align: left; }
+.flat .paper { margin-top: 18px; }
+
+.find { margin-top: 26px; border-bottom: 1px solid var(--rule, var(--line)); display: flex; align-items: center; gap: 8px; }
+.find svg { flex: none; }
+.find:focus-within { border-color: var(--ink); }
+.find input::-webkit-search-cancel-button { width: 44px; }
+.rows > li { padding: 14px 0 4px; border-bottom: 1px solid var(--rule, var(--line)); }
+.rows .t { font-size: 18px; line-height: 1.6; }
+.rows .used .t, .rows .used.t { color: var(--soft); text-decoration: line-through; text-decoration-thickness: 1px; }
+.rows .foot { display: flex; align-items: center; gap: 4px 16px; flex-wrap: wrap; color: var(--soft); }
+.rows .foot button { min-height: 44px; min-width: 44px; color: var(--ink); }
+.rows .foot span { text-spacing-trim: trim-start; }
+.rows .foot .push { flex: 1; }
+.rows select { min-height: 44px; background: transparent; border: 0; padding: 0; color: var(--soft); max-width: 9em; }
+.rows select option { color: #2B2226; background: #fff; }
+.none { padding: 22px 0; color: var(--soft); }
+.flat .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+/* memory */
+.pane.memory { --ground: var(--plum-wash); }
+.mem h2, .perm h2 { font-size: 16px; font-weight: 700; margin-top: 32px; }
+.mem h2 { color: var(--plum); }
+.mem li.m { padding: 14px 0 6px; border-bottom: 1px solid var(--line); }
+.mem .t { font-size: 21px; line-height: 1.5; font-weight: 600; letter-spacing: -.01em; text-wrap: pretty; }
+.mem .unsure .t { font-weight: 400; }
+.mem .src { color: var(--soft); margin-top: 4px; line-height: 1.65; }
+.mem .acts, .perm .acts { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.mem .yes { color: var(--pine); }
+.old { border-left: 2px solid var(--shelf); padding: 2px 0 2px 14px; margin: 6px 0 12px; color: var(--soft); }
+.old li + li { margin-top: 10px; }
+.old b { font-weight: 400; color: var(--ink); display: block; }
+.edit { display: grid; gap: 6px; padding: 8px 0 10px; }
+.edit textarea { resize: vertical; border: 1.5px solid var(--ink); border-radius: 4px; padding: 10px 12px; background: var(--sheet); min-height: 78px; display: block; }
+.edit .acts { align-items: center; }
+
+/* permission */
+.perm .who { font-size: 23px; line-height: 1.45; font-weight: 700; letter-spacing: -.015em; margin-top: 10px; text-wrap: pretty; }
+.perm .who.yes { color: var(--pine); }
+.perm .who + p { margin-top: 6px; }
+.byhearth { display: flex; align-items: center; gap: 10px; font-weight: 600; margin-bottom: 14px; }
+.byhearth svg { width: 24px; flex: none; }
+.doc { border: 1.5px solid var(--ink); border-radius: 3px; background: var(--sheet); padding: 16px 18px 6px; margin-top: 10px; }
+.doc .t { font-size: 18px; line-height: 1.6; }
+.doc .k { color: var(--soft); font-size: 14px; margin-top: 10px; }
+.doc .k:first-child { margin-top: 0; }
+.private { color: var(--plum); }
+.ruled { min-height: 48px; padding: 8px 18px; border: 1.5px solid var(--ink); border-radius: 3px; font-weight: 600; margin: 14px 12px 0 0; }
+.got { margin-top: 16px; border-left: 3px solid var(--soft); padding: 2px 0 2px 16px; }
+.got.ok { border-color: var(--pine); }
+.got b { display: block; }
+.ledger li { display: grid; grid-template-columns: 6.2em 1fr; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); line-height: 1.6; }
+.ledger time { color: var(--soft); font-variant-numeric: tabular-nums; }
+
+/* ---------- sheets ---------- */
+dialog { border: 0; padding: 0; color: var(--ink); background: var(--sheet); width: 100%; max-width: 100%; margin: auto 0 0; max-height: calc(var(--h) - 20px); overflow: auto; border-radius: 24px 24px 0 0; overscroll-behavior: contain; }
+dialog::backdrop { background: var(--veil); }
+dialog[open] { animation: rise .3s cubic-bezier(.2, .9, .3, 1); }
+@keyframes rise { from { transform: translateY(40px); opacity: 0; } }
+.sheet { padding: 24px var(--pad) calc(18px + env(safe-area-inset-bottom)); }
+.sheet h2 { font-size: 23px; line-height: 1.4; letter-spacing: -.015em; }
+.sheet p { margin-top: 8px; }
+.sheet .stack { display: grid; margin-top: 12px; }
+.sheet .stack > button { min-height: 52px; text-align: left; border-bottom: 1px solid var(--line); font-size: 17px; }
+.sheet .stack > button:last-child { border-bottom: 0; }
+.sheet .danger { color: #A3271C; }
+[data-theme="dark"] .sheet .danger { color: #FF9C8A; }
+.sheet .row { display: flex; gap: 10px; margin-top: 20px; }
+.sheet .row > * { flex: 1; }
+.quiet { min-height: 48px; border-radius: 24px; border: 1.25px solid var(--line); padding: 8px 18px; font-weight: 600; }
+.sheet .solid { min-height: 48px; border-radius: 24px; }
+.sheet input.field { width: 100%; min-height: 52px; font-size: 20px; border: 0; border-bottom: 2px solid var(--ink); background: none; outline: none; margin-top: 12px; border-radius: 0; }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 14px; border-radius: 14px; background: var(--wash); padding: 3px; }
+.seg label { position: relative; min-height: 44px; display: grid; place-items: center; border-radius: 11px; cursor: pointer; }
+.seg input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+.seg label:has(:checked) { background: var(--sheet); font-weight: 600; }
+.seg label:has(:focus-visible) { outline: 2.5px solid var(--ink); }
+
+/* the one sheet that belongs to Hearth */
+dialog.official { border-radius: 0; border-top: 4px solid var(--ink); }
+.official header { background: var(--ink); color: var(--ground); padding: 13px var(--pad) 15px; display: grid; grid-template-columns: 30px 1fr; gap: 0 12px; }
+.official header svg { width: 30px; grid-row: span 2; align-self: center; }
+.official header strong { font-size: 18px; line-height: 1.5; }
+.official header span { line-height: 1.5; font-size: 15px; }
+.official .sheet { padding-top: 18px; }
+.official dl { margin-top: 12px; }
+.official dl > div { display: grid; grid-template-columns: 5.4em 1fr; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); line-height: 1.55; }
+.official dt { color: var(--soft); }
+.official dd b { font-weight: 600; }
+.official dd .private { display: block; margin-top: 4px; }
+.official .row { margin-top: 14px; }
+.official .row button { min-height: 52px; border-radius: 3px; font-weight: 700; padding: 8px 10px; }
+.official .no { border: 1.5px solid var(--ink); }
+.official .yes { background: var(--pine); color: var(--on-pine); }
+.official .later { width: 100%; min-height: 44px; margin-top: 6px; color: var(--soft); }
+
+/* ---------- small notices ---------- */
+.toast { position: absolute; z-index: 9; left: 50%; bottom: calc(var(--dock, 150px) + 10px); transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); display: flex; align-items: center; gap: 6px; background: var(--ink); color: var(--ground); border-radius: 14px; padding: 2px 6px 2px 18px; --focus: var(--ground); }
+.toast span { padding: 8px 10px 8px 0; }
+.toast button { min-height: 44px; min-width: 52px; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+.notice { max-width: none !important; margin: 0 var(--pad); padding: 8px 0; display: flex; gap: 12px; align-items: center; border-bottom: 1px solid var(--line); line-height: 1.5; }
+.notice span { flex: 1; }
+.notice button { min-height: 44px; min-width: 44px; font-weight: 600; }
+
+/* ---------- small screens with a Space open: the dock slims down ---------- */
+@media (max-width: 899px) {
+  .has-pane .dock { background: var(--ground); padding-top: 8px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: 6px; }
+  .has-pane .band { display: contents; }
+  .has-pane .chips { grid-column: 1 / -1; grid-row: 2; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 calc(var(--pad) * -1); padding: 3px var(--pad) 8px; }
+  .has-pane .chips::-webkit-scrollbar { display: none; }
+  .has-pane .chip { flex: none; white-space: nowrap; }
+  .has-pane .chips:empty { display: none; }
+  .has-pane .pet { grid-column: 1; grid-row: 4; margin: 0 0 0 -4px; align-self: end; }
+  .has-pane .composer { grid-column: 2; grid-row: 4; width: 100%; }
+  .has-pane .capture { grid-column: 1 / -1; grid-row: 3; width: 100%; }
+  .has-pane .honest { grid-column: 1 / -1; grid-row: 5; }
+  .has-pane .says { display: block; grid-column: 1 / -1; grid-row: 1; padding: 2px 0 8px; line-height: 1.6; width: 100%; max-height: 7em; overflow: auto; }
+  .has-pane.peek .mantel { z-index: 6; background: var(--ground); box-shadow: var(--shadow); animation: peek .3s ease-out; padding-bottom: 12px; }
+  @keyframes peek { from { transform: translateY(-100%); } }
+}
+@media (max-width: 899px) and (max-height: 560px) {
+  .band .pet { display: none; }
+  .chips { flex-wrap: nowrap; overflow-x: auto; }
+  .chip { flex: none; }
+}
+@media (max-width: 359px) {
+  :root { --pad: 16px; }
+  .greet h1 { font-size: 30px; }
+  .official dl > div { grid-template-columns: 1fr; gap: 0; }
+}
+
+/* ---------- room to put a Space beside the talk ---------- */
+@media (min-width: 900px) {
+  :root { --pad: 32px; }
+  .mantel-row { min-height: 72px; padding-right: 22px; }
+  .wordmark { font-size: 22px; padding-bottom: 16px; }
+  .shelf { gap: 14px; padding-left: 26px; }
+  .has-pins .shelf { min-height: 76px; }
+  .thing { width: 66px; height: 74px; }
+  .thing svg { width: 60px; height: 68px; }
+  .log { gap: 24px; padding-top: 32px; }
+  .greet h1 { font-size: 46px; }
+  .greet p { font-size: 20px; }
+  .greet .plain { font-size: 17px; max-width: 34em; }
+  .has-pane#app { grid-template: "mantel mantel" auto "log pane" minmax(0, 1fr) "dock pane" auto / minmax(400px, 35%) minmax(0, 1fr); }
+  .pane { grid-area: pane; z-index: 1; margin-top: 20px; border-radius: 30px 0 0 0; overflow: hidden; }
+  .pane.memory, .pane.perm-pane { border-left: 1px solid var(--line); border-top: 1px solid var(--line); }
+  .bar { padding: 14px 18px 0 14px; }
+  .pane-body { padding: 0 48px 48px; }
+  .pane h1 { font-size: 42px; }
+  .stage { height: 440px; margin-top: 20px; }
+  .jarbox { width: 330px; height: 352px; margin-left: -165px; }
+  .slip { width: 92px; height: 150px; margin-left: -46px; top: -44px; }
+  .stage .paper { top: 60px; }
+  dialog { margin: auto; width: 480px; border-radius: 24px; }
+  dialog.official { width: 540px; border: 2px solid var(--ink); }
+  .official header, .official .sheet { padding-inline: 28px; }
+  .chip:hover, .quiet:hover { background: var(--wash); }
+}
+@media (min-width: 1200px) {
+  .wide .pane-in { max-width: 1000px; }
+  .wide .split { display: grid; grid-template-columns: minmax(290px, 380px) minmax(0, 1fr); gap: 0 56px; align-items: start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, ::backdrop { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<div id="app" tabindex="-1">
+  <header class="mantel">
+    <div class="mantel-row">
+      <div class="wordmark">Hearth</div>
+      <nav class="shelf" id="shelf" aria-label="壁炉架，你放上来的小地方"></nav>
+      <button class="more" aria-label="更多"></button>
+    </div>
+    <div class="board"></div>
+    <div class="notice" id="notice" role="status" hidden></div>
+  </header>
+  <main class="log" id="log" role="log" aria-label="和 Ember 的聊天" tabindex="-1"></main>
+  <section class="pane" id="pane" aria-label="打开的小地方" hidden></section>
+  <div class="dock">
+    <div class="band">
+      <button class="pet" aria-label="摸摸 Ember"><div id="fox" aria-hidden="true"></div></button>
+      <p class="says" id="says" hidden></p>
+      <div class="chips" id="chips" role="group" tabindex="-1" aria-label="可以这么说"></div>
+    </div>
+    <div class="capture" id="capture" hidden></div>
+    <form class="composer" id="composer">
+      <textarea id="say" rows="1" maxlength="500" enterkeyhint="send" autocomplete="off" aria-label="跟 Ember 说" placeholder="跟 Ember 说"></textarea>
+      <button class="send" aria-label="说出去"></button>
+    </form>
+    <button class="honest">演示：事情是编的，台词是写好的，没有接 AI</button>
+  </div>
+</div>
+<dialog id="sheet"></dialog>
+<div id="live" class="sr" aria-live="polite"></div>
+<script>
+/* Ember is drawn once, strand by strand, onto a few offscreen layers.
+   Everything alive about the fox afterwards is a CSS transform on those layers. */
+const Ember = (() => {
+  const W = 400, H = 440, S = 2;
+  const FLAME_ROOT = [200, 128];
+
+  const rng = (a) => () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+  const noise = (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    return (hash(xi, yi) * (1 - u) + hash(xi + 1, yi) * u) * (1 - v)
+      + (hash(xi, yi + 1) * (1 - u) + hash(xi + 1, yi + 1) * u) * v;
+  };
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+  const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const css = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+
+  // shadow, mid, light
+  const FUR = {
+    orange: [[150, 56, 22], [236, 120, 42], [255, 178, 104]],
+    cream: [[190, 150, 132], [247, 233, 220], [255, 252, 246]],
+    dark: [[30, 18, 20], [66, 43, 41], [122, 90, 80]],
+    inner: [[112, 62, 56], [214, 168, 148], [250, 226, 206]],
+  };
+  const tone = (ramp, t) => t < 0.5 ? mix(ramp[0], ramp[1], clamp(t * 2)) : mix(ramp[1], ramp[2], clamp(t * 2 - 1));
+  const LIGHT = (() => { const v = [-0.42, -0.72, 0.56], l = Math.hypot(...v); return v.map((n) => n / l); })();
+
+  const layer = () => {
+    const c = document.createElement('canvas');
+    c.width = W * S; c.height = H * S;
+    const g = c.getContext('2d');
+    g.scale(S, S); g.lineCap = 'round';
+    return [c, g];
+  };
+
+  function hair(g, x, y, ang, len, w, col, bend) {
+    const mx = x + Math.cos(ang) * len * 0.55, my = y + Math.sin(ang) * len * 0.55;
+    g.strokeStyle = col; g.lineWidth = w;
+    g.beginPath(); g.moveTo(x, y);
+    g.quadraticCurveTo(mx, my, x + Math.cos(ang + bend) * len, y + Math.sin(ang + bend) * len);
+    g.stroke();
+  }
+
+  /* A soft body is a pile of ellipsoids. Strands are rooted on their visible surface,
+     lit by the surface normal, combed by a flow field, and painted back to front. */
+  function plush(g, seed, balls, opt) {
+    const R = rng(seed), out = [];
+    for (const b of balls) {
+      const [cx, cy, cz] = b.c, [rx, ry, rz] = b.r;
+      const base = opt.color(cx, cy, b, () => 0.5);
+      const gr = g.createRadialGradient(cx - rx * 0.3, cy - ry * 0.4, 2, cx, cy, Math.max(rx, ry));
+      gr.addColorStop(0, css(tone(base, 0.45))); gr.addColorStop(1, css(tone(base, 0.18)));
+      out.push({ z: cz - rz * 0.4, under: () => { g.fillStyle = gr; g.beginPath(); g.ellipse(cx, cy, rx * 0.95, ry * 0.95, 0, 0, 7); g.fill(); } });
+      const n = Math.round(b.n || rx * ry * 0.95);
+      for (let i = 0; i < n; i++) {
+        const nz = R() * 1.12 - 0.12, a = R() * 6.2832, q = Math.sqrt(Math.max(0, 1 - nz * nz));
+        const nx = q * Math.cos(a), ny = q * Math.sin(a);
+        const x = cx + nx * rx, y = cy + ny * ry, z = cz + nz * rz;
+        let hidden = false, near = 0;
+        for (const o of balls) {
+          if (o === b) continue;
+          const d = ((x - o.c[0]) / o.r[0]) ** 2 + ((y - o.c[1]) / o.r[1]) ** 2 + ((z - o.c[2]) / o.r[2]) ** 2;
+          if (d < 0.9) { hidden = true; break; }
+          if (o.c[2] >= cz) near = Math.max(near, 1 - (d - 0.9) / 0.7);
+        }
+        if (!hidden) out.push({ x, y, z, nx, ny, nz, b, near: clamp(near) });
+      }
+    }
+    out.sort((p, q) => p.z - q.z);
+    for (const p of out) {
+      if (p.under) { p.under(); continue; }
+      const lam = clamp(p.nx * LIGHT[0] + p.ny * LIGHT[1] + p.nz * LIGHT[2], -1, 1) * 0.5 + 0.5;
+      const clump = noise(p.x * 0.11 + 9, p.y * 0.11) - 0.5;
+      const ramp = opt.color(p.x, p.y, p.b, R);
+      let t = 0.06 + lam * 0.74 + clump * 0.3 + (R() - 0.5) * 0.24 - p.near * 0.2;
+      if (opt.shade) t += opt.shade(p.x, p.y, p.b);
+      const f = opt.comb(p.x, p.y, p.b);
+      const edge = 1 - clamp(p.nz);
+      const ang = Math.atan2(f[1] + p.ny * edge * 0.9, f[0] + p.nx * edge * 0.9) + clump * 1.1 + (R() - 0.5) * 0.7;
+      const len = (p.b.len || opt.len) * (0.65 + R() * 0.7) * (opt.long ? opt.long(p.x, p.y, p.b) : 1);
+      hair(g, p.x, p.y, ang, len, 0.7 + R() * 0.75, css(tone(ramp, clamp(t)), 0.92), (R() - 0.5) * 0.7);
+    }
+  }
+
+  const bez = (p, t) => {
+    const m = 1 - t, a = m * m * m, b = 3 * m * m * t, c = 3 * m * t * t, d = t * t * t;
+    return [a * p[0][0] + b * p[1][0] + c * p[2][0] + d * p[3][0], a * p[0][1] + b * p[1][1] + c * p[2][1] + d * p[3][1]];
+  };
+  /* Tail, ears and flame are tapered tubes along a curve, painted tip first like shingles. */
+  function tube(g, seed, o) {
+    const R = rng(seed), list = [];
+    const at = (t) => {
+      const p = bez(o.path, t), q = bez(o.path, Math.min(1, t + 0.01)), r = bez(o.path, Math.max(0, t - 0.01));
+      return [p, Math.atan2(q[1] - r[1], q[0] - r[0])];
+    };
+    g.beginPath();
+    const side = [[], []];
+    for (let i = 0; i <= 40; i++) {
+      const t = i / 40, [p, a] = at(t), w = o.width(t) * 0.88;
+      side[0].push([p[0] + Math.sin(a) * w, p[1] - Math.cos(a) * w]);
+      side[1].unshift([p[0] - Math.sin(a) * w, p[1] + Math.cos(a) * w]);
+    }
+    side.flat().forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+    g.closePath();
+    const [p0] = at(0), [p1] = at(1), lg = g.createLinearGradient(p0[0], p0[1], p1[0], p1[1]);
+    for (let i = 0; i <= 8; i++) lg.addColorStop(i / 8, css(tone(o.color(i / 8, 0, () => 0.5), 0.3)));
+    g.fillStyle = lg; g.fill();
+    for (let i = 0; i < o.n; i++) list.push([Math.pow(R(), o.pow || 1), Math.sin((R() - 0.5) * 2.7) * 1.02]);
+    list.sort((a, b) => b[0] - a[0]);
+    for (const [t, s] of list) {
+      const [p, a] = at(t), w = o.width(t);
+      const x = p[0] + Math.sin(a) * w * s, y = p[1] - Math.cos(a) * w * s;
+      const nx = Math.sin(a) * s, ny = -Math.cos(a) * s, nz = Math.sqrt(Math.max(0, 1 - s * s));
+      const lam = (nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]) * 0.5 + 0.5;
+      const clump = noise(x * 0.12 + 3, y * 0.12 + 7) - 0.5;
+      const tt = 0.08 + lam * 0.72 + clump * 0.3 + (R() - 0.5) * 0.22 + (o.shade ? o.shade(t, s) : 0);
+      const flare = (o.flare ?? 0.55) * -s;
+      const ang = a + flare + clump * 0.8 + (R() - 0.5) * 0.45;
+      hair(g, x, y, ang, o.len(t) * (0.65 + R() * 0.7), (o.w || 0.75) + R() * 0.75, css(tone(o.color(t, s, R), clamp(tt)), 0.92), (R() - 0.5) * 0.5);
+    }
+  }
+
+  function paintTail() {
+    const [c, g] = layer();
+    tube(g, 11, {
+      path: [[232, 394], [338, 420], [380, 326], [318, 244]], n: 9000, len: () => 12, flare: 0.6,
+      width: (t) => 12 + 29 * Math.sin(Math.PI * Math.pow(t, 0.8) * 0.93) * (t > 0.8 ? 1 - (t - 0.8) * 2.6 : 1),
+      color: (t, s, R) => t + (R() - 0.5) * 0.09 + Math.cos(s * 9) * 0.025 > 0.69 ? FUR.cream : FUR.orange,
+      shade: (t) => -0.2 * (1 - smooth(0.05, 0.35, t)),
+    });
+    return c;
+  }
+
+  function paintBody() {
+    const [c, g] = layer();
+    const L = 200;
+    const legs = [-1, 1].flatMap((k) => [
+      { id: 'haunch', c: [L + k * 48, 372, 4], r: [36, 37, 34] },
+      { id: 'toe', c: [L + k * 64, 407, 26], r: [23, 13, 20], len: 6, n: 900 },
+      { id: 'leg', c: [L + k * 21, 366, 34], r: [20, 46, 20] },
+      { id: 'paw', c: [L + k * 22, 407, 46], r: [22, 15, 22], len: 6, n: 1300 },
+    ]);
+    plush(g, 21, [{ id: 'torso', c: [L, 322, 0], r: [63, 80, 48] }, ...legs], {
+      len: 9,
+      comb: (x, y, b) => b.id === 'torso' ? [(x - L) * 0.012, 1] : [(x - b.c[0]) * 0.02, 1],
+      color: (x, y, b, R) => {
+        const j = (R() - 0.5) * 9;
+        if (b.id === 'paw' || b.id === 'toe') return FUR.dark;
+        if (b.id === 'leg') return y + j > 377 ? FUR.dark : FUR.orange;
+        if (b.id === 'torso' && Math.abs(x - L) + j < 40 - Math.max(0, y - 300) * 0.32) return FUR.cream;
+        return FUR.orange;
+      },
+      long: (x, y, b) => b.id === 'torso' && Math.abs(x - L) < 36 && y < 335 ? 1.55 : 1,
+      shade: (x, y, b) => -0.34 * (1 - smooth(262, 318, y)) - (b.id === 'haunch' ? 0.06 : 0),
+    });
+    // toes: two short seams per front paw
+    g.strokeStyle = 'rgba(20,11,13,.7)'; g.lineWidth = 1.6;
+    for (const k of [-1, 1]) for (const d of [-6, 6]) {
+      g.beginPath(); g.moveTo(L + k * 22 + d, 409); g.quadraticCurveTo(L + k * 22 + d * 1.1, 415, L + k * 22 + d * 1.05, 420); g.stroke();
+    }
+    return c;
+  }
+
+  function paintEar(k) {
+    const [c, g] = layer();
+    const X = (d) => 200 + k * d;
+    tube(g, 31 + k, {
+      path: [[X(50), 158], [X(62), 118], [X(82), 76], [X(99), 36]], n: 4800, len: () => 9, flare: 0.35,
+      width: (t) => 39 * Math.pow(1 - t, 0.62) + 3,
+      color: (t, s, R) => t + (R() - 0.5) * 0.12 > 0.64 ? FUR.dark : FUR.orange,
+    });
+    // the hollow of the ear, then the long pale tufts that grow across it
+    const hollow = { path: [[X(51), 152], [X(62), 122], [X(77), 90], [X(89), 62]] };
+    tube(g, 41 + k, {
+      ...hollow, n: 1500, len: () => 6, flare: 0.1, width: (t) => 25 * Math.pow(1 - t, 0.7) + 1,
+      color: () => FUR.inner, shade: (t) => -0.42 + t * 0.1,
+    });
+    tube(g, 51 + k, {
+      path: [[X(41), 152], [X(50), 130], [X(61), 108], [X(72), 88]], n: 620, len: (t) => 24 - t * 10, flare: 0.5,
+      width: (t) => 17 * (1 - t * 0.75), color: () => FUR.cream, shade: () => 0.02, w: 0.8,
+    });
+    return c;
+  }
+
+  const EYES = [[153, 190], [247, 190]];
+  function paintHead() {
+    const [c, g] = layer();
+    const X = 200, Y = 186;
+    const balls = [
+      { id: 'skull', c: [X, Y - 6, 0], r: [98, 86, 78], n: 12000 },
+      { id: 'cheek', c: [X - 53, Y + 26, 12], r: [49, 42, 50], n: 3400 },
+      { id: 'cheek', c: [X + 53, Y + 26, 12], r: [49, 42, 50], n: 3400 },
+      { id: 'muzzle', c: [X, Y + 37, 56], r: [35, 25, 34], n: 2600, len: 6 },
+    ];
+    // orange mask: comes down the nose as a wedge, white climbs the cheeks to the eyes
+    const line = (dx) => dx < 12 ? 25 - dx * 0.55 : dx < 48 ? 18.4 - (dx - 12) * -0.12 : 22.7 - (dx - 48) * 0.36;
+    plush(g, 61, balls, {
+      len: 9.5,
+      comb: (x, y) => {
+        const dx = x - X, dy = y - (Y + 26), l = Math.hypot(dx, dy) || 1;
+        return [dx / l, dy / l + (y > Y + 20 ? 0.35 : 0)];
+      },
+      color: (x, y, b, R) => {
+        const dx = Math.abs(x - X), dy = y - Y;
+        return dy + (R() - 0.5) * 7 + (noise(x * 0.09, y * 0.09) - 0.5) * 7 > line(dx) ? FUR.cream : FUR.orange;
+      },
+      long: (x, y) => {
+        const dx = Math.abs(x - X), dy = y - Y;
+        return 1 + 0.4 * smooth(74, 100, dx) * smooth(6, 30, dy) * (1 - smooth(40, 62, dy)) + 0.25 * smooth(52, 70, dy);
+      },
+      shade: (x, y, b) => {
+        let s = 0;
+        for (const [ex, ey] of EYES) s -= 0.16 * (1 - smooth(15, 25, Math.hypot((x - ex), (y - ey) * 0.95)));
+        if (b.id === 'muzzle') s += 0.1;
+        return s - 0.12 * smooth(Y + 56, Y + 76, y);
+      },
+    });
+    // mouth, stitched rather than drawn
+    g.strokeStyle = 'rgba(70,38,36,.78)'; g.lineWidth = 2.1;
+    g.beginPath(); g.moveTo(X, Y + 38); g.lineTo(X, Y + 45);
+    g.moveTo(X - 13, Y + 45); g.quadraticCurveTo(X - 7, Y + 52, X, Y + 45); g.quadraticCurveTo(X + 7, Y + 52, X + 13, Y + 45); g.stroke();
+    // nose
+    const ng = g.createRadialGradient(X - 4, Y + 21, 1, X, Y + 28, 16);
+    ng.addColorStop(0, '#6d5350'); ng.addColorStop(0.35, '#33211f'); ng.addColorStop(1, '#180d0f');
+    g.fillStyle = ng; g.beginPath();
+    g.moveTo(X, Y + 39); g.bezierCurveTo(X - 7, Y + 37, X - 15, Y + 29, X - 13, Y + 23);
+    g.bezierCurveTo(X - 11, Y + 17, X + 11, Y + 17, X + 13, Y + 23);
+    g.bezierCurveTo(X + 15, Y + 29, X + 7, Y + 37, X, Y + 39); g.fill();
+    g.fillStyle = 'rgba(255,244,238,.75)'; g.beginPath(); g.ellipse(X - 4, Y + 22.5, 4, 1.9, -0.25, 0, 7); g.fill();
+    return c;
+  }
+
+  function paintEye(i) {
+    const [c, g] = layer();
+    const [x, y] = EYES[i], rx = 15.5, ry = 17.5;
+    g.fillStyle = 'rgba(58,26,20,.55)'; g.beginPath(); g.ellipse(x, y + 0.5, rx + 2.4, ry + 2, 0, 0, 7); g.fill();
+    const e = g.createRadialGradient(x + 1, y + 9, 1, x, y, ry + 1);
+    e.addColorStop(0, '#8a4a24'); e.addColorStop(0.42, '#3d1f18'); e.addColorStop(0.8, '#180c0e'); e.addColorStop(1, '#0e0708');
+    g.fillStyle = e; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill();
+    g.fillStyle = '#fffaf5'; g.beginPath(); g.ellipse(x - 4.6, y - 6, 4.6, 5.2, -0.3, 0, 7); g.fill();
+    g.fillStyle = 'rgba(255,226,196,.7)'; g.beginPath(); g.ellipse(x + 5, y + 6.6, 2.4, 2, 0, 0, 7); g.fill();
+    return c;
+  }
+
+  // Closed and pleased: two soft arcs that replace the eyes when Ember is petted.
+  function paintSmile() {
+    const [c, g] = layer();
+    g.lineWidth = 5.4;
+    for (const [x, y] of EYES) {
+      g.strokeStyle = 'rgba(120,48,22,.45)'; g.beginPath(); g.moveTo(x - 15, y + 7); g.quadraticCurveTo(x, y - 13, x + 15, y + 7); g.stroke();
+      g.strokeStyle = '#1b0e10'; g.beginPath(); g.moveTo(x - 14.5, y + 5); g.quadraticCurveTo(x, y - 14, x + 14.5, y + 5); g.stroke();
+    }
+    return c;
+  }
+
+  // Forehead flame: three tongues, each its own layer so they can sway out of step.
+  const HOT = [[232, 104, 30], [250, 140, 44], [255, 176, 72], [255, 219, 142]];
+  const heat = (t) => { const v = clamp(t) * 3, i = Math.min(2, Math.floor(v)); return mix(HOT[i], HOT[i + 1], v - i); };
+  function paintFlame(i) {
+    const [c, g] = layer();
+    const [fx, fy] = FLAME_ROOT;
+    const T = [
+      { path: [[fx - 10, fy + 14], [fx - 32, fy - 10], [fx - 44, fy - 26], [fx - 27, fy - 58]], w: 15, n: 1300 },
+      { path: [[fx + 11, fy + 14], [fx + 34, fy - 4], [fx + 36, fy - 24], [fx + 31, fy - 46]], w: 13, n: 1100 },
+      { path: [[fx, fy + 24], [fx - 30, fy - 22], [fx + 30, fy - 52], [fx + 4, fy - 108]], w: 23, n: 2900 },
+    ][i];
+    tube(g, 71 + i, {
+      path: T.path, n: T.n, len: (t) => 15 - t * 3, flare: 0.3, w: 0.8,
+      width: (t) => T.w * Math.pow(Math.sin(Math.PI * clamp(0.2 + t * 0.8)), 0.85) + 0.5,
+      color: (t, s, R) => {
+        const h = heat(t * 0.95 + (1 - Math.abs(s)) * 0.24 - 0.06 + (R() - 0.5) * 0.14);
+        const root = 1 - smooth(0.04, 0.26, t + (R() - 0.5) * 0.1), hot = [mix(h, [190, 70, 20], 0.55), h, mix(h, [255, 246, 214], 0.5)];
+        return hot.map((c, k) => mix(c, FUR.orange[k], root));
+      },
+      shade: (t) => 0.12 + t * 0.08,
+    });
+    return c;
+  }
+
+  let master = null;
+  function layers() {
+    if (!master) {
+      master = {
+        tail: paintTail(), body: paintBody(), earL: paintEar(-1), earR: paintEar(1), head: paintHead(),
+        eyeL: paintEye(0), eyeR: paintEye(1), smile: paintSmile(), flameL: paintFlame(0), flameR: paintFlame(1), flameM: paintFlame(2),
+      };
+    }
+    return master;
+  }
+
+  const HEAD = ['earL', 'earR', 'head', 'eyeL', 'eyeR', 'smile', 'flameL', 'flameR', 'flameM'];
+  const CROP = { full: [0, 0, 400, 440], head: [72, 6, 256, 268] };
+
+  // Halve repeatedly so the fur stays soft at small sizes instead of shimmering.
+  function scaled(src, crop, w, h) {
+    let [sx, sy, sw, sh] = crop.map((n) => n * S), cur = src;
+    while (sw / 2 > w) {
+      const c = document.createElement('canvas'); c.width = Math.ceil(sw / 2); c.height = Math.ceil(sh / 2);
+      const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+      g.drawImage(cur, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      cur = c; sx = sy = 0; sw = c.width; sh = c.height;
+    }
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+    g.drawImage(cur, sx, sy, sw, sh, 0, 0, w, h);
+    return c;
+  }
+
+  function mount(el, width, kind = 'full') {
+    const L = layers(), crop = CROP[kind], dpr = Math.min(3, Math.max(2, window.devicePixelRatio || 1));
+    const height = Math.round(width * crop[3] / crop[2]);
+    el.textContent = '';
+    el.className = 'fox fox-' + kind;
+    el.style.width = width + 'px'; el.style.height = height + 'px';
+    const pct = (x, y) => `${((x - crop[0]) / crop[2]) * 100}% ${((y - crop[1]) / crop[3]) * 100}%`;
+    const origin = {
+      tail: pct(250, 395), body: pct(200, 420), earL: pct(144, 150), earR: pct(256, 150), head: pct(200, 260),
+      eyeL: pct(...EYES[0]), eyeR: pct(...EYES[1]), smile: pct(200, 190), flameL: pct(190, 140), flameR: pct(210, 140), flameM: pct(200, 146),
+    };
+    const add = (parent, name) => {
+      const c = scaled(L[name], crop, Math.round(width * dpr), Math.round(height * dpr));
+      c.className = 'fx fx-' + name; c.style.transformOrigin = origin[name];
+      parent.append(c);
+    };
+    if (kind === 'full') { add(el, 'tail'); add(el, 'body'); }
+    const hd = document.createElement('div');
+    hd.className = 'fx-group'; hd.style.transformOrigin = origin.head;
+    for (const n of HEAD) add(hd, n);
+    el.append(hd);
+  }
+
+  function still(size, kind = 'head') {
+    const L = layers(), c = document.createElement('canvas'), crop = CROP[kind];
+    c.width = size; c.height = size;
+    const g = c.getContext('2d'), h = size, w = size * crop[2] / crop[3];
+    for (const n of (kind === 'full' ? ['tail', 'body', ...HEAD] : HEAD).filter((x) => x !== 'smile')) g.drawImage(scaled(L[n], crop, Math.round(w), h), (size - w) / 2, 0);
+    return c;
+  }
+  return { mount, still };
+})();
+</script>
+<script>
+(() => {
+  'use strict';
+
+  /* ===== small helpers. User text only ever goes in through textContent. ===== */
+  const $ = (q, el = document) => el.querySelector(q);
+  function fill(el, attrs, kids) {
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k === 'value') el.value = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids.flat(3)) if (kid != null && kid !== false) el.append(kid);
+    return el;
+  }
+  const h = (tag, attrs, ...kids) => fill(document.createElement(tag), attrs, kids);
+  const v = (tag, attrs, ...kids) => fill(document.createElementNS('http://www.w3.org/2000/svg', tag), attrs, kids);
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const roomy = matchMedia('(min-width: 900px)');
+  const darkOS = matchMedia('(prefers-color-scheme: dark)');
+  const DAY = 864e5;
+  const hm = (t) => new Date(t).toTimeString().slice(0, 5);
+  const day = (t) => {
+    const a = new Date(t), diff = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / DAY);
+    return diff === 0 ? '今天' : diff === 1 ? '昨天' : diff === -1 ? '明天' : `${a.getMonth() + 1}月${a.getDate()}日`;
+  };
+  const moment = (t) => `${day(t)} ${hm(t)}`;
+  const animate = (el, frames, opt) => calm.matches ? Promise.resolve() : el.animate(frames, opt).finished.catch(() => {});
+
+  const icon = (d, size = 24) => v('svg', { viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, v('path', { d }));
+  const I = { up: 'M12 19V5M5.5 11.5 12 5l6.5 6.5', back: 'M15 5l-7 7 7 7', more: 'M5 12h.01M12 12h.01M19 12h.01', close: 'M6 6l12 12M18 6 6 18', find: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13ZM20 20l-4.7-4.7' };
+  const hearthMark = () => v('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'aria-hidden': 'true' }, v('path', { d: 'M1.5 5h21M4 5v16.5h16V5M8 21.5V15a4 4 0 0 1 8 0v6.5' }));
+
+  /* ===== palettes: each Space owns one ===== */
+  const P = (ground, ink, soft, accent, onAccent, rule, paper = '#FFFFFF', tint = '#E3ECF0') => ({ ground, ink, soft, accent, 'on-accent': onAccent, rule, paper, tint, 'paper-ink': '#2B2226' });
+  const HUES = {
+    mist: { name: '雾蓝', light: P('#DDE6EA', '#1D2C33', '#4A5D66', '#24566B', '#FFFFFF', '#BCCBD2'), dark: P('#17242A', '#E2EDF1', '#9DB2BB', '#A3CBDC', '#11262E', '#31454E', '#EEF3F4', '#BCD2DB') },
+    garnet: { name: '石榴色', light: P('#EBD3D6', '#3B141C', '#754952', '#8B2439', '#FFFFFF', '#D3B0B6', '#FFFFFF', '#F3DDE0'), dark: P('#33141B', '#F8E1E4', '#CFA2AA', '#F0A3B0', '#3A0F19', '#5A2E37', '#FAF0F0', '#E4B9C0') },
+    red: { name: '大红', light: P('#C2301F', '#FFFFFF', '#FFE3DC', '#FFFFFF', '#A02013', '#DD7263', '#FFFFFF', '#FFD9D0'), dark: P('#8E2115', '#FFF1ED', '#FFCFC5', '#FFE3DB', '#6B150B', '#B65245', '#FFF6F3', '#F5BFB3') },
+    moss: { name: '苔绿', light: P('#DCE4D5', '#1F2B1C', '#50604A', '#3C5A2E', '#FFFFFF', '#BECBB4', '#FFFFFF', '#E6EDDD'), dark: P('#1B2618', '#E5EEDF', '#A5B69D', '#B5D3A1', '#1A2912', '#38482F', '#F3F6EE', '#C6D8B6') },
+    ink: { name: '墨青', light: P('#D5E1DF', '#15302E', '#45605D', '#1C5954', '#FFFFFF', '#B2C7C3', '#FFFFFF', '#DFECE9'), dark: P('#122523', '#DFEEEB', '#9BB7B3', '#93CEC6', '#0C2725', '#2C4744', '#EDF5F3', '#B4D6D0') },
+  };
+  const MOODS = [
+    { id: 'spark', label: '兴奋', tint: '#FFD28A' }, { id: 'calm', label: '平静', tint: '#BFE0D2' },
+    { id: 'odd', label: '有点怪', tint: '#D9C6F0' }, { id: 'shy', label: '有点怕', tint: '#C4D3E6' },
+  ];
+
+  /* ===== a Space is this data and nothing else. One renderer draws all of them. ===== */
+  const TEMPLATES = {
+    jar: {
+      kind: 'jar', name: '灵感罐', hue: 'mist', view: 'jar', hideDone: false,
+      fields: [{ id: 'text', type: 'text', label: '灵感', hint: '想到什么，写一句' }],
+      words: { unit: '张', noun: '纸条', add: '放进去', draw: '抽一张', done: '用掉了', undone: '放回去', doneNote: '用过了', empty: '罐子还空着。先丢一句进来，半句也行。' },
+      parts: ['每张纸条写一句话', '想用的时候，伸手抽一张', '用掉的会留个记号'],
+      samples: [{ text: '把阳台那把旧椅子漆成蓝的' }, { text: '写一封十年后才能拆的信' }, { text: '周末不看地图，坐到终点站' }, { text: '用剩饭做一次锅巴' }],
+    },
+    book: {
+      kind: 'book', name: '没想通的', hue: 'ink', view: 'list', hideDone: false,
+      fields: [{ id: 'text', type: 'text', label: '没想通的地方', hint: '哪儿没想通' }, { id: 'book', type: 'text', label: '哪本书', hint: '哪本书（可以不写）', optional: true }],
+      words: { unit: '个', noun: '问题', add: '记下来', draw: '随便翻一个', done: '想通了', undone: '又不通了', doneNote: '想通了', empty: '一个问题都没有。读到卡住的时候再来。' },
+      parts: ['一个问题，配一本书', '不记读完几本', '想通了就划掉'],
+      samples: [{ text: '守灯人为什么一直不肯换新灯？', book: '灯塔修理手册' }, { text: '最后那条河，是真的还是他梦见的？', book: '慢河' }],
+    },
+  };
+  const EDITABLE = ['fields', 'hue', 'view', 'hideDone'];
+  // Every edit is a pure change to the definition. Notes are never touched.
+  const EDITS = {
+    addMood: (d) => { d.fields.push({ id: 'mood', type: 'choice', label: '心情', options: clone(MOODS) }); },
+    dropMood: (d) => { d.fields = d.fields.filter((f) => f.id !== 'mood'); },
+    hue: (d, hue) => { d.hue = hue; },
+    view: (d, view) => { d.view = view; },
+    hideDone: (d, on) => { d.hideDone = on; },
+  };
+  function edit(space, op, arg) {
+    space.history.push(clone(Object.fromEntries(EDITABLE.map((k) => [k, space.def[k]]))));
+    space.history = space.history.slice(-20);
+    EDITS[op](space.def, arg);
+  }
+  const undoEdit = (space) => Object.assign(space.def, space.history.pop());
+
+  /* ===== state ===== */
+  const KEY = 'hearth-spaces-demo-1';
+  function seed() {
+    const n = Date.now(), ago = (d, hh = 15, mm = 0) => new Date(n - d * DAY).setHours(hh, mm, 0, 0);
+    return {
+      v: 1, theme: 'auto', log: [], spaces: [], pins: [], ask: null, drawn: false,
+      memories: [
+        { id: 'm1', status: 'yours', versions: [{ text: '你喝咖啡不加糖。', at: ago(41, 9, 20), src: '你在聊天里亲口说的' }] },
+        { id: 'm2', status: 'yours', versions: [{ text: '周四晚上留给羽毛球，别排事。', at: ago(20, 21, 5), src: '你在聊天里亲口说的' }] },
+        { id: 'm3', status: 'guess', versions: [{ text: '你不喜欢上午开会。', at: ago(8, 10, 40), src: '最近三次上午的会，你都挪到了下午' }] },
+        { id: 'm4', status: 'guess', versions: [{ text: '你在准备搬家。', at: ago(4, 18, 12), src: '你问过两次纸箱的尺寸' }] },
+        { id: 'm5', status: 'agent', by: '小账', versions: [{ text: '你的旧笔记本月底过保。', at: ago(6, 11, 30), src: '它说是从一张购物收据里看到的' }] },
+      ],
+      perm: {
+        versions: [{ n: 1, text: '先做离线版，暂时不要账号。', why: '头一批人都在店里用，店里的网不稳。', at: ago(12, 16, 30) }],
+        request: null, grants: [], tries: [], log: [],
+      },
+    };
+  }
+  let db, stored = true, storeWhy = '';
+  function load() {
+    try {
+      const probe = KEY + '-probe';
+      localStorage.setItem(probe, '1'); localStorage.removeItem(probe);
+    } catch { stored = false; storeWhy = '这个浏览器不让我存东西。现在都能用，但关掉或刷新页面就全没了。'; return seed(); }
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return seed();
+    try { const d = JSON.parse(raw); if (d && d.v === 1 && Array.isArray(d.spaces) && d.perm && Array.isArray(d.memories)) return d; } catch { /* fall through */ }
+    storeWhy = '上次存的内容读不出来，只好从头开始。';
+    return seed();
+  }
+  function save() {
+    if (!stored) return;
+    try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { stored = false; storeWhy = '浏览器的空间满了，新改动存不下。现在都能用，但刷新就没了。'; drawNotice(); }
+  }
+  const ui = { pane: null, busy: false, page: 0, capture: null, find: '', draft: {}, paper: null, editing: null, openHistory: {}, freshNote: null, freshMsg: null, says: null, origin: null };
+  const spaceOf = (id) => db.spaces.find((s) => s.id === id);
+  const byKind = (k) => db.spaces.find((s) => s.def.kind === k);
+  const theme = () => db.theme === 'auto' ? (darkOS.matches ? 'dark' : 'light') : db.theme;
+  const hueOf = (space) => HUES[space.def.hue][theme()];
+
+  /* ===== permission: what Hearth itself decides, always against the newest version ===== */
+  const AGENT = '阿码', VENDOR = '远山模型', PROJECT = '窗边小站';
+  const latest = () => db.perm.versions[db.perm.versions.length - 1];
+  const lastGrant = () => db.perm.grants[db.perm.grants.length - 1] || null;
+  function access(now = Date.now()) {
+    const g = lastGrant(), r = db.perm.request;
+    if (r && r.status === 'pending' && r.version === latest().n) return 'pending';
+    if (r && r.status === 'refused' && (!g || r.at > g.from)) return 'refused';
+    if (!g) return 'none';
+    if (g.revokedAt) return 'revoked';
+    if (g.version !== latest().n) return 'outdated';
+    if (now >= g.until) return 'expired';
+    return 'open';
+  }
+  // True whatever has been granted. What was read before access ended stays read.
+  const whoSees = () => '别人默认看不到，只能看你允许的。' + (access() !== 'open' && db.perm.grants.some((g) => g.read) ? `${AGENT}读过的那条项目决定，收不回来。` : '');
+  const note = (t) => db.perm.log.unshift({ at: Date.now(), t });
+
+  /* ===== drawings ===== */
+  const rand = (n) => { const s = Math.sin(n * 91.7 + 13.3) * 43758.5; return s - Math.floor(s); };
+  const tintOf = (def, item, pal) => {
+    const f = def.fields.find((x) => x.type === 'choice'), o = f && f.options.find((x) => x.id === item.values[f.id]);
+    return o ? o.tint : pal.paper;
+  };
+  let clipN = 0;
+  function jarArt(space, layer, freshId, mini) {
+    const { def, items } = space, pal = hueOf(space), id = 'c' + (++clipN), dark = theme() === 'dark';
+    const glass = 'M79 50 L80 74 C47 86 35 104 35 134 L35 254 Q35 290 76 290 L224 290 Q265 290 265 254 L265 134 C265 104 253 86 220 74 L221 50';
+    const edge = pal.accent, art = v('svg', { viewBox: '0 0 300 320', 'aria-hidden': 'true' });
+    const back = layer !== 'front', front = layer !== 'back';
+    if (back) {
+      const shown = items.filter((i) => !(def.hideDone && i.done)).slice(-32);
+      art.append(
+        v('defs', {}, v('clipPath', { id }, v('path', { d: glass + ' Z' }))),
+        v('ellipse', { class: 'fill', cx: 150, cy: 296, rx: 108, ry: 11, fill: dark ? '#000' : pal.ink, opacity: dark ? .35 : .13 }),
+        v('path', { class: 'fill', d: glass + ' Z', fill: dark ? pal.accent : mini ? pal.ground : '#fff', opacity: dark ? (mini ? .2 : .1) : mini ? 1 : .5 }),
+        v('ellipse', { class: 'stroke', cx: 150, cy: 50, rx: 71, ry: 13, fill: dark ? 'rgba(0,0,0,.25)' : 'rgba(255,255,255,.5)', stroke: edge, 'stroke-width': mini ? 6 : 2.5, pathLength: 1 }),
+        v('g', { 'clip-path': `url(#${id})` }, shown.map((it, i) => {
+          const row = Math.floor(i / 4), x = 72 + (i % 4) * 51 + (row % 2) * 12 - 6 + (rand(i) - .5) * 12, y = 268 - row * 26 + (rand(i + 50) - .5) * 9, r = (rand(i + 99) - .5) * 64, flip = rand(i + 7) > .5 ? 1 : -1;
+          return v('g', { class: 'note' + (it.id === freshId ? ' new' : ''), style: `--i:${i}`, opacity: it.done ? .45 : 1 },
+            v('g', { transform: `translate(${x} ${y}) rotate(${r}) scale(${flip} 1)` },
+              v('path', { d: 'M-33 -10 L-1 -19 L-1 13 L-33 20Z', fill: tintOf(def, it, pal) }),
+              v('path', { d: 'M-1 -19 L31 -11 L33 19 L-1 13Z', fill: tintOf(def, it, pal) }),
+              v('path', { d: 'M-1 -19 L31 -11 L33 19 L-1 13Z', fill: '#2b2226', opacity: .13 }),
+              v('path', { d: 'M-26 -4 L-8 -9 M-26 4 L-12 0', stroke: '#2b2226', 'stroke-opacity': .3, 'stroke-width': 2, 'stroke-linecap': 'round' }),
+              v('path', { d: 'M-33 -10 L-1 -19 L31 -11 L33 19 L-1 13 L-33 20Z M-1 -19 L-1 13', fill: 'none', stroke: '#2b2226', 'stroke-opacity': mini ? .5 : .3, 'stroke-width': mini ? 3 : 1.1, 'stroke-linejoin': 'round' })));
+        })));
+    }
+    if (front) {
+      art.append(
+        v('path', { class: 'stroke', d: glass, fill: 'none', stroke: edge, 'stroke-width': mini ? 8 : 3, 'stroke-linecap': 'round', pathLength: 1 }),
+        v('path', { class: 'fill', d: 'M52 128 C52 112 58 103 70 97 M51 144 L51 216', fill: 'none', stroke: '#fff', 'stroke-width': 7, 'stroke-linecap': 'round', opacity: dark ? .3 : .95 }),
+        v('path', { class: 'fill', d: 'M249 236 L249 252 Q247 272 226 275', fill: 'none', stroke: '#fff', 'stroke-width': 4, 'stroke-linecap': 'round', opacity: dark ? .18 : .8 }),
+        v('path', { class: 'stroke', d: 'M79 50 C79 67 221 67 221 50', fill: 'none', stroke: edge, 'stroke-width': mini ? 9 : 5, 'stroke-linecap': 'round', pathLength: 1 }));
+    }
+    return art;
+  }
+  function bookArt(space) {
+    // Bright red keeps white as its accent, so there the cover takes the red itself.
+    const pal = hueOf(space), paper = pal.paper, c = space.def.hue === 'red' ? HUES.red.light.ground : pal.accent;
+    // One closed outline serves as both fill and stroke, so no corner can disagree with it.
+    const cover = 'M100 34 H226 Q238 34 238 46 V284 Q238 296 226 296 H100 Q74 296 74 270 V60 Q74 34 100 34 Z';
+    return v('svg', { viewBox: '0 0 300 320', 'aria-hidden': 'true' },
+      v('ellipse', { class: 'fill', cx: 154, cy: 299, rx: 98, ry: 8, fill: '#000', opacity: .13 }),
+      v('path', { class: 'fill', d: cover, fill: c }),
+      v('path', { class: 'fill', d: 'M101 260 H226 V284 H101 Q89 284 89 272 Q89 260 101 260 Z', fill: paper }),
+      v('path', { class: 'fill', d: 'M100 268 H226 M100 276 H226', stroke: '#2b2226', 'stroke-opacity': .25, 'stroke-width': 2 }),
+      v('path', { class: 'fill', d: 'M186 34 h26 v84 l-13 -13 l-13 13Z', fill: paper, opacity: .92 }),
+      v('text', { class: 'fill', x: 134, y: 196, 'text-anchor': 'middle', 'font-size': 120, 'font-weight': 700, fill: paper, opacity: .92 }, '?'),
+      v('path', { class: 'stroke', d: cover, fill: 'none', stroke: c, 'stroke-width': 4, 'stroke-linejoin': 'round', pathLength: 1 }));
+  }
+  const thingArt = (space) => space.def.kind === 'book' ? bookArt(space) : jarArt(space, null, null, true);
+
+  /* ===== Ember speaks from a script. The pauses are only pacing. ===== */
+  let foxAt = '';
+  function placeFox() {
+    const hello = db.log.length === 0 && !ui.pane, slim = !!ui.pane && !roomy.matches;
+    const want = slim ? 'slim' : hello ? 'hello' : 'sit', key = want + roomy.matches;
+    if (key === foxAt) return;
+    const box = $('#fox'), from = foxAt && box.getBoundingClientRect(), was = foxAt;
+    foxAt = key;
+    const [w, kind] = { slim: [48, 'head'], hello: [roomy.matches ? 268 : innerWidth < 360 || innerHeight < 700 ? 136 : 188, 'full'], sit: [roomy.matches ? 156 : 112, 'full'] }[want];
+    Ember.mount(box, w, kind);
+    if (from && from.width && was.startsWith('hello')) {
+      const to = box.getBoundingClientRect();
+      animate(box, [{ transformOrigin: '0 100%', transform: `translate(${from.left - to.left}px, ${from.bottom - to.bottom}px) scale(${from.width / to.width})` }, { transformOrigin: '0 100%', transform: 'none' }], { duration: 520, easing: 'cubic-bezier(.3,.9,.3,1)' });
+    }
+  }
+  const pose = (p) => { const b = $('#fox'); if (p) b.dataset.pose = p; else delete b.dataset.pose; };
+  function restPose() { pose(document.activeElement === $('#say') ? 'listen' : null); }
+
+  function post(w, t, extra) {
+    const m = { id: uid(), w, t, at: Date.now(), ...extra };
+    db.log.push(m); ui.freshMsg = m.id;
+    if (db.log.length > 300) db.log = db.log.slice(-300);
+    save(); drawLog(true);
+    if (w === 'ember') { ui.says = t; }
+    drawDock();
+    return m;
+  }
+  async function reply(lines, after, more) {
+    ui.busy = true; drawDock(); pose('think');
+    for (const line of [lines].flat()) {
+      await wait(calm.matches ? 200 : 520 + Math.min(line.length * 9, 420));
+      post('ember', line);
+    }
+    if (more) return; // the scene goes on, so nothing to offer yet
+    ui.busy = false; restPose();
+    if (after) await after();
+    save(); drawDock();
+  }
+
+  /* Everything the demo can do, offered as things to say. No text is ever interpreted. */
+  function suggestions() {
+    const S = (label, run) => ({ label, run });
+    if (db.ask && ASKS[db.ask]) return ASKS[db.ask]();
+    const out = [], jar = byKind('jar'), book = byKind('book');
+    if (ui.pane && ui.pane.kind === 'space') {
+      const s = spaceOf(ui.pane.id), d = s.def, mood = d.fields.some((f) => f.id === 'mood');
+      const go = (label, op, arg, line) => S(label, () => reply([], async () => { edit(s, op, arg); save(); drawPane(); drawMantel(); post('ember', line); }));
+      if (s.history.length) out.push(S('撤销刚才那次改动', () => reply([], async () => { undoEdit(s); save(); drawPane(); drawMantel(); post('ember', `退回去了。${d.words.noun}一${d.words.unit}没动。`); })));
+      if (!mood) out.push(go('给每条加个心情', 'addMood', null, '加好了。旧的那几条先空着，你想补再补，我不替你猜。'));
+      if (d.view === 'jar') out.push(go('别用罐子，摊开成一列', 'view', 'list', `摊开了。「${d.words.draw}」还在上面，我可舍不得拿掉。`));
+      else out.push(go(d.kind === 'jar' ? '收回罐子里' : '也装进罐子里', 'view', 'jar', d.kind === 'jar' ? '都收回去了。我还是喜欢这样。' : '装好了。问题放罐子里抽着看，倒也合适。'));
+      if (d.hue !== 'red') out.push(S('换成大红色', () => reply('大红我不太赞成，一打开像有人在喊你。石榴色暗一点，看久了不累。你定。', async () => { db.ask = 'red'; ui.askSpace = s.id; })));
+      if (d.hue !== 'moss') out.push(go('换成苔绿色', 'hue', 'moss', '苔绿。这个耐看。'));
+      out.push(go(d.hideDone ? `${d.words.doneNote}的也摆出来` : `${d.words.doneNote}的先收起来`, 'hideDone', !d.hideDone, d.hideDone ? '都摆出来了。' : '收起来了，没删。搜一下还能找到。'));
+      if (mood) out.push(go('还是不要心情了', 'dropMood', null, '拿掉了。你填过的我没扔，哪天加回来还在。'));
+      out.push(S(`说一句，原样放进去`, () => reply(`说吧。我一个字不改，放进「${d.name}」。`, async () => { capture(`原样放进「${d.name}」`, d.fields[0].hint, async (t) => { addItem(s, { text: t }); await reply('放好了。'); }); })));
+      return out;
+    }
+    if (ui.pane && ui.pane.kind === 'memory') return [
+      S('你猜的，算数吗？', () => reply('不算。你没点头，它就只是我瞎琢磨，我不会拿它当真。')),
+      S('「小账」说的能信吗？', () => reply('先别全信。我只知道话是它说的，对不对我没法担保，你看一眼再定。')),
+    ];
+    if (ui.pane && ui.pane.kind === 'perm') return [
+      access() === 'pending' && S('你替我答应吧', () => reply('这个我答不了，也不该我答。要我说，先看它拿去做什么，再看会传到谁手里。')),
+      S('收回来，它就忘了吗？', () => reply('忘不了。读过的它可能留着，远山那边也可能留着。收回只管以后。')),
+      S('换你，你给吗？', () => reply('写交接要用，我会给。但只给这一条，别图省事把整个项目都打开。')),
+    ].filter(Boolean);
+
+    if (!jar) out.push(S('帮我做个灵感罐', () => reply(['行。不过先说一句，我不想把它做成待办清单。灵感一排队就没劲了。', '丢进罐子里，想用的时候伸手抽一张，怎么样？'], async () => { db.ask = 'jar'; })));
+    else out.push(S(`打开「${jar.def.name}」`, () => openPane({ kind: 'space', id: jar.id })));
+    if (jar && !db.pins.includes(jar.id)) out.push(S(`把「${jar.def.name}」放上壁炉架`, () => reply([], async () => { post('ember', '放上去了。以后从上面拿就行。'); await pin(jar); })));
+    if (access() === 'pending') out.push(S('看看是谁要东西', () => askSheet()));
+    else if (!db.perm.request) out.push(S('演一次：有 agent 来要东西', () => knock()));
+    out.push(S('你记得我什么？', () => reply(memoryLine(), async () => openPane({ kind: 'memory' }))));
+    if (jar && !book) out.push(S('再做一个，记书里没想通的', () => reply('这个我喜欢。不记读完几本，只记哪儿没想通，对吧？', async () => { db.ask = 'book'; })));
+    if (book) out.push(S(`打开「${book.def.name}」`, () => openPane({ kind: 'space', id: book.id })));
+    if (db.perm.request && access() !== 'pending') out.push(S('现在谁能看我的东西？', () => openPane({ kind: 'perm' })));
+    return out;
+  }
+  const ASKS = {
+    jar: () => [
+      { label: '就这么办', run: () => make('jar', {}, '好，我来捏一个。', '好了。里面四张是编的例子，不想要就删。') },
+      { label: '我就想要一列清单', run: () => make('jar', { view: 'list' }, '也行，你说了算。', '好了，一列。哪天嫌它像待办了，再叫我收回罐子里。') },
+      { label: '先不做了', run: () => { db.ask = null; return reply('好，想到再说。'); } },
+    ],
+    book: () => [
+      { label: '对，就这么记', run: () => make('book', {}, '好。', '好了。里面两个问题和书都是编的。') },
+      { label: '先不做了', run: () => { db.ask = null; return reply('好，想到再说。'); } },
+    ],
+    red: () => {
+      const s = spaceOf(ui.askSpace || (ui.pane && ui.pane.id)) || byKind('jar');
+      const set = (hue, line) => () => { db.ask = null; return reply([], async () => { edit(s, 'hue', hue); save(); drawPane(); drawMantel(); post('ember', line); }); };
+      if (!s) { db.ask = null; return []; }
+      return [{ label: '听你的，石榴色', run: set('garnet', '石榴色。晚上看也舒服。') }, { label: '就要大红', run: set('red', '行，大红。觉得吵了就跟我说。') }];
+    },
+  };
+  function memoryLine() {
+    const c = (s) => db.memories.filter((m) => m.status === s).length, a = c('yours'), g = c('guess'), o = c('agent');
+    if (!db.memories.length) return '现在什么都不记得。你删干净了。';
+    return `一共 ${db.memories.length} 件。` + [a && `${a} 件你确认过`, g && `${g} 件是我猜的`, o && `${o} 件是别的 agent 说的`].filter(Boolean).join('，') + '。' + (g || o ? '没确认的都不算数，你帮我看看。' : '');
+  }
+  async function make(kind, change, before, after) {
+    db.ask = null;
+    const { samples, ...tpl } = clone(TEMPLATES[kind]), n = Date.now();
+    const s = { id: uid(), def: { ...tpl, ...change }, history: [], at: n, items: samples.map((x, i) => ({ id: uid(), values: x, done: false, at: n - (samples.length - i) * 1000 })) };
+    await reply(before, null, true);
+    db.spaces.push(s);
+    post('make', '', { space: s.id });
+    await wait(calm.matches ? 100 : 1900);
+    await reply(after);
+    if (roomy.matches && !ui.pane) openPane({ kind: 'space', id: s.id }, $('.made svg:last-of-type'));
+  }
+  function capture(label, hint, run) { ui.capture = { label, hint, run }; drawDock(); $('#say').focus(); }
+
+  async function send() {
+    const box = $('#say'), t = box.value.trim();
+    if (!t || ui.busy) return;
+    box.value = ''; sizeSay();
+    post('me', t);
+    if (ui.capture) { const c = ui.capture; ui.capture = null; drawDock(); return c.run(t); }
+    await reply(['这句我听不懂。这是个演示，我的话都是提前写好的，没有接 AI。', '能做的都在这儿，挑一句点吧。']);
+  }
+  async function tap(s) {
+    if (ui.busy) return;
+    ui.capture = null; ui.page = 0;
+    post('me', s.label);
+    await s.run();
+    save(); drawDock();
+  }
+
+  /* ===== mantel ===== */
+  function drawMantel() {
+    const shelf = $('#shelf'); shelf.textContent = '';
+    $('#app').classList.toggle('has-pins', db.pins.length > 0);
+    for (const id of db.pins) {
+      const s = spaceOf(id); if (!s) continue;
+      shelf.append(h('button', { class: 'thing', 'data-pin': id, 'aria-label': `打开「${s.def.name}」`, title: s.def.name, onclick: (e) => openPane({ kind: 'space', id }, e.currentTarget.firstChild) }, thingArt(s)));
+    }
+  }
+  async function pin(space) {
+    const source = $('.pane:not([hidden]) .jarbox') || $('.pane:not([hidden]) h1') || [...document.querySelectorAll('.made svg')].pop();
+    const from = source && source.getBoundingClientRect();
+    db.pins.push(space.id); save(); drawMantel(); drawPane();
+    const app = $('#app'), slot = $(`[data-pin="${space.id}"]`);
+    slot.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    if (ui.pane && !roomy.matches) app.classList.add('peek');
+    if (from && !calm.matches) {
+      slot.style.visibility = 'hidden';
+      await wait(ui.pane && !roomy.matches ? 300 : 30);
+      const to = slot.firstChild.getBoundingClientRect(), ghost = thingArt(space), size = Math.min(from.height, 280), k = size / to.height;
+      Object.assign(ghost.style, { position: 'fixed', left: to.left + 'px', top: to.top + 'px', width: to.width + 'px', height: to.height + 'px', zIndex: 20, pointerEvents: 'none' });
+      document.body.append(ghost);
+      const dx = from.left + from.width / 2 - to.left - to.width / 2, dy = from.top + from.height / 2 - to.top - to.height / 2;
+      await animate(ghost, [
+        { transform: `translate(${dx}px, ${dy}px) scale(${k})`, opacity: .4 },
+        { transform: `translate(${dx * .35}px, ${-14}px) scale(1.25)`, opacity: 1, offset: .72, easing: 'cubic-bezier(.5,0,.9,.6)' },
+        { transform: 'none', opacity: 1 }], { duration: 720, easing: 'cubic-bezier(.3,.7,.3,1)' });
+      ghost.remove(); slot.style.visibility = '';
+      animate(slot, [{ transform: 'translateY(-3px) rotate(-2deg)' }, { transform: 'none' }], { duration: 180 });
+    }
+    if (app.classList.contains('peek')) { await wait(1100); app.classList.remove('peek'); }
+    save();
+  }
+  function unpin(space) { db.pins = db.pins.filter((x) => x !== space.id); save(); drawMantel(); drawPane(); toast(`「${space.def.name}」从架上拿下来了，东西还在`); }
+
+  /* ===== conversation ===== */
+  let atEnd = true;
+  function drawLog(stick) {
+    const log = $('#log'); log.textContent = '';
+    log.append(h('div', { class: 'greet' }, h('h1', {}, '来啦。', h('br'), '我是 Ember。'),
+      h('p', {}, '想留住点什么，还是想理一理什么？跟我说就行。'),
+      h('p', { class: 'plain' }, '先说明白：这是个设计演示。我的话是提前写好的，没有接 AI，也没连 Hearth 后台。里面的人和事都是编的。')));
+    for (const m of db.log) {
+      const fresh = m.id === ui.freshMsg ? ' fresh' : '';
+      if (m.w === 'me') log.append(h('div', { class: 'me' + fresh }, h('span', { class: 'wrap' }, h('span', { class: 'sr' }, '你说：'), m.t)));
+      else if (m.w === 'ember') log.append(h('p', { class: 'ember' + fresh }, h('span', { class: 'sr' }, 'Ember：'), m.t));
+      else if (m.w === 'hearth') log.append(h('div', { class: 'hearthline' + fresh }, h('div', { class: 'seal' }, hearthMark()), h('div', { class: 'txt' }, h('span', { class: 'sr' }, 'Hearth：'), m.t,
+        h('button', { class: 'textlink', onclick: () => access() === 'pending' ? askSheet() : openPane({ kind: 'perm' }) }, '打开看看'))));
+      else if (m.w === 'make') {
+        const s = spaceOf(m.space);
+        if (!s) { log.append(h('p', { class: 'ember', style: 'color:var(--soft)' }, '（这个小地方你已经删掉了）')); continue; }
+        const art = thingArt(s); if (fresh) art.classList.add('forming');
+        log.append(h('div', { class: 'made' }, art, h('div', {}, h('strong', {}, s.def.name), h('ul', { class: 'parts' }, s.def.parts.map((p, i) => h('li', { style: `--i:${i}` }, p))),
+          h('button', { class: 'textlink open', onclick: () => openPane({ kind: 'space', id: s.id }, art) }, '打开它'))));
+      }
+    }
+    if (stick) { atEnd = true; log.scrollTop = log.scrollHeight; }
+  }
+
+  /* ===== dock ===== */
+  function drawDock() {
+    const chips = $('#chips'), had = chips.contains(document.activeElement);
+    chips.textContent = '';
+    $('#app').classList.toggle('has-pane', !!ui.pane);
+    if (!ui.busy && !ui.capture) {
+      const all = suggestions(), slim = ui.pane && !roomy.matches, room = slim || all.length <= 4 ? all.length : 3;
+      if (ui.page * room >= all.length) ui.page = 0;
+      for (const s of all.slice(ui.page * room, ui.page * room + room)) chips.append(h('button', { class: 'chip', onclick: () => tap(s) }, s.label));
+      if (room < all.length) chips.append(h('button', { class: 'chip other', onclick: () => { ui.page++; drawDock(); } }, '还能说别的'));
+    }
+    chips.scrollLeft = 0;
+    const cap = $('#capture'); cap.textContent = ''; cap.hidden = !ui.capture;
+    if (ui.capture) cap.append(h('span', {}, ui.capture.label), h('button', { onclick: () => { ui.capture = null; drawDock(); } }, '算了'));
+    $('#say').placeholder = ui.capture ? ui.capture.hint : '跟 Ember 说';
+    const says = $('#says'); says.textContent = ui.says || ''; says.hidden = !ui.says || !ui.pane;
+    placeFox();
+    if (had) (chips.firstChild || chips).focus({ preventScroll: true });
+    measureDock();
+  }
+  function measureDock() { $('#app').style.setProperty('--dock', $('.dock').offsetHeight + 'px'); }
+  function sizeSay() { const b = $('#say'); b.style.height = '44px'; b.style.height = Math.min(118, b.scrollHeight) + 'px'; measureDock(); }
+
+  /* ===== pane ===== */
+  function openPane(pane, originEl) {
+    const first = !ui.pane, box = $('#pane');
+    ui.origin = document.activeElement; ui.page = 0; ui.pane = pane; ui.find = ''; ui.draft = {}; ui.paper = null; ui.editing = null; ui.freshNote = null;
+    if (originEl && !originEl.isConnected) originEl = null;
+    const r = originEl && originEl.getBoundingClientRect();
+    ui.says = null; // the page speaks for itself; Ember's line stays in the chat
+    box.hidden = false; drawPane(true); drawDock(); setInert();
+    if (first) history.pushState({ pane: 1 }, '');
+    const b = box.getBoundingClientRect();
+    if (r) animate(box, [{ clipPath: `inset(${Math.max(0, r.top - b.top)}px ${Math.max(0, b.right - r.right)}px ${Math.max(0, b.bottom - r.bottom)}px ${Math.max(0, r.left - b.left)}px round 24px)`, opacity: .3 }, { opacity: 1, offset: .4 }, { clipPath: 'inset(0 0 0 0 round 0px)', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.3,.8,.2,1)' });
+    else animate(box, [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' });
+    $('h1', box).focus({ preventScroll: true });
+    if (roomy.matches) $('#log').scrollTop = $('#log').scrollHeight;
+  }
+  function closePane() { if (ui.pane) { if (history.state && history.state.pane) history.back(); else shutPane(); } }
+  async function shutPane() {
+    if (!ui.pane) return;
+    const box = $('#pane'), id = ui.pane.id, was = ui.origin;
+    ui.pane = null; ui.page = 0; ui.says = null; ui.capture = null; if (db.ask === 'red') db.ask = null;
+    $('#app').classList.remove('peek');
+    const slot = id && $(`[data-pin="${id}"]`), b = box.getBoundingClientRect();
+    if (slot) { const r = slot.getBoundingClientRect(); await animate(box, [{ clipPath: 'inset(0 0 0 0 round 0px)' }, { clipPath: `inset(${Math.max(0, r.top - b.top)}px ${Math.max(0, b.right - r.right)}px ${Math.max(0, b.bottom - r.bottom)}px ${Math.max(0, r.left - b.left)}px round 20px)`, opacity: .2 }], { duration: 260, easing: 'cubic-bezier(.5,0,.8,.4)' }); }
+    if (ui.pane) return;
+    box.hidden = true; box.textContent = '';
+    setInert(); drawDock(); drawLog(true); save();
+    const back = slot || (was && was.isConnected ? was : null) || $('#say');
+    if (back === $('#say') && !roomy.matches) $('#app').focus({ preventScroll: true }); else back.focus({ preventScroll: true });
+  }
+  function setInert() { const on = !!ui.pane && !roomy.matches; $('#log').inert = on; $('.mantel').inert = on; }
+
+  function drawPane(fromTop) {
+    const box = $('#pane'); if (!ui.pane) return;
+    const a = document.activeElement, key = box.contains(a) && a.dataset.k, sel = key && a.selectionStart != null ? [a.selectionStart, a.selectionEnd] : null;
+    const lost = box.contains(a) && !key, top = fromTop ? 0 : ($('.pane-body', box) || {}).scrollTop || 0;
+    box.textContent = ''; box.className = 'pane'; box.removeAttribute('style');
+    ({ space: drawSpace, memory: drawMemory, perm: drawPerm })[ui.pane.kind](box);
+    $('.pane-body', box).scrollTop = top;
+    if (key) { const el = $(`[data-k="${CSS.escape(key)}"]`, box); if (el) { el.focus({ preventScroll: true }); if (sel) try { el.setSelectionRange(...sel); } catch { /* not a text input */ } return; } }
+    if (key || lost) $('h1', box).focus({ preventScroll: true });
+  }
+  const bar = (...right) => h('div', { class: 'bar' }, h('button', { class: 'icon', 'data-k': 'close', 'aria-label': '关上，回到聊天', onclick: closePane }, icon(roomy.matches ? I.close : I.back)), h('span', { class: 'push' }), right);
+
+  /* ===== the generic Space renderer ===== */
+  function addItem(space, values) {
+    const it = { id: uid(), values, done: false, at: Date.now() };
+    space.items.push(it); ui.freshNote = it.id; save(); drawPane(); drawMantel();
+  }
+  function drawSpace(box) {
+    const s = spaceOf(ui.pane.id), d = s.def, w = d.words, pal = hueOf(s), pinned = db.pins.includes(s.id);
+    const jar = d.view === 'jar';
+    for (const [k, c] of Object.entries(pal)) box.style.setProperty('--' + k, c);
+    box.style.setProperty('--line', pal.rule);
+    if (jar) box.classList.add('wide');
+    const left = s.items.filter((i) => !i.done).length, used = s.items.length - left;
+    const title = h('div', {}, h('h1', { tabindex: -1 }, d.name),
+      h('p', { class: 'sub' }, s.items.length ? `${left} ${w.unit}${w.noun}${used ? `，另外 ${used} ${w.unit}${w.doneNote}` : ''}` : w.empty));
+    const paper = ui.paper && s.items.find((i) => i.id === ui.paper);
+    const form = addForm(s), list = listOf(s);
+    const drawBtn = h('button', { class: 'solid ghost', 'data-k': 'draw', disabled: !s.items.length, onclick: () => draw(s) }, w.draw);
+    box.append(bar(
+      h('button', { class: 'word', 'data-k': 'pin', onclick: () => pinned ? unpin(s) : pin(s) }, pinned ? '从架上拿下来' : '放上壁炉架'),
+      h('button', { class: 'icon', 'data-k': 'menu', 'aria-label': `「${d.name}」的更多操作`, onclick: () => spaceMenu(s) }, icon(I.more))),
+    h('div', { class: 'pane-body' }, h('div', { class: 'pane-in' + (jar ? '' : ' flat') },
+      jar ? h('div', { class: 'split' }, h('div', {}, title, stage(s, paper)), h('div', {}, form, list))
+        : [h('div', { class: 'top' }, title, drawBtn), paper && paperOf(s, paper), form, list])));
+    ui.freshNote = null;
+  }
+  const valueText = (f, item) => { const x = item.values[f.id]; return f.type === 'choice' ? (f.options.find((o) => o.id === x) || {}).label || '' : x || ''; };
+  const metaOf = (d, item) => d.fields.slice(1).map((f) => valueText(f, item) && (f.id === 'book' ? `《${valueText(f, item)}》` : valueText(f, item))).filter(Boolean);
+
+  function addForm(s) {
+    const d = s.def, main = d.fields[0];
+    const control = (f, i) => f.type === 'choice'
+      ? h('fieldset', { class: 'choices' }, h('legend', { class: 'sr' }, f.label), f.options.map((o) => h('label', {}, h('input', { type: 'radio', name: 'f-' + f.id, value: o.id, 'data-k': 'add-' + f.id + o.id, checked: ui.draft[f.id] === o.id, onchange: () => { ui.draft[f.id] = o.id; } }), h('span', { class: 'swatch', style: `background:${o.tint}` }), o.label)))
+      : h('div', { class: 'line' }, h('input', { class: 'field', type: 'text', maxlength: 200, autocomplete: 'off', enterkeyhint: i ? 'next' : 'done', 'aria-label': f.label, placeholder: f.hint, 'data-k': 'add-' + f.id, value: ui.draft[f.id] || '', oninput: (e) => { ui.draft[f.id] = e.target.value; } }), i === 0 && h('button', { class: 'solid', type: 'submit', 'data-k': 'add' }, d.words.add));
+    return h('form', { class: 'add', onsubmit: (e) => {
+      e.preventDefault();
+      const text = (ui.draft[main.id] || '').trim(), box = $(`[data-k="add-${main.id}"]`);
+      if (!text) { box.focus(); return; }
+      const values = Object.fromEntries(Object.entries(ui.draft).map(([k, x]) => [k, x.trim()]).filter(([, x]) => x));
+      ui.draft = {}; addItem(s, values);
+      const again = $(`[data-k="add-${main.id}"]`); if (roomy.matches) again.focus();
+      announce(`${d.words.add}了`);
+    } }, d.fields.map(control));
+  }
+  function matches(d, item, q) { return d.fields.some((f) => valueText(f, item).toLowerCase().includes(q)); }
+  function listOf(s) {
+    const d = s.def, w = d.words, rows = h('ul', { class: 'rows' });
+    const paint = () => {
+      rows.textContent = '';
+      const q = ui.find.trim().toLowerCase();
+      const items = [...s.items].reverse().filter((i) => q ? matches(d, i, q) : !(d.hideDone && i.done));
+      if (!items.length && s.items.length) rows.append(h('li', { class: 'none' }, q ? `没找到带「${ui.find.trim()}」的${w.noun}。` : `都${w.doneNote}，收起来了。`));
+      for (const it of items) {
+        const pick = d.fields.find((f) => f.type === 'choice'), words = metaOf({ fields: d.fields.filter((f) => f.type !== 'choice') }, it).join('');
+        rows.append(h('li', { class: it.done ? 'used' : '' }, h('p', { class: 't wrap' }, it.values[d.fields[0].id]),
+          h('div', { class: 'foot' }, words && h('span', {}, words),
+            pick && h('select', { 'aria-label': pick.label, 'data-k': 'pick' + it.id, onchange: (e) => { if (e.target.value) it.values[pick.id] = e.target.value; else delete it.values[pick.id]; save(); drawPane(); drawMantel(); } },
+              h('option', { value: '' }, `没写${pick.label}`), pick.options.map((o) => h('option', { value: o.id, selected: it.values[pick.id] === o.id }, o.label))),
+            h('span', {}, day(it.at)), h('span', { class: 'push' }),
+            h('button', { 'data-k': 'done' + it.id, onclick: () => toggle(s, it) }, it.done ? w.undone : w.done),
+            h('button', { 'data-k': 'del' + it.id, 'aria-label': `删掉：${it.values[d.fields[0].id]}`, onclick: () => removeItem(s, it) }, '删掉'))));
+      }
+    };
+    paint();
+    if (!s.items.length) return h('div');
+    return h('div', {}, h('label', { class: 'find' }, icon(I.find, 20), h('span', { class: 'sr' }, `找${w.noun}`), h('input', { type: 'search', placeholder: `找一${w.unit}${w.noun}`, 'data-k': 'find', value: ui.find, oninput: (e) => { ui.find = e.target.value; paint(); } })), rows);
+  }
+  function toggle(s, it) { it.done = !it.done; if (ui.paper === it.id) ui.paper = null; save(); drawPane(); drawMantel(); announce(it.done ? s.def.words.done : s.def.words.undone); }
+  function removeItem(s, it) {
+    const at = s.items.indexOf(it); s.items.splice(at, 1);
+    if (ui.paper === it.id) ui.paper = null;
+    save(); drawPane(); drawMantel();
+    toast(`删掉了一${s.def.words.unit}`, () => { s.items.splice(at, 0, it); save(); drawPane(); drawMantel(); });
+  }
+  function paperOf(s, it) {
+    const d = s.def, meta = metaOf(d, it);
+    return h('div', { class: 'paper', role: 'group', 'aria-label': `抽到的${d.words.noun}` }, h('p', { class: 'big wrap' }, it.values[d.fields[0].id]),
+      meta.length > 0 && h('p', { class: 'meta' }, meta.join('，')),
+      h('div', { class: 'acts' },
+        h('button', { 'data-k': 'paper-done', onclick: () => toggle(s, it) }, it.done ? d.words.undone : d.words.done),
+        !it.done && h('button', { 'data-k': 'paper-back', onclick: () => { ui.paper = null; drawPane(); } }, '折回去'),
+        h('button', { 'data-k': 'draw', onclick: () => draw(s) }, '再来一' + d.words.unit)));
+  }
+  function draw(s, fromRect) {
+    const fresh = s.items.filter((i) => !i.done);
+    if (!fresh.length) { toast(s.items.length ? `都${s.def.words.doneNote}。放一${s.def.words.unit}新的进来吧` : s.def.words.empty); return; }
+    const pool = fresh.length > 1 ? fresh.filter((i) => i.id !== ui.paper) : fresh;
+    ui.paper = pool[Math.floor(Math.random() * pool.length)].id;
+    db.drawn = true; save(); drawPane();
+    const card = $('.paper'), r = card.getBoundingClientRect();
+    if (navigator.vibrate && navigator.userActivation && navigator.userActivation.isActive) navigator.vibrate(12);
+    if (fromRect) animate(card, [{ transform: `translate(${fromRect.left + fromRect.width / 2 - r.left - r.width / 2}px, ${fromRect.top + fromRect.height / 2 - r.top - r.height / 2}px) scale(${fromRect.width / r.width}, ${fromRect.height / r.height}) rotate(-4deg)` }, { transform: 'translateY(-10px) scale(1.02, .62)', offset: .55 }, { transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.3,.8,.3,1)' });
+    else animate(card, [{ transform: 'translateY(60px) scale(.4, .5)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 340, easing: 'cubic-bezier(.3,1.2,.4,1)' });
+    $('[data-k="paper-done"]').focus({ preventScroll: true });
+    announce('抽到：' + s.items.find((i) => i.id === ui.paper).values[s.def.fields[0].id]);
+  }
+  // Pull a slip out by hand: it resists, then gives.
+  function stage(s, paper) {
+    const box = h('div', { class: 'stage' }), jar = h('div', { class: 'jarbox' }, jarArt(s, 'back', ui.freshNote));
+    if (!paper && s.items.some((i) => !i.done)) {
+      const slip = h('button', { class: 'slip', 'data-k': 'slip', 'aria-label': s.def.words.draw }, '抽');
+      let y0 = null, pulled = 0, skip = false;
+      const LIMIT = 78;
+      slip.addEventListener('pointerdown', (e) => { if (e.button) return; y0 = e.clientY; pulled = 0; skip = false; slip.setPointerCapture(e.pointerId); slip.classList.add('held'); });
+      slip.addEventListener('pointermove', (e) => {
+        if (y0 == null) return;
+        const raw = Math.max(-14, y0 - e.clientY);
+        pulled = raw < 40 ? raw * .55 : 22 + (raw - 40) * 1.05;
+        pulled = Math.min(pulled, 128);
+        if (Math.abs(y0 - e.clientY) > 6) skip = true;
+        slip.style.transform = `translateY(${-pulled}px) rotate(${Math.min(4, pulled / 24)}deg)`;
+        slip.firstChild.data = pulled > LIMIT ? '松手' : '抽';
+      });
+      const end = (go) => () => {
+        if (y0 == null) return; y0 = null; slip.classList.remove('held');
+        if (go && pulled > LIMIT) return draw(s, slip.getBoundingClientRect());
+        slip.style.transform = ''; slip.firstChild.data = '抽';
+      };
+      slip.addEventListener('pointerup', end(true)); slip.addEventListener('pointercancel', end(false));
+      slip.addEventListener('click', () => { if (skip) { skip = false; return; } draw(s, slip.getBoundingClientRect()); });
+      jar.append(slip);
+    }
+    jar.append(jarArt(s, 'front'));
+    box.append(jar);
+    if (!db.drawn && s.items.length && !paper) box.append(h('p', { class: 'hint' }, '捏住往上拉，', h('br'), '点一下也行'));
+    if (paper) box.append(paperOf(s, paper));
+    return box;
+  }
+
+  function spaceMenu(s) {
+    const n = s.def.name, pinned = db.pins.includes(s.id);
+    sheet(n, h('div', { class: 'stack' },
+      h('button', { onclick: () => { shutSheet(); rename(s); } }, '改个名字'),
+      h('button', { onclick: () => { shutSheet(); if (pinned) unpin(s); else pin(s); } }, pinned ? '从架上拿下来' : '放上壁炉架'),
+      h('button', { class: 'danger', onclick: () => { shutSheet(); removeSpace(s); } }, `删掉「${n}」`)));
+  }
+  function rename(s) {
+    const input = h('input', { class: 'field', maxlength: 16, value: s.def.name, 'aria-label': '新名字' });
+    sheet('叫它什么？', h('form', { onsubmit: (e) => { e.preventDefault(); const t = input.value.trim(); if (!t) return input.focus(); s.def.name = t; save(); shutSheet(); drawPane(); drawMantel(); drawLog(); drawDock(); } }, input,
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'quiet', onclick: shutSheet }, '不改了'), h('button', { class: 'solid' }, '就叫这个'))));
+    input.focus(); input.select();
+  }
+  function removeSpace(s) {
+    sheet(`删掉「${s.def.name}」？`, h('p', {}, s.items.length ? `里面 ${s.items.length} ${s.def.words.unit}${s.def.words.noun}会一起删掉。` : '里面是空的。'),
+      h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: shutSheet }, '留着'), h('button', { class: 'quiet danger', onclick: () => {
+        const i = db.spaces.indexOf(s), p = db.pins.indexOf(s.id);
+        db.spaces.splice(i, 1); if (p >= 0) db.pins.splice(p, 1);
+        shutSheet(); closePane(); save(); drawMantel();
+        toast(`「${s.def.name}」删掉了`, () => { db.spaces.splice(i, 0, s); if (p >= 0) db.pins.splice(p, 0, s.id); save(); drawMantel(); drawLog(true); drawDock(); });
+      } }, '删掉')));
+  }
+
+  /* ===== memory ===== */
+  function drawMemory(box) {
+    box.classList.add('memory');
+    const group = (title, list) => list.length > 0 && [h('h2', {}, title), h('ul', {}, list.map(memoryRow))];
+    const by = (s) => db.memories.filter((m) => m.status === s);
+    box.append(bar(), h('div', { class: 'pane-body' }, h('div', { class: 'pane-in mem' }, h('h1', { tabindex: -1 }, 'Ember 记得的'),
+      h('p', { class: 'sub' }, `${db.memories.length ? '没确认的，都不算数。' : '现在什么都不记得。'}${whoSees()}`),
+      group('还没算数，等你看一眼', [...by('guess'), ...by('agent')]), group('你确认过的', by('yours')))));
+  }
+  function memoryRow(m) {
+    const now = m.versions[m.versions.length - 1], old = m.versions.slice(0, -1).reverse(), sure = m.status === 'yours';
+    const src = m.status === 'guess' ? `Ember ${day(now.at)}猜的，因为${now.src}。`
+      : m.status === 'agent' ? `另一个 agent「${m.by}」${day(now.at)}说的。${now.src}。`
+        : m.confirmedAt && !now.edited ? `${m.by ? `「${m.by}」` : 'Ember '}${m.by ? '说的' : '猜的'}，你${day(m.confirmedAt)}确认了。` : `${day(now.at)}，${now.src}。`;
+    if (ui.editing === m.id) {
+      const t = h('textarea', { 'aria-label': '改成', 'data-k': 'edit' + m.id, maxlength: 200 }, now.text);
+      return h('li', { class: 'm' }, h('form', { class: 'edit', onsubmit: (e) => {
+        e.preventDefault(); const text = t.value.trim(); if (!text) return t.focus();
+        ui.editing = null;
+        if (text !== now.text) { m.versions.push({ text, at: Date.now(), src: '你亲手改的', edited: true, }); now.was = m.status; m.status = 'yours'; m.confirmedAt = Date.now(); ui.openHistory[m.id] = true; ui.says = '改好了。旧的说法我留着，随时能翻。'; }
+        save(); drawPane(); drawDock(); focusKey('fix' + m.id);
+      } }, t, h('div', { class: 'acts' }, h('button', { class: 'solid' }, '改成这样'), h('button', { type: 'button', onclick: () => { ui.editing = null; drawPane(); focusKey('fix' + m.id); } }, '不改了'))));
+    }
+    const label = (x) => ({ guess: 'Ember 猜的', agent: `「${m.by}」说的` })[x.was] || (x.edited ? '你改的' : '你说的');
+    return h('li', { class: 'm' + (sure ? '' : ' unsure') }, h('p', { class: 't wrap' }, now.text), h('p', { class: 'src' }, src),
+      h('div', { class: 'acts' },
+        !sure && h('button', { class: 'yes', 'data-k': 'ok' + m.id, onclick: () => { m.status = 'yours'; m.confirmedAt = Date.now(); ui.says = '好，这条算数了。'; save(); drawPane(); drawDock(); focusKey('fix' + m.id); } }, '对，是这样'),
+        h('button', { 'data-k': 'fix' + m.id, onclick: () => { ui.editing = m.id; drawPane(); focusKey('edit' + m.id); } }, sure ? '改一下' : '不对，改一下'),
+        h('button', { 'data-k': 'forget' + m.id, onclick: () => {
+          const i = db.memories.indexOf(m); db.memories.splice(i, 1); ui.says = '忘了。'; save(); drawPane(); drawDock();
+          toast(old.length ? '忘了，以前的说法也一起删了' : '忘了', () => { db.memories.splice(i, 0, m); ui.says = '又想起来了。'; save(); drawPane(); drawDock(); });
+        } }, '忘掉'),
+        old.length > 0 && h('button', { 'data-k': 'old' + m.id, 'aria-expanded': String(!!ui.openHistory[m.id]), onclick: () => { ui.openHistory[m.id] = !ui.openHistory[m.id]; drawPane(); } }, ui.openHistory[m.id] ? '收起以前的' : `以前的 ${old.length} 版`)),
+      old.length > 0 && ui.openHistory[m.id] && h('ol', { class: 'old' }, old.map((x) => h('li', {}, h('b', { class: 'wrap' }, x.text), `${day(x.at)}，${label(x)}`))));
+  }
+  const focusKey = (k) => { const el = $(`[data-k="${k}"]`); if (el) el.focus({ preventScroll: true }); };
+
+  /* ===== permission. This part is Hearth's voice, never Ember's. ===== */
+  async function knock() {
+    db.perm.request = { version: latest().n, at: Date.now(), status: 'pending' };
+    note(`${AGENT}来要「${PROJECT}」的决定，第 ${latest().n} 版`);
+    await reply('来了一个，叫阿码。接下来那张单子是 Hearth 递给你的，不是我，我也插不上手。', null, true);
+    post('hearth', `${AGENT}想读「${PROJECT}」的一条决定，等你回答。`);
+    await wait(calm.matches ? 50 : 500);
+    ui.busy = false; restPose(); drawDock();
+    askSheet();
+  }
+  function askAgain() {
+    db.perm.request = { version: latest().n, at: Date.now(), status: 'pending' };
+    note(`${AGENT}来要「${PROJECT}」的决定，第 ${latest().n} 版`); save(); drawPane(); drawDock(); askSheet();
+  }
+  function askSheet() {
+    const r = db.perm.request, ver = latest(), until = Date.now() + DAY;
+    if (!r || r.status !== 'pending') return;
+    const row = (k, ...x) => h('div', {}, h('dt', {}, k), h('dd', {}, x));
+    const answer = (ok) => () => {
+      // decide against what was shown, not against whatever is newest by now
+      if (db.perm.request !== r || r.status !== 'pending' || r.version !== latest().n || ver.n !== latest().n) { shutSheet(); toast('这条决定刚改过，这次请求作废了'); return; }
+      r.status = ok ? 'allowed' : 'refused'; r.at = Date.now();
+      if (ok) db.perm.grants.push({ version: ver.n, from: r.at, until: r.at + DAY, revokedAt: null });
+      note(ok ? `你允许${AGENT}读第 ${ver.n} 版，${moment(r.at + DAY)}到期` : `你没有给${AGENT}看第 ${ver.n} 版`);
+      db.perm.tries = [];
+      shutSheet();
+      post('hearth', ok ? `你允许${AGENT}读「${PROJECT}」第 ${ver.n} 版，${moment(r.at + DAY)}到期。` : `你没有给。${AGENT}读不到「${PROJECT}」的决定。`);
+      ui.says = null;
+      if (ui.pane && ui.pane.kind === 'perm') { drawPane(); drawDock(); } else openPane({ kind: 'perm' });
+      ui.says = ok ? '换我会把时间再缩短点。不过这样也行。' : '也好。没想清楚就先不给，它又饿不着。';
+      db.log.push({ id: uid(), w: 'ember', t: ui.says, at: Date.now() }); save(); drawLog(true); drawDock();
+    };
+    const dlg = sheet(null,
+      h('h2', {}, `让${AGENT}读一条项目决定吗？`),
+      h('dl', {},
+        row('谁要看', h('b', {}, AGENT), '，一个写代码的 agent'),
+        row('还会传给', h('b', {}, VENDOR), `，${AGENT}背后的模型商，内容会经过它`),
+        row('看什么', h('b', {}, `「${PROJECT}」的决定，第 ${ver.n} 版`), h('br'), h('span', { class: 'wrap' }, ver.text), h('br'), h('span', { class: 'wrap' }, '理由：' + ver.why), h('span', { class: 'private' }, '你私下写的顾虑不在里面')),
+        row('拿去做什么', '写项目交接说明'),
+        row('到什么时候', h('b', {}, moment(until)), '，到点自动失效')),
+      h('div', { class: 'row' }, h('button', { class: 'no', onclick: answer(false) }, '不给'), h('button', { class: 'yes', onclick: answer(true) }, `允许读第 ${ver.n} 版`)),
+      h('button', { class: 'later', onclick: shutSheet }, '等会儿再说'));
+    dlg.classList.add('official');
+    dlg.prepend(h('header', {}, hearthMark(), h('strong', {}, 'Hearth 在问你'), h('span', {}, '这不是 Ember，Ember 不能替你回答。')));
+    dlg.setAttribute('aria-label', 'Hearth 在问你');
+    dlg.scrollTop = 0; $('h2', dlg).tabIndex = -1; $('h2', dlg).focus({ preventScroll: true });
+  }
+  function tryRead() {
+    const ok = access() === 'open', ver = latest();
+    db.perm.tries = [{ ok, at: Date.now(), n: ver.n, text: ok ? ver.text : '', why: ok ? ver.why : '' }];
+    if (ok) lastGrant().read = Date.now();
+    note(ok ? `${AGENT}读了第 ${ver.n} 版，内容也到了${VENDOR}` : `${AGENT}想读，没给`);
+    save(); drawPane();
+  }
+  function revoke() {
+    const g = lastGrant();
+    sheet(`不让${AGENT}再读了？`, h('p', {}, '从现在起它读不到。'),
+      h('p', {}, h('b', {}, g.read ? `${moment(g.read)}它已经读过一次，那次收不回来。` : '它要是已经读过，那次收不回来。'), `${AGENT}和${VENDOR}可能还留着。`),
+      h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: shutSheet }, '先留着'), h('button', { class: 'solid', onclick: () => {
+        g.revokedAt = Date.now(); db.perm.tries = []; note(`你收回了第 ${g.version} 版的允许${g.read ? '，之前读过的收不回来' : ''}`);
+        shutSheet(); post('hearth', `已收回。${AGENT}从现在起读不到「${PROJECT}」。${g.read ? '它之前读过的，收不回来。' : ''}`); drawPane();
+      } }, '收回')));
+  }
+  function drawPerm(box) {
+    const st = access(), g = lastGrant(), ver = latest(), read = g && g.read;
+    const [head, body, act] = {
+      none: ['还没有谁能看。', '有 agent 来要的时候，Hearth 会先问你。', null],
+      pending: [`${AGENT}在等你回答。`, '你没点头之前，它什么也读不到。', ['看看它要什么', askSheet]],
+      open: [`${AGENT}能读第 ${ver.n} 版，${g ? moment(g.until) : ''}到期。`, `${VENDOR}也会经手。到点自动失效，你也可以现在就收回。`, ['收回', revoke]],
+      refused: [`你没有给，${AGENT}读不到。`, '它不会知道你为什么不给。', ['让它再问一次', askAgain]],
+      revoked: [`已经收回，${AGENT}读不到了。`, read ? `${moment(read)}它读过一次，那次收不回来，它和${VENDOR}可能还留着。` : '收回之前它没有读过。', ['让它再问一次', askAgain]],
+      outdated: [`${AGENT}读不到第 ${ver.n} 版。`, `你给的允许只管第 ${g ? g.version : 1} 版。决定改过以后，它得重新来问。${read ? `它读过的第 ${g.version} 版收不回来。` : ''}`, ['让它来问第 ' + ver.n + ' 版', askAgain]],
+      expired: [`时间到了，${AGENT}读不到了。`, `${g ? moment(g.until) : ''}到期。${read ? '它读过的那次收不回来。' : ''}`, ['让它再问一次', askAgain]],
+    }[st];
+    const t = db.perm.tries[0];
+    box.classList.add('perm-pane');
+    const editing = ui.editing === 'decision';
+    const docView = editing ? decisionForm(ver) : h('div', { class: 'doc' }, h('p', { class: 'k' }, `第 ${ver.n} 版，${day(ver.at)}写的`), h('p', { class: 't wrap' }, ver.text),
+      h('p', { class: 'k' }, '理由'), h('p', { class: 'wrap' }, ver.why), h('p', { class: 'k private' }, '私下的顾虑，默认不给看，允许读决定也不带上'), h('p', { class: 'private' }, '其实我也没把握客人会用。'),
+      h('div', { class: 'acts' }, h('button', { 'data-k': 'fixdoc', onclick: () => { ui.editing = 'decision'; drawPane(); focusKey('doc-text'); } }, '改这条决定'),
+        db.perm.versions.length > 1 && h('button', { 'data-k': 'olddoc', 'aria-expanded': String(!!ui.openHistory.doc), onclick: () => { ui.openHistory.doc = !ui.openHistory.doc; drawPane(); } }, ui.openHistory.doc ? '收起以前的' : `以前的 ${db.perm.versions.length - 1} 版`)),
+      ui.openHistory.doc && h('ol', { class: 'old' }, db.perm.versions.slice(0, -1).reverse().map((x) => h('li', {}, h('b', { class: 'wrap' }, x.text), `第 ${x.n} 版，${day(x.at)}写的${db.perm.grants.some((y) => y.version === x.n && y.read) ? `，${AGENT}读过` : ''}`))));
+    box.append(bar(), h('div', { class: 'pane-body' }, h('div', { class: 'pane-in perm' },
+      h('p', { class: 'byhearth' }, hearthMark(), '这一页归 Hearth 管，Ember 改不了'),
+      h('h1', { tabindex: -1 }, '谁能看什么'),
+      h('p', { class: 'who' + (st === 'open' ? ' yes' : ''), style: 'margin-top:22px' }, head), h('p', {}, body),
+      act && h('button', { class: 'ruled', 'data-k': 'act', onclick: act[1] }, act[0]),
+      st !== 'none' && st !== 'pending' && h('button', { class: 'ruled', 'data-k': 'try', onclick: tryRead }, `演一次：${AGENT}来读`),
+      t && h('div', { class: 'got' + (t.ok ? ' ok' : ''), role: 'status' }, h('b', {}, t.ok ? `${AGENT}读到了第 ${t.n} 版：` : `${AGENT}什么也没拿到。`), h('span', { class: 'wrap' }, t.ok ? `${t.text}理由：${t.why}` : '它只会看到：「没有这个东西，或者你不能看。」')),
+      h('h2', {}, `「${PROJECT}」的决定`), docView,
+      db.perm.log.length > 0 && [h('h2', {}, '都发生过什么'), h('ul', { class: 'ledger' }, db.perm.log.slice(0, 30).map((x) => h('li', {}, h('time', {}, moment(x.at)), h('span', {}, x.t))))])));
+  }
+  function decisionForm(ver) {
+    const a = h('textarea', { 'aria-label': '决定', 'data-k': 'doc-text', maxlength: 200 }, ver.text), b = h('textarea', { 'aria-label': '理由', 'data-k': 'doc-why', maxlength: 200 }, ver.why);
+    return h('form', { class: 'edit', onsubmit: (e) => {
+      e.preventDefault(); const text = a.value.trim(), why = b.value.trim(); if (!text) return a.focus();
+      ui.editing = null;
+      if (text !== ver.text || why !== ver.why) {
+        const n = ver.n + 1, was = access(), g = lastGrant();
+        db.perm.versions.push({ n, text, why, at: Date.now() }); db.perm.tries = [];
+        if (db.perm.request && db.perm.request.status === 'pending') db.perm.request.status = 'void';
+        note(`你把决定改成了第 ${n} 版${was === 'open' ? `，第 ${g.version} 版的允许不管它` : ''}`);
+        if (was === 'open') post('hearth', `决定改成了第 ${n} 版。你之前允许的是第 ${g.version} 版，所以${AGENT}读不到新的。`);
+      }
+      save(); drawPane(); drawDock(); $('.pane-body').scrollTop = 0; $('#pane h1').focus({ preventScroll: true });
+    } }, h('p', {}, '决定'), a, h('p', {}, '理由'), b, h('div', { class: 'acts' }, h('button', { class: 'solid' }, `存成第 ${ver.n + 1} 版`), h('button', { type: 'button', onclick: () => { ui.editing = null; drawPane(); focusKey('fixdoc'); } }, '不改了')));
+  }
+
+  /* ===== sheets, toasts, menu ===== */
+  let sheetFrom = null;
+  function sheet(title, ...body) {
+    const d = $('#sheet');
+    if (d.open) d.close();
+    sheetFrom = document.activeElement;
+    d.className = ''; d.textContent = ''; d.setAttribute('aria-label', title || '');
+    d.append(h('div', { class: 'sheet' }, title && h('h2', {}, title), body));
+    d.showModal();
+    return d;
+  }
+  function shutSheet() { const d = $('#sheet'); if (d.open) d.close(); }
+  let toastTimer;
+  function toast(text, undo) {
+    const old = $('.toast'); if (old) old.remove(); clearTimeout(toastTimer);
+    const t = h('div', { class: 'toast' }, h('span', {}, text), undo && h('button', { onclick: () => { t.remove(); undo(); } }, '撤销'));
+    const arm = () => { clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), undo ? 9000 : 4000); };
+    for (const e of ['pointerenter', 'focusin']) t.addEventListener(e, () => clearTimeout(toastTimer));
+    for (const e of ['pointerleave', 'focusout']) t.addEventListener(e, arm);
+    $('#app').append(t); announce(text + (undo ? '，可以撤销' : '')); arm();
+  }
+  function announce(t) { const a = $('#live'); a.textContent = ''; setTimeout(() => { a.textContent = t; }, 30); }
+
+  function aboutSheet() {
+    sheet('这是个演示', h('p', {}, '真的：你放的纸条、改的样子、记忆和允许的状态，都是真数据，存在这个浏览器里，不会传出去。'),
+      h('p', {}, '写好的：Ember 的每句话，还有上面能点的那几句。它没有接 AI，听不懂别的话。灵感罐是照着事先备好的样子搭的。'),
+      h('p', {}, '编的：阿码、小账、远山模型、窗边小站，还有所有记忆。都没有连到 Hearth 后台，那张授权单子也只是演给你看，挡不住真的程序。'),
+      h('div', { class: 'row' }, h('button', { class: 'solid', onclick: shutSheet }, '知道了')));
+  }
+  function mainMenu() {
+    const item = (label, run, cls) => h('button', { class: cls, onclick: () => { shutSheet(); run(); } }, label);
+    sheet('Hearth', h('fieldset', { class: 'seg' }, h('legend', { class: 'sr' }, '明暗'), [['auto', '跟随系统'], ['light', '亮'], ['dark', '暗']].map(([k, label]) => h('label', {}, h('input', { type: 'radio', name: 'theme', value: k, checked: db.theme === k, onchange: () => { db.theme = k; save(); applyTheme(); } }), label))),
+      h('div', { class: 'stack' }, item('Ember 记得的', () => openPane({ kind: 'memory' })), item('谁能看什么', () => openPane({ kind: 'perm' })),
+        db.spaces.filter((s) => !db.pins.includes(s.id)).map((s) => item(`打开「${s.def.name}」`, () => openPane({ kind: 'space', id: s.id }))),
+        item('关于这个演示', aboutSheet), item('从头再来', resetSheet, 'danger')));
+  }
+  function resetSheet() {
+    sheet('从头再来？', h('p', {}, '你在这个演示里放的、改的都会清掉，回到第一次打开的样子。'), h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: shutSheet }, '不清'), h('button', { class: 'quiet danger', onclick: () => {
+      if (stored) try { localStorage.removeItem(KEY); } catch { /* memory only */ }
+      shutSheet(); history.replaceState(null, ''); location.reload();
+    } }, '都清掉')));
+  }
+  function applyTheme() { document.documentElement.dataset.theme = theme(); $('meta[name=theme-color]').content = theme() === 'dark' ? '#1B1416' : '#F7F5F5'; drawMantel(); drawLog(); drawPane(); }
+  function drawNotice() { const n = $('#notice'); n.hidden = !storeWhy; n.textContent = ''; if (storeWhy) n.append(h('span', {}, storeWhy), h('button', { onclick: () => { storeWhy = ''; drawNotice(); } }, '知道了')); }
+
+  /* ===== start ===== */
+  let logH = 0;
+  $('#log').addEventListener('scroll', (e) => { const l = e.target; if (l.clientHeight === logH) atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 60; }, { passive: true });
+  new ResizeObserver(() => { const l = $('#log'); logH = l.clientHeight; if (atEnd) l.scrollTop = l.scrollHeight; }).observe($('#log'));
+  db = load();
+  if (history.state && history.state.pane) history.replaceState(null, '');
+  $('.more').append(icon(I.more)); $('.send').append(icon(I.up));
+  applyTheme(); drawNotice(); drawLog(true); ui.freshMsg = null; save();
+  $('.more').addEventListener('click', mainMenu);
+  $('.honest').addEventListener('click', aboutSheet);
+  $('#composer').addEventListener('submit', (e) => { e.preventDefault(); send(); });
+  const say = $('#say');
+  say.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); } });
+  say.addEventListener('input', sizeSay);
+  say.addEventListener('focus', () => { if (!ui.busy) pose('listen'); });
+  say.addEventListener('blur', () => { if (!ui.busy) pose(null); });
+  let petted; $('.pet').addEventListener('click', () => { if (ui.busy) return; pose('happy'); clearTimeout(petted); petted = setTimeout(restPose, 900); });
+  $('#sheet').addEventListener('click', (e) => { if (e.target === e.currentTarget) { const r = e.target.getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) shutSheet(); } });
+  $('#sheet').addEventListener('close', () => { if (sheetFrom && sheetFrom.isConnected) sheetFrom.focus({ preventScroll: true }); });
+  $('#pane').addEventListener('pointerdown', () => { if (ui.says && !roomy.matches && !ui.busy) { ui.says = null; $('#says').hidden = true; measureDock(); } });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui.pane && !$('#sheet').open) closePane(); });
+  addEventListener('popstate', () => shutPane());
+  darkOS.addEventListener('change', applyTheme);
+  roomy.addEventListener('change', () => { setInert(); drawPane(); drawDock(); });
+  setInterval(() => { if (ui.pane && ui.pane.kind === 'perm' && !ui.editing && access() !== ui.lastAccess) { ui.lastAccess = access(); drawPane(); } }, 15000);
+  const vv = window.visualViewport;
+  const fit = () => { if (vv) { document.documentElement.style.setProperty('--h', vv.height + 'px'); if (vv.offsetTop) scrollTo(0, 0); } const l = $('#log'); if (document.activeElement === say) l.scrollTop = l.scrollHeight; measureDock(); };
+  if (vv) { vv.addEventListener('resize', fit); fit(); }
+  // let the page paint first, then draw the fox
+  requestAnimationFrame(() => setTimeout(() => {
+    drawDock(); fit(); $('#log').scrollTop = $('#log').scrollHeight;
+    animate($('#fox'), [{ opacity: 0 }, { opacity: 1 }], { duration: 240 });
+    $('#favicon').href = Ember.still(64).toDataURL();
+  }));
+})();
+</script>
+</body>
+</html>
