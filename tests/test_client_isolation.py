@@ -34,7 +34,7 @@ sys.addaudithook(_hook)
 """
 
 
-@pytest.mark.parametrize("module", ["hearth.mcp_server", "hearth.owner_cli"])
+@pytest.mark.parametrize("module", ["hearth.mcp_server", "hearth.owner_cli", "hearth.web.cli"])
 def test_clients_do_not_import_storage(module: str):
     code = f"import json, sys, {module}; print(json.dumps(sorted(sys.modules)))"
     done = subprocess.run(

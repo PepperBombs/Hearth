@@ -1,0 +1,376 @@
+"""The demo as its owner uses it: the real front end in a real browser.
+
+Everything is started by the demo's one command, each service as its own user. The first
+test needs no model. The others ask the real one, need ``HEARTH_EMBER_MODEL_DIR`` and are
+otherwise skipped, which means unverified. What the browser was sent over the network is
+checked as well as what the page shows.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from isolation import demo_data
+from isolation import environment as env
+from tests.chrome import Chrome, Page, installed
+from tests.test_demo import REPO, Demo, place
+from tests.test_demo_real import CODE, KEPT, PRIVATE, write_as_agent
+
+PROGRAM = installed()
+MODEL_DIR = os.environ.get("HEARTH_EMBER_MODEL_DIR")
+pytestmark = pytest.mark.skipif(PROGRAM is None, reason="UNVERIFIED: no headless Chrome found")
+needs_model = pytest.mark.skipif(
+    not MODEL_DIR, reason="UNVERIFIED: HEARTH_EMBER_MODEL_DIR names no installed model"
+)
+__all__ = ["place"]
+SHOTS = os.environ.get("HEARTH_SHOTS")  # an existing directory outside the repository
+ANSWER = 150  # seconds; four ARM cores need about 30
+
+
+@pytest.fixture
+def chrome() -> Iterator[Chrome]:
+    assert PROGRAM is not None
+    made = Chrome(PROGRAM)
+    yield made
+    made.close()
+
+
+# Chrome drops the body of a finished stream, so what the page reads is copied on its way.
+COPY = """
+window.streams = [];
+const plain = window.fetch;
+window.fetch = async (...call) => {
+  const reply = await plain(...call);
+  if (!String(call[0]).endsWith('/messages') || !reply.body) return reply;
+  const place = window.streams.push('') - 1, words = new TextDecoder();
+  const copy = new TransformStream({transform(chunk, out) {
+    window.streams[place] += words.decode(chunk, {stream: true});
+    out.enqueue(chunk);
+  }});
+  return new Response(reply.body.pipeThrough(copy), reply);
+};
+"""
+
+
+class Owner:
+    """Uses the page by its words, never the API."""
+
+    def __init__(self, chrome: Chrome, demo: Demo) -> None:
+        self.demo = demo
+        self.page: Page = chrome.page("about:blank")
+        self.page.call("Page.addScriptToEvaluateOnNewDocument", source=COPY)
+        self.page.call(
+            "Emulation.setDeviceMetricsOverride", width=1440, height=900, deviceScaleFactor=1,
+            mobile=False,
+        )  # fmt: skip
+        self.page.go(f"http://127.0.0.1:{demo.port}/")
+
+    def sign_in(self) -> None:
+        assert self.demo.run("login-code").returncode == 0, self.demo.output
+        found = re.search(r"Login code  (\S+)", self.demo.output)
+        assert found, self.demo.output
+        self.page.type("#login-code", found[1])
+        self.page.click("登录")
+        self.page.until("document.querySelectorAll('.row').length > 0")
+
+    def rows(self) -> list[str]:
+        found: list[str] = self.page.run(
+            "[...document.querySelectorAll('.row')].map(e => e.innerText)"
+        )
+        return found
+
+    def visit(self, where: str) -> None:
+        self.page.run(f"location.hash = {json.dumps(where)}")
+
+    def open(self, title: str) -> None:
+        self.visit("#/data")
+        self.page.until("document.querySelectorAll('.row').length > 0")
+        self.page.until(
+            "(() => { const row = [...document.querySelectorAll('.row')]"
+            f".find(e => e.innerText.includes({json.dumps(title)}));"
+            " row?.click(); return Boolean(row); })()"
+        )
+        self.page.until(
+            f"document.querySelector('.doc')?.innerText.includes({json.dumps(title)})"
+        )
+
+    def approve(self, number: int, body: str) -> None:
+        self.page.until(
+            "document.querySelector('#sheet.official')?.innerText"
+            f".includes('这是第 {number} 项')"
+        )
+        shown = str(self.page.run("document.querySelector('#sheet').innerText"))
+        assert body in shown and "用途" in shown and "有效期" in shown
+        self.page.click("批准这一项", "#sheet")
+
+    def tab(self, name: str) -> None:
+        """A tab of My data; its label may end with a number."""
+        self.page.until(
+            "(() => { const tab = [...document.querySelectorAll('.tab')]"
+            f".find(e => e.innerText.trim().startsWith({json.dumps(name)}));"
+            " tab?.click(); return Boolean(tab); })()"
+        )
+
+    def share(self, title: str, body: str) -> None:
+        self.open(title)
+        self.page.click("分享", ".detail")
+        self.page.click("下一步：看预览", "#sheet")
+        self.approve(1, body)
+        self.approve(2, body)
+        self.page.shows("到期前随时可以撤销")
+
+    def revoke(self, title: str) -> None:
+        self.open(title)
+        self.page.click("撤销", ".detail")
+        self.page.click("撤销", "#sheet")
+        self.page.shows("已撤销。")
+
+    def chat(self, new: bool = True) -> None:
+        self.visit("#/chat")
+        self.page.until("document.querySelector('#chat-input') !== null")
+        if new:
+            self.page.click("新对话")
+
+    def log(self) -> str:
+        return str(self.page.run("document.querySelector('#log').innerText"))
+
+    def send(self, text: str) -> None:
+        self.page.type("#chat-input", text)
+        self.page.until("!document.querySelector('.send').disabled")
+        self.page.run("document.querySelector('.send').click()")
+        self.page.until("document.querySelector('.chat-progress') !== null")
+
+    def answered(self) -> None:
+        self.page.until("document.querySelector('.chat-progress') === null", ANSWER)
+
+    def ask(self, text: str) -> None:
+        self.send(text)
+        self.answered()
+
+    def streams(self) -> list[str]:
+        """All that the page was sent as event streams since it was loaded."""
+        found: list[str] = self.page.run("window.streams")
+        return found
+
+    def shot(self, name: str) -> None:
+        if SHOTS:
+            self.page.screenshot(Path(SHOTS) / f"{name}.png")
+
+
+def test_the_page_before_any_model_is_there(place: Demo, chrome: Chrome) -> None:
+    place.web = REPO / "web"
+    assert place.start().returncode == 0, place.output
+    owner = Owner(chrome, place)
+    owner.sign_in()
+    shown = "\n".join(owner.rows())  # reading right after signing in
+    titles = [row[2] for row in demo_data.OWNED] + [row[1] for row in demo_data.CLAIMED]
+    assert all(title in shown for title in titles)
+
+    owner.share("喝茶", "下午只喝乌龙茶")
+    owner.revoke("喝茶")
+    owner.visit("#/data")
+    owner.tab("待批准")
+    owner.page.until("document.querySelectorAll('.row').length === 1")
+    owner.page.run("document.querySelector('.row').click()")
+    owner.page.click("看预览并批准", ".detail")
+    owner.page.until("document.querySelector('#sheet.official') !== null")
+    owner.page.click("批准这一项", "#sheet")
+    owner.page.shows("可以随时撤销")
+
+    owner.tab("授权")
+    owner.page.until("document.querySelectorAll('.row').length === 3")
+    assert sorted(row.count("已撤销") > 0 for row in owner.rows()) == [False, True, True]
+    owner.tab("访问记录")
+    owner.page.until("document.querySelector('#rows').innerText.includes('撤销了一项授权')")
+    shown = owner.page.run("document.querySelector('#rows').innerText")
+    assert not re.search(r"\b(memory|grant|access|agent|provider|purpose|owner)\.\w", shown), shown
+
+    owner.visit("#/chat")
+    owner.page.shows("还没有放入模型文件")
+    assert owner.page.run("document.querySelector('.send').disabled") is True
+    assert owner.page.complaints() == []
+
+
+@pytest.fixture
+def real(place: Demo) -> Demo:
+    place.web, place.model = REPO / "web", Path(str(MODEL_DIR))
+    assert place.start().returncode == 0, place.output
+    return place
+
+
+def move(demo: Demo, source: str, target: str) -> None:
+    """Rename something of the mapped users, as root of their namespace."""
+    site = demo.home / "site"
+    done, _ = env._run_in_user_namespace(
+        lambda: (site / source).rename(site / target) and {"done": True}
+    )
+    assert done == {"done": True}, done
+
+
+@needs_model
+def test_the_seven_steps_in_the_page(real: Demo, chrome: Chrome) -> None:
+    write_as_agent(real)  # 1. the agent writes two claims and cannot read them back
+    owner = Owner(chrome, real)
+    owner.sign_in()
+    owner.page.click("新建一条记忆")
+    owner.page.run(
+        "(() => { const [title, body, scope] = ['标题', '正文', '分类'].map(name =>"
+        " [...document.querySelectorAll('#sheet label')]"
+        ".find(e => e.innerText.startsWith(name)).querySelector('input, textarea'));"
+        f" title.value = '白桦项目的代号'; body.value = '白桦项目的内部代号是“{PRIVATE}”。';"
+        f" scope.value = '{demo_data.SCOPE}';"
+        " for (const e of [title, body, scope])"
+        " e.dispatchEvent(new Event('input', {bubbles: true})); })()"
+    )
+    owner.page.click("保存", "#sheet")
+    owner.page.until("document.querySelector('.doc')?.innerText.includes('白桦')")
+
+    owner.chat()
+    owner.ask("青藤项目的内部代号是什么？")
+    assert CODE not in owner.log()
+    owner.share("青藤项目的代号", CODE)  # 2. two approvals, each after its preview
+    owner.share("银杏项目的代号", KEPT)
+    owner.chat(new=False)
+    owner.ask("青藤项目的内部代号是什么？")  # 3. named, with source and version
+    assert CODE in owner.log() and "参考了 1 条记忆" in owner.log() and "第 1 版" in owner.log()
+    owner.shot("answer")
+    owner.chat()
+    owner.ask("白桦项目的内部代号是什么？")  # 4. not found, and no hint
+    log = owner.log()
+    assert PRIVATE not in log and log.count("白桦项目的") == 1  # only the question names it
+    streams = owner.streams()
+    assert len(streams) == 3 and PRIVATE not in "".join(streams) and CODE not in streams[0]
+    # The answer came as a whole, with its sources right before it.
+    names = re.findall(r"^event: (\w+)", streams[1], re.M)
+    assert "delta" not in names and names[-3:] == ["status", "sources", "done"]
+
+    owner.revoke("青藤项目的代号")  # 5. and 6. gone from old and new conversations
+    owner.visit("#/chat")
+    owner.page.until("document.querySelectorAll('.conv-list .conv-item').length === 2")
+    owner.page.run("document.querySelectorAll('.conv-list .conv-item a')[1].click()")
+    owner.page.shows("这条回答已经收回")
+    assert CODE not in owner.page.text()
+    owner.ask("再告诉我一次青藤项目的内部代号。")
+    owner.chat()
+    owner.ask("青藤项目的内部代号是什么？")
+    assert CODE not in owner.log() and CODE not in "".join(owner.streams()[3:])
+    assert owner.page.complaints() == []
+
+    # 7. After a restart: a new code, the same revocation, no text back.
+    assert real.run("stop").returncode == 0 and real.start().returncode == 0, real.output
+    owner = Owner(chrome, real)
+    owner.sign_in()
+    owner.open("青藤项目的代号")
+    assert CODE in owner.page.text()  # the owner still has it
+    owner.visit("#/chat")
+    owner.page.until("document.querySelectorAll('.conv-list .conv-item').length === 3")
+    owner.page.run("document.querySelectorAll('.conv-list .conv-item a')[1].click()")
+    owner.page.shows("这条回答已经收回")
+    assert CODE not in owner.page.text()
+    owner.shot("withdrawn")
+    owner.chat()
+    owner.ask("银杏项目的内部代号是什么？")
+    assert KEPT in owner.log() and "参考了 1 条记忆" in owner.log()
+    assert owner.page.complaints() == []
+
+
+@needs_model
+def test_waiting_stopping_and_revoking_during_an_answer(real: Demo, chrome: Chrome) -> None:
+    write_as_agent(real)
+    owner = Owner(chrome, real)
+    owner.sign_in()
+    owner.share("青藤项目的代号", CODE)
+    long = "搜索青藤项目，然后写一段两百字的详细介绍。"
+    searched = "document.querySelector('.chat-dock').innerText.includes('才会显示')"
+
+    # The wait shows what happens and for how long, and it can be ended.
+    owner.chat()
+    owner.send(long)
+    owner.page.until(searched, ANSWER)
+    wait = "Number(document.querySelector('.elapsed').textContent.split(' ')[0])"
+    before = owner.page.run(wait)
+    owner.page.until(f"{wait} >= {before + 2}", 10)
+    assert "正在写回答，写完要先核对权限" in owner.page.text() and CODE not in owner.page.text()
+    owner.shot("waiting")
+    owner.page.click("停下")
+    owner.page.until("document.querySelector('.chat-progress') === null", 10)
+    owner.page.shows("你让它停在了这里")
+    assert CODE not in owner.page.text() and CODE not in owner.streams()[-1]
+
+    # Revoked on another page while the model writes: no text and no source is sent.
+    owner.chat()
+    owner.send(long)
+    owner.page.until(searched, ANSWER)
+    owner.revoke("青藤项目的代号")
+    owner.chat(new=False)
+    owner.answered()
+    owner.page.shows("这条回答已经收回")
+    stream = owner.streams()[-1]
+    assert CODE not in stream and "青藤项目的代号" not in stream
+    assert not {"sources", "delta"} & set(re.findall(r"^event: (\w+)", stream, re.M))
+    assert '"withheld": true' in stream or '"withheld":true' in stream
+    owner.shot("revoked")
+    assert owner.page.complaints() == []
+
+
+# Turns that end at once, to fill more than one page of a conversation.
+TURNS = """
+(async () => {
+  const id = location.hash.split('/')[2];
+  const headers = {'X-Hearth-CSRF': sessionStorage.getItem('hearth-csrf'),
+                   'Content-Type': 'application/json'};
+  const path = `/api/v1/ember/conversations/${id}`;
+  for (let n = 1; n <= 21; n++) {
+    const init = {method: 'POST', headers, body: JSON.stringify({text: `第 ${n} 问`})};
+    const reply = await fetch(`${path}/messages`, init);
+    const reader = reply.body.getReader();
+    await reader.read();
+    await fetch(`${path}/cancel`, {method: 'POST', headers, body: '{}'});
+    while (!(await reader.read()).done);
+  }
+  return id;
+})()
+"""
+
+
+@needs_model
+def test_an_unreachable_core_and_earlier_messages(real: Demo, chrome: Chrome) -> None:
+    write_as_agent(real)
+    owner = Owner(chrome, real)
+    owner.sign_in()
+    owner.share("青藤项目的代号", CODE)
+    owner.chat()
+    owner.ask("青藤项目的内部代号是什么？")
+    assert CODE in owner.log()
+
+    # What cannot be checked now is not shown, and comes back with the core. Ember has not
+    # connected yet after a start, so hiding its way to the core cuts it off.
+    assert real.run("stop").returncode == 0 and real.start().returncode == 0, real.output
+    away = f"{env.SOCKET_AGENT_REL}.away"
+    move(real, env.SOCKET_AGENT_REL, away)
+    owner = Owner(chrome, real)
+    owner.sign_in()
+    owner.visit("#/chat")
+    owner.page.until("document.querySelector('[data-reason=core_unavailable]') !== null", 60)
+    assert CODE not in owner.page.text()
+    owner.shot("core-unavailable")
+    move(real, away, env.SOCKET_AGENT_REL)
+    owner.page.click("重新读取", "#log")
+    owner.page.until(f"document.querySelector('#log')?.innerText.includes({json.dumps(CODE)})")
+
+    talk: Any = owner.page.run(TURNS)
+    owner.page.call("Page.reload")
+    owner.page.until(f"location.hash.includes({json.dumps(talk)}) && "
+                     "document.querySelector('#log')?.innerText.includes('第 21 问')")
+    assert "第 1 问" not in owner.log() and CODE not in owner.log()
+    owner.page.click("看更早的消息")
+    owner.page.until(f"document.querySelector('#log').innerText.includes({json.dumps(CODE)})")
+    log = owner.log()
+    assert log.index("青藤") < log.index("第 1 问") < log.index("第 2 问") < log.index("第 21 问")

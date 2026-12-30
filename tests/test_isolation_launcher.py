@@ -124,6 +124,23 @@ def test_everything_a_role_started_ends_with_it(layout: Path, ending: str) -> No
     assert env.destroy(layout)["status"] == "removed"
 
 
+def test_a_role_killed_before_it_began_is_reported_as_killed(layout: Path) -> None:
+    def kill(pid: int) -> None:
+        """Before it is told to go on. The kernel has closed its pipes once this returns."""
+        os.kill(pid, signal.SIGKILL)
+        os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+
+    status = env.run_role(layout, "core", ["/usr/bin/true"], on_started=kill)
+    assert status == 128 + signal.SIGKILL
+    assert env.run_role(layout, "core", ["/usr/bin/true"]) == 0
+
+
+def test_the_caller_gets_its_signal_handlers_back(layout: Path) -> None:
+    before = [signal.getsignal(number) for number in env.STOP_SIGNALS]
+    assert env.run_role(layout, "core", ["/usr/bin/true"]) == 0
+    assert [signal.getsignal(number) for number in env.STOP_SIGNALS] == before
+
+
 def test_destroy_removes_only_the_layout_its_manifest_names(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(env, "DESTROY_WAIT_SECONDS", 0.2)
     real, victim = tmp_path / "real", tmp_path / "victim"

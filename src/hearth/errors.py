@@ -15,6 +15,11 @@ MESSAGES = {
     " not have been made. Check the stored state before repeating it.",
     "unavailable": "The service cannot complete the request safely.",
     "internal_error": "The request failed.",
+    # Only from Ember.
+    "conversation_busy": "This conversation already has a message in progress.",
+    "core_unavailable": "The core could not be consulted. Nothing was answered without it.",
+    "model_unavailable": "The local model is not available.",
+    "timeout": "The answer took too long.",
 }
 
 

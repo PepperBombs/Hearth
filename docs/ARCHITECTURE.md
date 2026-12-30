@@ -12,15 +12,25 @@
 | `agent_service.py`、`owner_service.py` | Agent 与所有者各自可做的事 | 核心 |
 | `transfer.py`、`integration.py` | 导入比对、快照、对描述符调用适配器 | 核心 |
 | `client.py`、`mcp_server.py`、`owner_cli.py` | 薄客户端，不导入存储模块 | 客户端 |
+| `ember/agent.py`、`memory.py`、`store.py` | 工具循环、经 Agent 通道读取、只存引用的对话库 | Ember |
+| `ember/server.py`、`client.py`、`sockets.py` | 网关与 Ember 的接口，见 [EMBER_IPC](EMBER_IPC.md) | Ember |
+| `ember/inference.py`、`inference_cli.py`、`setup.py` | 推理服务的客户端、启动器和固定版本的安装 | Ember，推理服务，安装时 |
+| `web/app.py`、`login.py`、`static.py` | HTTP 入口的检查与路由、登录码与会话、静态文件，见 [WEB_API](WEB_API.md) | 网关 |
+| `web/owner.py`、`web/ember.py` | 所有者通道与 Ember 套接字的客户端 | 网关 |
+| `isolation/demo.py` | 启动、检查和停止全部服务，见 [DEMO](DEMO.md) | 监督进程 |
 | `adapters/` | 文件读写 | 核心，所有者命令只用其打开和发布文件的函数 |
 
 ```text
 hearth-owner ── owner.sock ─┐
                             ├→ hearth-core → 认证 → 授权 → 审计 → SQLite
 hearth-mcp ──── agent.sock ─┘        └ 串行关口：复核、审计、写出响应
+
+浏览器 ── 127.0.0.1 ── hearth-web ─┬─ owner.sock ──→ hearth-core
+                                   └─ ember.sock ──→ hearth-ember ─┬─ agent.sock ─────→ hearth-core
+                                                                   └─ inference.sock ─→ 本地模型
 ```
 
-**已实现。** 核心独占 SQLite，接口见 [IPC 契约](IPC.md)。每个连接一个线程，全部事务经过同一个串行关口，所有者优先。Phase 1 中 stdio 进程直接打开数据库的临时偏离已移除，没有回退路径。
+**已实现。** 核心独占 SQLite，接口见 [IPC 契约](IPC.md)。每个连接一个线程，全部事务经过同一个串行关口，所有者优先。Phase 1 中 stdio 进程直接打开数据库的临时偏离已移除，没有回退路径。Phase 2 的网关是所有者通道的又一个薄客户端，不自行判断权限。Ember 是普通 Agent，网关只交给它用户的文字和对话标识。
 
 **部分验证。** 核心以 `single-user` 或 `separated` 模式启动。分离模式把每个 Agent 绑定到一个 uid，绑定存于 `agent_uids` 表，由 `core.py` 在每个事务内核对。套接字模式、属组和对端 uid 按分离部署配置，已在用户命名空间内以不同 uid 验证。真实宿主账户下的部署未验证，条件见[决策 010](DECISIONS.md)。
 

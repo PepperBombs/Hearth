@@ -43,9 +43,12 @@ class CoreClient:
         self._wire: Wire | None = None
         self._sequence = 0
 
+    def is_connected(self) -> bool:
+        return self._wire is not None and not has_ended(self._wire.sock)
+
     def connect(self) -> None:
         """Open a connection and authenticate it, unless one is still usable."""
-        if self._wire is not None and not _has_ended(self._wire.sock):
+        if self.is_connected():
             return
         self.close()
         wire = Wire(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
@@ -123,7 +126,7 @@ def configured_core_uid() -> int | None:
     return int(value)
 
 
-def _has_ended(sock: socket.socket) -> bool:
+def has_ended(sock: socket.socket) -> bool:
     """Between calls the core sends nothing, so anything readable is the end."""
     poll = select.poll()
     poll.register(sock, select.POLLIN)

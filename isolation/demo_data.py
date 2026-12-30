@@ -1,0 +1,38 @@
+"""What the local demo starts with. All of it is made up and says so.
+
+Mostly English, with two Chinese items, so that Chinese search and mixed text can be tried.
+"""
+
+from __future__ import annotations
+
+NOTICE = "Synthetic sample, not a real record"
+AGENT = "notes-agent"  # writes claims and asks for access, so that both can be seen
+AGENT_PURPOSE = "project handover"
+SCOPE = "project:demo"
+
+# scope, kind, title, body, occurred_at; written by the owner
+OWNED = (
+    (SCOPE, "project_context", "Handover scope",
+     "The handover covers storage, backups and documentation. The person on duty signs off"
+     " each part.", "2026-12-21T10:00:00+08:00"),
+    (SCOPE, "goal", "January goal",
+     "Finish one recovery drill by the end of January and write down the steps.",
+     "2026-12-22T09:30:00+08:00"),
+    ("personal", "preference", "Afternoon tea", "Only oolong tea in the afternoon, no sugar.",
+     "2026-12-18T15:00:00+08:00"),
+    ("personal", "event", "借书", "向图书馆借了《园林植物图鉴》，1 月 12 日前归还。",
+     "2026-12-20T17:20:00+08:00"),
+    ("personal", "fact", "Spare key",
+     "The spare key is in the blue box on the second shelf of the bookcase.",
+     "2026-12-15T20:00:00+08:00"),
+)  # fmt: skip
+REQUESTED = "January goal"  # the agent asks to read this one
+
+# kind, title, body, assertion; written by the agent
+CLAIMED = (
+    ("decision", "Storage plan",
+     "The project decided to use local storage and no cloud database.", "agent_claim"),
+    ("project_context", "备份频率", "每天凌晨两点备份一次，保留七份。", "agent_claim"),
+    ("fact", "Launch date", "Judging by the progress, the launch may be in February.",
+     "inference"),
+)  # fmt: skip

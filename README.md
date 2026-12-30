@@ -4,7 +4,7 @@
 
 Hearth 是由个人拥有、可自托管的本地优先个人服务器项目。用户可以更换模型和 Agent，保留自己的数据、记忆、身份和应用。
 
-**当前为 Phase 1.5 开发版，仅限合成数据**。独立核心进程独占数据库，MCP 服务和所有者命令经两个受限 Unix 套接字访问它。没有 UI。核心与 Agent 用同一系统用户运行时，[Agent 仍可直接读取数据库](docs/SECURITY.md)。未收到 Hearth-Spaces.html。开源是目标，许可证待选。
+**当前为 Phase 2 开发版，仅限合成数据**。独立核心进程独占数据库，MCP 服务、所有者命令和本机网页入口经两个受限 Unix 套接字访问它。[本机演示](docs/DEMO.md)用一个命令启动。核心与 Agent 用同一系统用户运行时，[Agent 仍可直接读取数据库](docs/SECURITY.md)。未收到 Hearth-Spaces.html。开源是目标，许可证待选。
 
 ## 阅读顺序
 
@@ -12,10 +12,13 @@ Hearth 是由个人拥有、可自托管的本地优先个人服务器项目。�
 - [路线与验收](docs/ROADMAP.md) 列出下一步可复现的测试场景。
 - [架构](docs/ARCHITECTURE.md) 与 [安全](docs/SECURITY.md) 描述预期数据流和信任边界。
 - [IPC 契约](docs/IPC.md) 规定核心与客户端之间的接口。
+- [Ember 接口](docs/EMBER_IPC.md) 规定网关与 Ember 之间的接口，以及本地模型的安装和启动。
 - [隔离环境](docs/ISOLATION_ENV.md) 说明如何在用户命名空间中以不同 uid 运行核心、所有者命令和 Agent。
+- [网页接口](docs/WEB_API.md) 规定浏览器与本机网关之间的接口，供前端开发。
 - [数据适配器](docs/DATA_ADAPTERS.md) 说明 Markdown 扫描规则和包格式。
 - [决策](docs/DECISIONS.md) 区分约束、技术建议和实验结果，[调研](docs/RESEARCH.md) 提供依据。
 - [Phase 1.5 isolation environment](docs/ISOLATION_ENV.md) documents the unprivileged synthetic verification layout, socket contract assumptions, and permission-separation checks.
+- [本机演示](docs/DEMO.md) 说明如何启动、停止和查看。
 
 ## 安装与测试
 

@@ -37,6 +37,34 @@ Phase 0 已完成，Phase 1 与 1.5 的实现状态见各节末尾，其余阶�
 
 **未验证。** 真实宿主账户、实际的 Agent 产品和两个以上的 Agent。真实数据仍被禁止，见[决策 010](DECISIONS.md)。
 
+## Phase 2 · Ember 服务
+
+Ember 作为普通 Agent，用真实的本地模型检索获准的记忆并带来源回答，对话跨重启保留。接口见 [EMBER_IPC](EMBER_IPC.md)，取舍见[决策 020 至 024](DECISIONS.md)。
+
+`tests/test_ember_agent.py` 以真实核心和**替身模型**覆盖授权缺一、撤销、过期、删除、改动、生成中撤销、核心中断、重启与取消。`tests/test_ember_release.py` 核对撤销提交后没有新放行的文字，以及取消、出错和核心中断时不泄出扣住的内容。`tests/test_ember_service.py` 覆盖套接字、进程和安装校验。`tests/test_ember_real.py` 以真实模型、真实核心和各自的 uid 验收，须指明模型目录，否则显示跳过，按未验证计：
+
+```sh
+HEARTH_EMBER_MODEL_DIR=<模型目录> python -m pytest tests/test_ember_real.py -s
+```
+
+**未验证。** 真实宿主账户、其他架构、长时间运行、大量记忆下的检索质量，以及模型回答的正确率。
+
+## Phase 2 · 本机网页入口与演示
+
+网页网关把所有者通道和 Ember 接到浏览器，契约见 [WEB_API](WEB_API.md)，启动见 [DEMO](DEMO.md)，取舍见[决策 016 至 018](DECISIONS.md)。
+
+- `tests/test_web_gateway.py`：真实网关与核心，Ember 以替身代替，只验证协议。覆盖登录、两个秘密、来源检查、分页、分享、撤销、错误和断开。
+- `tests/test_web_browser.py`：真实的无界面 Chrome，验证 Cookie、标签页、CSP 和其他端口。使用最小页面，不是正式前端。
+- `tests/test_demo_page.py`：正式前端经真实 Chrome 走完七步、重启、等待与取消、生成期间撤销、核心不可用和较早的消息，由演示命令启动全部服务。除第一项外都需要真实模型。
+- `tests/test_demo.py`：以一个命令启动各自 uid 的真实服务，覆盖没有模型、重启、强行杀死、启动失败和中断的首次启动。
+- `tests/test_demo_real.py`：经网页入口用真实模型重做上述七步，A 是经 MCP 写入的示例 Agent，B 是 Ember。须指明模型目录，否则跳过，按未验证计。
+
+```sh
+HEARTH_EMBER_MODEL_DIR=<模型目录> python -m pytest tests/test_demo_real.py
+```
+
+**未验证。** 真实宿主账户、Chrome 以外的浏览器、长时间运行，以及从另一台电脑经 SSH 转发的实际使用。
+
 ## 后续里程碑
 
 | 阶段 | 最小验证 |

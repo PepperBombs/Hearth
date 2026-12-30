@@ -22,7 +22,7 @@ from tests.harness import require_namespaces
 from tests.namespaces import lacking
 
 REPO = Path(__file__).resolve().parents[1]
-IDENTITIES = "four_distinct_identities_and_separate_channel_groups"
+IDENTITIES = "six_distinct_identities_and_separate_channel_groups"
 
 # Written out again, so that nobody can relax isolation/ alone: kind, uid, gid, mode.
 LAYOUT = {
@@ -41,12 +41,24 @@ LAYOUT = {
     "agent_b_credential": ("file", 4, 4, 0o600),
     "owner_socket": ("socket", 1, 5, 0o660),
     "agent_socket": ("socket", 1, 6, 0o660),
+    "gateway_state_dir": ("dir", 2, 2, 0o700),
+    "ember_dir": ("dir", 7, 7, 0o700),
+    "ember_credential": ("file", 7, 7, 0o600),
+    "ember_state_dir": ("dir", 7, 7, 0o700),
+    "runtime_ember_dir": ("dir", 7, 9, 0o2750),
+    "runtime_inference_dir": ("dir", 8, 10, 0o2750),
+    "ember_socket": ("socket", 7, 9, 0o660),
+    "inference_socket": ("socket", 8, 10, 0o660),
 }
+IDS = {"core": 1, "owner": 2, "agent-a": 3, "agent-b": 4, "ember": 7, "inference": 8}
 MAPPING: dict[str, Any] = {
-    "inner_roles": {"core": 1, "owner": 2, "agent-a": 3, "agent-b": 4},
-    "inner_primary_gids": {"core": 1, "owner": 2, "agent-a": 3, "agent-b": 4},
-    "channel_gids": {"owner": 5, "agent": 6},
-    "supplementary_groups": {"core": [5, 6], "owner": [5], "agent-a": [6], "agent-b": [6]},
+    "inner_roles": IDS,
+    "inner_primary_gids": IDS,
+    "channel_gids": {"owner": 5, "agent": 6, "ember": 9, "inference": 10},
+    "supplementary_groups": {
+        "core": [5, 6], "owner": [5, 9], "agent-a": [6], "agent-b": [6],
+        "ember": [6, 10], "inference": [],
+    },
 }
 
 
@@ -141,7 +153,7 @@ def test_a_layout_that_could_not_be_finished_is_removed(
             os._exit(9)
         raise OSError(errno.EIO, "synthetic")
 
-    # The manifest comes last, so directories of all four users exist by then.
+    # The manifest comes last, so directories of all users exist by then.
     monkeypatch.setattr(env, "_write_manifest", broken)
     root = base / "run"
     result = env.verify_separation(root, keep=True)
@@ -245,10 +257,13 @@ def test_a_subordinate_range_may_name_the_user_by_number(tmp_path: Path) -> None
 
 
 def complete_layout() -> list[dict[str, Any]]:
-    outer = {role: 100000 + index for index, role in enumerate(("core", "owner", "a", "b"))}
+    names = {"core": 0, "owner": 1, "a": 2, "b": 3, "ember": 6, "inference": 7}
+    outer = {role: 100000 + index for role, index in names.items()}
     channels = {
         "owner": {"gid": 5, "outer_gid": 100004},
         "agent": {"gid": 6, "outer_gid": 100005},
+        "ember": {"gid": 9, "outer_gid": 100008},
+        "inference": {"gid": 10, "outer_gid": 100009},
     }
     actual = {**MAPPING, "outer_uids": outer, "outer_gids": outer, "channel_groups": channels}
     rows: list[dict[str, Any]] = [
@@ -283,7 +298,7 @@ def test_the_complete_layout_is_accepted_and_lists_every_required_check() -> Non
 def test_no_layout_check_sets_its_own_standard(name: str) -> None:
     """Every entry says ``ok``. Only the required values may decide."""
     number = [IDENTITIES, *LAYOUT].index(name)
-    other: dict[str, Any] = {"kind": "other", "uid": 9, "gid": 9, "mode": 0o777}
+    other: dict[str, Any] = {"kind": "other", "uid": 99, "gid": 99, "mode": 0o777}
     if name == IDENTITIES:
         other = {key: {**value, "agent-b": 3, "agent": 5} for key, value in MAPPING.items()}
     for field, value in other.items():
