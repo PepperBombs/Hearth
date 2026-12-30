@@ -19,6 +19,8 @@ class AuditContext:
     version: int | None = None
     purpose: str | None = None
     recipient: str | None = None
+    peer_uid: int | None = None
+    claimed_actor_id: str | None = None
 
     @property
     def principal_id(self) -> str:
@@ -39,8 +41,9 @@ class AuditContext:
     ) -> None:
         conn.execute(
             "INSERT INTO audit_events (occurred_at, request_id, actor_kind, actor_id, action,"
-            " memory_id, version, grant_id, purpose, recipient, result, reason)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " memory_id, version, grant_id, purpose, recipient, result, reason,"
+            " peer_uid, claimed_actor_id)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 self.occurred_at,
                 self.request_id,
@@ -54,5 +57,7 @@ class AuditContext:
                 self.recipient,
                 result,
                 reason,
+                self.peer_uid,
+                self.claimed_actor_id,
             ),
         )

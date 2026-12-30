@@ -33,8 +33,10 @@ def read_credential(path: Path) -> str:
             if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
                 raise CredentialFileError("credential file must be a private regular file (0600)")
             token = handle.read(256).strip()
-    except (OSError, UnicodeError):
-        raise CredentialFileError("credential file cannot be read") from None
+    except OSError as error:
+        raise CredentialFileError(f"credential file cannot be read: {error.strerror}") from None
+    except UnicodeError:
+        raise CredentialFileError("credential file cannot be read: not ASCII") from None
     if not token:
         raise CredentialFileError("credential file is empty")
     return token

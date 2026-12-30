@@ -16,6 +16,13 @@ Adapter functions, implemented outside the core:
 ``hearth.adapters.portable.read_bundle(source: Path) -> PortableSnapshot``
     Validates version, checksums, sizes and paths. Raises ``BundleError`` and
     returns nothing partial.
+
+The core receives open descriptors instead of paths and uses these entry points.
+They follow the same rules and never close the descriptor:
+
+``hearth.adapters.markdown.scan_fd(root_fd: int) -> Iterator[MarkdownRecord | ScanIssue]``
+``hearth.adapters.portable.write_bundle_fd(snapshot: PortableSnapshot, fd: int) -> None``
+``hearth.adapters.portable.read_bundle_fd(fd: int) -> PortableSnapshot``
 """
 
 from __future__ import annotations

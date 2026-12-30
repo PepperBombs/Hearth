@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -11,6 +12,7 @@ from hearth.agent_service import AgentService
 from hearth.errors import HearthError
 from hearth.owner_service import OwnerService, initialize
 from hearth.storage import Database
+from tests.harness import CoreProcess
 
 PURPOSE = "project handover"
 SCOPE = "project:hearth"
@@ -96,6 +98,12 @@ def error_code(call, *args, **kwargs) -> str:
 
 def decision(**changes) -> dict:
     return {"kind": "decision", "title": D_TITLE, "body": D_BODY, **changes}
+
+
+@pytest.fixture(autouse=True)
+def stop_started_processes() -> Iterator[None]:
+    yield
+    CoreProcess.kill_all()
 
 
 @pytest.fixture

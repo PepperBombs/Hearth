@@ -11,7 +11,7 @@ import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from pathlib import PurePath
+from pathlib import Path, PurePath
 
 from . import model, policy, search, transfer
 from .audit import AuditContext
@@ -28,6 +28,23 @@ from .core import (
 )
 from .errors import HearthError, Refusal
 from .storage import Database, format_time
+
+SEPARATED_NOTE = (
+    "An agent's credential is accepted only from the uid registered for that agent."
+    " File permissions and separate system users are still up to the deployment."
+)
+SINGLE_USER_NOTE = (
+    "No isolation: every process of this user can read the database and all credentials,"
+    " and any agent can use another's credential. Registered uids are not checked."
+)
+
+
+def _uid_map() -> list[str]:
+    try:
+        lines = Path("/proc/self/uid_map").read_text().splitlines()
+    except OSError:
+        return []
+    return [" ".join(line.split()) for line in lines]
 
 
 def initialize(database: Database, *, clock: Clock = utc_now) -> str:
@@ -74,11 +91,17 @@ class ApprovalPreview:
 
 class OwnerService(Service):
     principal_kind = "owner"
+    _refused_action = "owner.call"
 
     # -- agents, purposes and recipients ---------------------------------------
 
     def register_agent(
-        self, *, name: str, model_provider: str = "unknown", write_scopes: Iterable[str] = ()
+        self,
+        *,
+        name: str,
+        model_provider: str = "unknown",
+        write_scopes: Iterable[str] = (),
+        uid: int | None = None,
     ) -> dict[str, str]:
         """Create an agent identity. The token is returned once and never stored."""
         with self._operation("agent.register") as (conn, ctx):
@@ -95,6 +118,8 @@ class OwnerService(Service):
                 "INSERT INTO agent_write_scopes VALUES (?, ?)",
                 [(agent_id, model.scope(item)) for item in sorted(set(write_scopes))],
             )
+            if uid is not None:
+                self._bind(conn, ctx, agent_id, uid)
             token = issue_credential(conn, "agent", agent_id, ctx.occurred_at)
             ctx.recipient = f"agent:{agent_id}"
             ctx.record(conn, "allowed", "agent_registered")
@@ -112,9 +137,58 @@ class OwnerService(Service):
         with self._operation("agent.disable") as (conn, ctx):
             self._agent(conn, ctx, agent_id)
             conn.execute("UPDATE agents SET status = 'disabled' WHERE agent_id = ?", (agent_id,))
+            conn.execute("DELETE FROM agent_uids WHERE agent_id = ?", (agent_id,))
             self._revoke_credentials(conn, ctx, agent_id)
             self._bump_epoch(conn, agent_id)
             ctx.record(conn, "allowed", "agent_disabled")
+
+    def bind_agent(self, agent_id: str, uid: int) -> None:
+        """Register the only uid this agent may connect from, replacing any other.
+
+        Sessions the agent has open end, even if the uid stays the same.
+        """
+        with self._operation("agent.bind_uid") as (conn, ctx):
+            self._agent(conn, ctx, agent_id)
+            self._bind(conn, ctx, agent_id, uid)
+            self._bump_epoch(conn, agent_id)
+            ctx.record(conn, "allowed", "agent_uid_registered")
+
+    def unbind_agent(self, agent_id: str) -> None:
+        """Without a uid, the agent is refused by a core in separated mode."""
+        with self._operation("agent.unbind_uid") as (conn, ctx):
+            self._agent(conn, ctx, agent_id)
+            removed = conn.execute("DELETE FROM agent_uids WHERE agent_id = ?", (agent_id,))
+            if removed.rowcount == 0:
+                raise Refusal("not_found", "agent_uid_not_registered")
+            self._bump_epoch(conn, agent_id)
+            ctx.record(conn, "allowed", "agent_uid_removed")
+
+    @staticmethod
+    def _bind(conn: sqlite3.Connection, ctx: AuditContext, agent_id: str, uid: int) -> None:
+        model.require(type(uid) is int and 0 <= uid <= model.MAX_UID)
+        if conn.execute(
+            "SELECT 1 FROM agent_uids WHERE uid = ? AND agent_id != ?", (uid, agent_id)
+        ).fetchone():
+            raise Refusal("conflict", "uid_registered_for_another_agent")
+        conn.execute(
+            # Only this agent's own row may give way; a taken uid still fails.
+            "INSERT INTO agent_uids VALUES (?, ?, ?, ?) ON CONFLICT (agent_id) DO UPDATE SET"
+            " uid = excluded.uid, binding_id = excluded.binding_id,"
+            " registered_at = excluded.registered_at",
+            (agent_id, uid, model.new_id("bnd"), ctx.occurred_at),
+        )
+
+    def status(self) -> dict[str, object]:
+        """How this core tells agents apart, and what that is worth."""
+        with self._operation("core.status") as (conn, ctx):
+            ctx.record(conn, "allowed", "owner_access")
+        return {
+            "mode": "separated" if self._separated else "single-user",
+            "agent_uid_required": self._separated,
+            "agents_isolated_from_each_other": self._separated,
+            "note": SEPARATED_NOTE if self._separated else SINGLE_USER_NOTE,
+            "uid_namespace": {"of": "the core process", "uid_map": _uid_map()},
+        }
 
     def set_model_provider(self, agent_id: str, model_provider: str) -> None:
         """Change who sits behind an agent. Existing grants do not follow."""
@@ -132,7 +206,8 @@ class OwnerService(Service):
         with self._operation("agent.list") as (conn, ctx):
             ctx.record(conn, "allowed", "owner_access")
             rows = conn.execute(
-                "SELECT agent_id, name, status, model_provider FROM agents ORDER BY agent_id"
+                "SELECT agent_id, name, status, model_provider, uid"
+                " FROM agents LEFT JOIN agent_uids USING (agent_id) ORDER BY agent_id"
             ).fetchall()
             return [dict(row) for row in rows]
 
@@ -422,10 +497,13 @@ class OwnerService(Service):
             return preview
 
     def approve_grant(self, preview: ApprovalPreview) -> str:
+        return self.approve_proposal(preview.proposal, preview.digest)
+
+    def approve_proposal(self, proposal: GrantProposal, digest: str) -> str:
         """Create the grant, only if everything still matches what was shown."""
         with self._operation("grant.approve") as (conn, ctx):
-            current = self._preview(conn, ctx, preview.proposal)
-            if current.digest != preview.digest:
+            current = self._preview(conn, ctx, proposal)
+            if current.digest != digest:
                 raise Refusal("conflict", "changed_since_preview")
             proposal = current.proposal
             if proposal.access_request_id is not None:

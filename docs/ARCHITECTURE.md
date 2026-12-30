@@ -1,21 +1,32 @@
 # 架构
 
-本文是设计建议。Phase 1 已实现的部分与差异如下，其余尚未实现。
+本文是设计建议。Phase 1 与 1.5 已实现的部分与差异如下，其余尚未实现。
 
-| 模块 | 职责 |
-| --- | --- |
-| `contracts.py` | 与文件适配器共享的类型 |
-| `storage.py`、`migrations/` | 连接、写事务和结构迁移 |
-| `core.py`、`policy.py`、`audit.py` | 认证、授权判定、审计 |
-| `agent_service.py`、`mcp_server.py` | Agent 可做的事与 stdio 工具 |
-| `owner_service.py`、`owner_cli.py` | 批准、撤销、确认、删除等所有者操作 |
-| `transfer.py`、`integration.py`、`adapters/` | 导入比对、快照与文件读写 |
+| 模块 | 职责 | 进程 |
+| --- | --- | --- |
+| `contracts.py`、`protocol.py`、`methods.py`、`wire.py` | 共享类型、帧、方法允许清单、描述符收发 | 两侧 |
+| `core_cli.py`、`runtime.py`、`server.py` | 启动、锁、目录检查、连接与关停 | 核心 |
+| `gate.py`、`dispatch.py` | 串行关口，参数校验与方法分派 | 核心 |
+| `storage.py`、`migrations/` | 连接、写事务和结构迁移 | 核心 |
+| `core.py`、`policy.py`、`audit.py` | 认证、授权判定、审计 | 核心 |
+| `agent_service.py`、`owner_service.py` | Agent 与所有者各自可做的事 | 核心 |
+| `transfer.py`、`integration.py` | 导入比对、快照、对描述符调用适配器 | 核心 |
+| `client.py`、`mcp_server.py`、`owner_cli.py` | 薄客户端，不导入存储模块 | 客户端 |
+| `adapters/` | 文件读写 | 核心，所有者命令只用其打开和发布文件的函数 |
 
-**临时偏离。** 目前每个 stdio 进程直接打开数据库，没有经受限 IPC 访问独立核心，只靠 SQLite 写锁串行化。这一偏离仅为用合成数据验证而接受，不是目标架构。接入任何真实数据前，必须改为独立核心进程、受限 IPC 和操作系统权限隔离，条件见[决策 010](DECISIONS.md)。**这些尚未实现。**
+```text
+hearth-owner ── owner.sock ─┐
+                            ├→ hearth-core → 认证 → 授权 → 审计 → SQLite
+hearth-mcp ──── agent.sock ─┘        └ 串行关口：复核、审计、写出响应
+```
+
+**已实现。** 核心独占 SQLite，接口见 [IPC 契约](IPC.md)。每个连接一个线程，全部事务经过同一个串行关口，所有者优先。Phase 1 中 stdio 进程直接打开数据库的临时偏离已移除，没有回退路径。
+
+**部分验证。** 核心以 `single-user` 或 `separated` 模式启动。分离模式把每个 Agent 绑定到一个 uid，绑定存于 `agent_uids` 表，由 `core.py` 在每个事务内核对。套接字模式、属组和对端 uid 按分离部署配置，已在用户命名空间内以不同 uid 验证。真实宿主账户下的部署未验证，条件见[决策 010](DECISIONS.md)。
 
 其他差异：未实现幂等键、置信度、敏感级、记忆有效期、同步游标和附件。没有索引或其他衍生数据。
 
-先用模块化单体，一套核心用例服务统一执行策略。数据和审计能在同一本地事务中落盘。非可信代码在单体之外运行。只有出现资源争用或独立故障域需求才考虑拆分服务。
+以下为目标设计。先用模块化单体，一套核心用例服务统一执行策略。数据和审计能在同一本地事务中落盘。非可信代码在单体之外运行。只有出现资源争用或独立故障域需求才考虑拆分服务。
 
 ```text
 Owner UI ── trusted approval ─┐

@@ -7,7 +7,6 @@ import hashlib
 import json
 import sqlite3
 from dataclasses import dataclass
-from typing import NoReturn
 
 from . import model, policy, search
 from .audit import AuditContext
@@ -50,6 +49,7 @@ def _field_values(
 
 class AgentService(Service):
     principal_kind = "agent"
+    _refused_action = "tool.call"
 
     # -- writing -----------------------------------------------------------
 
@@ -442,19 +442,6 @@ class AgentService(Service):
                 "access_request_id": access_request_id,
                 "status": "recorded",
             }
-
-    # -- transport hooks ---------------------------------------------------------
-
-    def reject(self, code: str, reason: str) -> NoReturn:
-        """Audit a call that the transport refused before it reached a use case."""
-        with self._operation("tool.call"):
-            raise Refusal(code, reason)
-        raise AssertionError("a refusal always raises")
-
-    def check(self) -> None:
-        """Fail unless the credential, policy store and audit log are usable."""
-        with self._operation("session.start") as (conn, ctx):
-            ctx.record(conn, "allowed", "authenticated")
 
 
 def _encode_cursor(offset: int, digest: str) -> str:
