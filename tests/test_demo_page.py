@@ -74,10 +74,10 @@ class Owner:
 
     def sign_in(self) -> None:
         assert self.demo.run("login-code").returncode == 0, self.demo.output
-        found = re.search(r"Login code  (\S+)", self.demo.output)
+        found = re.search(r"Sign-in code  (\S+)", self.demo.output)
         assert found, self.demo.output
         self.page.type("#login-code", found[1])
-        self.page.click("登录")
+        self.page.click("Sign in")
         self.page.until("document.querySelectorAll('.row').length > 0")
 
     def rows(self) -> list[str]:
@@ -104,11 +104,11 @@ class Owner:
     def approve(self, number: int, body: str) -> None:
         self.page.until(
             "document.querySelector('#sheet.official')?.innerText"
-            f".includes('这是第 {number} 项')"
+            f".includes('this is number {number}')"
         )
         shown = str(self.page.run("document.querySelector('#sheet').innerText"))
-        assert body in shown and "用途" in shown and "有效期" in shown
-        self.page.click("批准这一项", "#sheet")
+        assert body in shown and "ember chat" in shown
+        self.page.click("Approve", "#sheet")
 
     def tab(self, name: str) -> None:
         """A tab of My data; its label may end with a number."""
@@ -120,23 +120,23 @@ class Owner:
 
     def share(self, title: str, body: str) -> None:
         self.open(title)
-        self.page.click("分享", ".detail")
-        self.page.click("下一步：看预览", "#sheet")
+        self.page.click("Share", ".detail")
+        self.page.click("Next: preview", "#sheet")
         self.approve(1, body)
         self.approve(2, body)
-        self.page.shows("到期前随时可以撤销")
+        self.page.shows("You can stop sharing at any time")
 
     def revoke(self, title: str) -> None:
         self.open(title)
-        self.page.click("撤销", ".detail")
-        self.page.click("撤销", "#sheet")
-        self.page.shows("已撤销。")
+        self.page.click("Stop sharing", ".detail")
+        self.page.click("Stop sharing", "#sheet")
+        self.page.shows("Sharing stopped.")
 
     def chat(self, new: bool = True) -> None:
         self.visit("#/chat")
         self.page.until("document.querySelector('#chat-input') !== null")
         if new:
-            self.page.click("新对话")
+            self.page.click("New chat")
 
     def log(self) -> str:
         return str(self.page.run("document.querySelector('#log').innerText"))
@@ -173,27 +173,27 @@ def test_the_page_before_any_model_is_there(place: Demo, chrome: Chrome) -> None
     titles = [row[2] for row in demo_data.OWNED] + [row[1] for row in demo_data.CLAIMED]
     assert all(title in shown for title in titles)
 
-    owner.share("喝茶", "下午只喝乌龙茶")
-    owner.revoke("喝茶")
+    owner.share("Afternoon tea", "Only oolong tea")
+    owner.revoke("Afternoon tea")
     owner.visit("#/data")
-    owner.tab("待批准")
+    owner.tab("Requests")
     owner.page.until("document.querySelectorAll('.row').length === 1")
     owner.page.run("document.querySelector('.row').click()")
-    owner.page.click("看预览并批准", ".detail")
+    owner.page.click("Review and approve", ".detail")
     owner.page.until("document.querySelector('#sheet.official') !== null")
-    owner.page.click("批准这一项", "#sheet")
-    owner.page.shows("可以随时撤销")
+    owner.page.click("Approve", "#sheet")
+    owner.page.shows("You can stop sharing at any time")
 
-    owner.tab("授权")
+    owner.tab("Sharing")
     owner.page.until("document.querySelectorAll('.row').length === 3")
-    assert sorted(row.count("已撤销") > 0 for row in owner.rows()) == [False, True, True]
-    owner.tab("访问记录")
-    owner.page.until("document.querySelector('#rows').innerText.includes('撤销了一项授权')")
+    assert sorted(row.count("Stopped") > 0 for row in owner.rows()) == [False, True, True]
+    owner.tab("Activity")
+    owner.page.until("document.querySelector('#rows').innerText.includes('stopped sharing')")
     shown = owner.page.run("document.querySelector('#rows').innerText")
     assert not re.search(r"\b(memory|grant|access|agent|provider|purpose|owner)\.\w", shown), shown
 
     owner.visit("#/chat")
-    owner.page.shows("还没有放入模型文件")
+    owner.page.shows("There is no model file yet")
     assert owner.page.run("document.querySelector('.send').disabled") is True
     assert owner.page.complaints() == []
 
@@ -219,9 +219,9 @@ def test_the_seven_steps_in_the_page(real: Demo, chrome: Chrome) -> None:
     write_as_agent(real)  # 1. the agent writes two claims and cannot read them back
     owner = Owner(chrome, real)
     owner.sign_in()
-    owner.page.click("新建一条记忆")
+    owner.page.click("Add a memory")
     owner.page.run(
-        "(() => { const [title, body, scope] = ['标题', '正文', '分类'].map(name =>"
+        "(() => { const [title, body, scope] = ['Title', 'Text', 'Category'].map(name =>"
         " [...document.querySelectorAll('#sheet label')]"
         ".find(e => e.innerText.startsWith(name)).querySelector('input, textarea'));"
         f" title.value = '白桦项目的代号'; body.value = '白桦项目的内部代号是“{PRIVATE}”。';"
@@ -229,7 +229,7 @@ def test_the_seven_steps_in_the_page(real: Demo, chrome: Chrome) -> None:
         " for (const e of [title, body, scope])"
         " e.dispatchEvent(new Event('input', {bubbles: true})); })()"
     )
-    owner.page.click("保存", "#sheet")
+    owner.page.click("Save", "#sheet")
     owner.page.until("document.querySelector('.doc')?.innerText.includes('白桦')")
 
     owner.chat()
@@ -239,7 +239,8 @@ def test_the_seven_steps_in_the_page(real: Demo, chrome: Chrome) -> None:
     owner.share("银杏项目的代号", KEPT)
     owner.chat(new=False)
     owner.ask("青藤项目的内部代号是什么？")  # 3. named, with source and version
-    assert CODE in owner.log() and "参考了 1 条记忆" in owner.log() and "第 1 版" in owner.log()
+    log = owner.log()
+    assert CODE in log and "Based on 1 memory" in log and "Version 1" in log
     owner.shot("answer")
     owner.chat()
     owner.ask("白桦项目的内部代号是什么？")  # 4. not found, and no hint
@@ -255,7 +256,7 @@ def test_the_seven_steps_in_the_page(real: Demo, chrome: Chrome) -> None:
     owner.visit("#/chat")
     owner.page.until("document.querySelectorAll('.conv-list .conv-item').length === 2")
     owner.page.run("document.querySelectorAll('.conv-list .conv-item a')[1].click()")
-    owner.page.shows("这条回答已经收回")
+    owner.page.shows("This answer was withdrawn")
     assert CODE not in owner.page.text()
     owner.ask("再告诉我一次青藤项目的内部代号。")
     owner.chat()
@@ -272,12 +273,12 @@ def test_the_seven_steps_in_the_page(real: Demo, chrome: Chrome) -> None:
     owner.visit("#/chat")
     owner.page.until("document.querySelectorAll('.conv-list .conv-item').length === 3")
     owner.page.run("document.querySelectorAll('.conv-list .conv-item a')[1].click()")
-    owner.page.shows("这条回答已经收回")
+    owner.page.shows("This answer was withdrawn")
     assert CODE not in owner.page.text()
     owner.shot("withdrawn")
     owner.chat()
     owner.ask("银杏项目的内部代号是什么？")
-    assert KEPT in owner.log() and "参考了 1 条记忆" in owner.log()
+    assert KEPT in owner.log() and "Based on 1 memory" in owner.log()
     assert owner.page.complaints() == []
 
 
@@ -288,7 +289,7 @@ def test_waiting_stopping_and_revoking_during_an_answer(real: Demo, chrome: Chro
     owner.sign_in()
     owner.share("青藤项目的代号", CODE)
     long = "搜索青藤项目，然后写一段两百字的详细介绍。"
-    searched = "document.querySelector('.chat-dock').innerText.includes('才会显示')"
+    searched = "document.querySelector('.chat-dock').innerText.includes('appears all at once')"
 
     # The wait shows what happens and for how long, and it can be ended.
     owner.chat()
@@ -297,11 +298,12 @@ def test_waiting_stopping_and_revoking_during_an_answer(real: Demo, chrome: Chro
     wait = "Number(document.querySelector('.elapsed').textContent.split(' ')[0])"
     before = owner.page.run(wait)
     owner.page.until(f"{wait} >= {before + 2}", 10)
-    assert "正在写回答，写完要先核对权限" in owner.page.text() and CODE not in owner.page.text()
+    shown = owner.page.text()
+    assert "Writing, then checking permissions" in shown and CODE not in shown
     owner.shot("waiting")
-    owner.page.click("停下")
+    owner.page.click("Stop")
     owner.page.until("document.querySelector('.chat-progress') === null", 10)
-    owner.page.shows("你让它停在了这里")
+    owner.page.shows("You stopped it here")
     assert CODE not in owner.page.text() and CODE not in owner.streams()[-1]
 
     # Revoked on another page while the model writes: no text and no source is sent.
@@ -311,7 +313,7 @@ def test_waiting_stopping_and_revoking_during_an_answer(real: Demo, chrome: Chro
     owner.revoke("青藤项目的代号")
     owner.chat(new=False)
     owner.answered()
-    owner.page.shows("这条回答已经收回")
+    owner.page.shows("This answer was withdrawn")
     stream = owner.streams()[-1]
     assert CODE not in stream and "青藤项目的代号" not in stream
     assert not {"sources", "delta"} & set(re.findall(r"^event: (\w+)", stream, re.M))
@@ -362,7 +364,7 @@ def test_an_unreachable_core_and_earlier_messages(real: Demo, chrome: Chrome) ->
     assert CODE not in owner.page.text()
     owner.shot("core-unavailable")
     move(real, away, env.SOCKET_AGENT_REL)
-    owner.page.click("重新读取", "#log")
+    owner.page.click("Reload", "#log")
     owner.page.until(f"document.querySelector('#log')?.innerText.includes({json.dumps(CODE)})")
 
     talk: Any = owner.page.run(TURNS)
@@ -370,7 +372,11 @@ def test_an_unreachable_core_and_earlier_messages(real: Demo, chrome: Chrome) ->
     owner.page.until(f"location.hash.includes({json.dumps(talk)}) && "
                      "document.querySelector('#log')?.innerText.includes('第 21 问')")
     assert "第 1 问" not in owner.log() and CODE not in owner.log()
-    owner.page.click("看更早的消息")
-    owner.page.until(f"document.querySelector('#log').innerText.includes({json.dumps(CODE)})")
+    # The page may still be reading the conversation again, which drops a first click.
+    owner.page.until(
+        "(() => { [...document.querySelectorAll('#log button')]"
+        ".find(e => e.innerText.trim() === 'Show earlier messages' && !e.disabled)?.click();"
+        f" return document.querySelector('#log').innerText.includes({json.dumps(CODE)}); }})()"
+    )
     log = owner.log()
     assert log.index("青藤") < log.index("第 1 问") < log.index("第 2 问") < log.index("第 21 问")

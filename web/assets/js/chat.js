@@ -55,13 +55,16 @@ export function renderChat(view, ctx) {
   });
   const send = h('button', { class: 'send', type: 'submit', 'aria-label': 'Send', title: 'Send' }, icon('up'));
   view.append(h('div', { class: 'chat-shell' }, side, h('div', { class: 'log-wrap' }, head, log,
-    h('div', { class: 'talk' }, dock, h('form', { class: 'composer', onsubmit: (e) => { e.preventDefault(); ask(); } }, input, send)))));
+    h('div', { class: 'talk', onmousedown: keepFocus }, dock, h('form', { class: 'composer', onsubmit: (e) => { e.preventDefault(); ask(); } }, input, send)))));
   mount = { ctx, view, rows, head, log, dock, input, send };
   core = status()?.core.available;
   ticking = setInterval(tick, 1000);
   loadList();
   openRoute(ctx.route.id);
 }
+// On a phone the bottom bar returns when the input loses focus and moves these buttons away from
+// under the pointer before the click counts.
+function keepFocus(e) { if (e.target.closest('button')) e.preventDefault(); }
 export function routeChat(id) { openRoute(id); }
 
 function openRoute(id) {
@@ -276,16 +279,16 @@ function progress(turn) {
   if (turn.cancelling) return 'Stopping';
   return {
     '': 'Contacting Ember', queued: 'Waiting in line', loading_model: 'Loading the model', searching: 'Searching the memories you shared',
-    generating: searched(turn) && !turn.text ? 'Writing the answer, then checking permissions' : 'Writing the answer', checking: 'Answer written, checking permissions',
+    generating: searched(turn) && !turn.text ? 'Writing, then checking permissions' : 'Writing the answer', checking: 'Checking permissions',
   }[turn.status] || 'Working';
 }
+// One short line at most: on a small phone the panel must leave the chat visible.
 function explain(turn, seconds) {
-  const lines = [...turn.tools.values()].map((t) => (t.tool !== 'memory_search' ? null
-    : t.state === 'failed' ? (t.error === 'core_unavailable' ? 'The search failed: the core service isn’t running.' : 'The search failed this time.')
-      : t.state === 'finished' ? 'Searched the memories you shared.' : null)).filter(Boolean);
-  if (searched(turn) && !turn.text) lines.push('An answer that uses memories isn’t shown while it’s being written. It appears once it’s finished and Ember is confirmed to still have access to those memories.');
-  if (seconds >= 8 && !turn.text) lines.push('The model runs on this computer, so this can take tens of seconds.');
-  return [...new Set(lines)];
+  const failed = [...turn.tools.values()].find((t) => t.state === 'failed');
+  if (failed) return failed.error === 'core_unavailable' ? 'The search failed: the core service isn’t running.' : 'The search failed this time.';
+  if (turn.text) return '';
+  if (searched(turn)) return 'An answer based on memories appears all at once.';
+  return seconds >= 8 ? 'The model runs on this computer, so this takes a while.' : '';
 }
 
 const elapsed = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`);
@@ -321,7 +324,7 @@ function paintHead() {
   const known = ui.id && ui.id !== NEW && !(ui.error && is(ui.error, 'not_found'));
   mount.head.replaceChildren(
     iconBtn('menu', 'Open menu', mount.ctx.openDrawer, { class: 'icon hand' }),
-    h('div', { class: 'who' }, h('h1', { tabindex: -1 }, title), h('small', { class: 'who-sub' }, 'Ember only sees memories you share with it')),
+    h('div', { class: 'who' }, h('h1', { tabindex: -1 }, title), h('small', { class: 'who-sub' }, 'Sees only what you share')),
     iconBtn('side', 'All chats', () => sheet('All chats', convRows(), ends(button('Close', shutSheet), button('New chat', () => { shutSheet(); go(NEW); }, 'go1'))), { class: 'icon conv-toggle' }),
     known ? iconBtn('trash', 'Delete this chat', remove) : '');
 }
@@ -405,7 +408,7 @@ function paintDock() {
   if (turn) {
     const s = Math.floor((Date.now() - turn.started) / 1000);
     out.push(h('div', { class: 'chat-progress' }, h('div', { class: 'wait', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
-      h('div', { class: 'grow' }, h('p', {}, h('strong', {}, progress(turn)), ' ', h('span', { class: 'elapsed num', 'aria-hidden': 'true' }, elapsed(s))), explain(turn, s).map((t) => h('p', { class: 'chat-tool' }, t))),
+      h('div', { class: 'grow' }, h('p', {}, h('strong', {}, progress(turn)), ' ', h('span', { class: 'elapsed num', 'aria-hidden': 'true' }, elapsed(s))), explain(turn, s) && h('p', { class: 'chat-tool' }, explain(turn, s))),
       button(turn.cancelling ? 'Stopping…' : 'Stop', stop, '', { disabled: turn.cancelling })));
   } else {
     if (ui.turn) out.push(h('div', { class: 'chat-progress' }, h('p', { class: 'grow' }, 'Ember is answering in another chat.'), button('Go there', () => go(ui.turn.id))));

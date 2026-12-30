@@ -1,7 +1,9 @@
 /* Additional states for the real frontend. The base tokens and layout come from
    prototypes/Hearth-Spaces-V2.html (kept untouched). */
-/* English first, then Chinese for titles, text and messages written in it. */
-:root { --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; }
+/* system-ui comes last: some Linux browsers answer it with a monospaced font for medium weights.
+   A Latin font must come before the Chinese ones, which draw ’ and “ ” a full character wide.
+   Chinese fonts serve titles, text and messages written in Chinese. */
+:root { --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", Ubuntu, Cantarell, "Liberation Sans", "DejaVu Sans", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif; }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ter); flex: none; display: inline-block; }
 .status-dot.ok { background: var(--green); }
 .status-dot.bad { background: var(--danger); }
@@ -238,3 +240,10 @@ body.login-mode .view { background: var(--ground); }
 .form select { min-height: 44px; }
 .props > div, .official dl > div { grid-template-columns: 6.5em minmax(0, 1fr); }
 @media (min-width: 760px) { .facet { grid-template-columns: 5em 1fr; } }
+@media (max-width: 759px) { .props .link { display: inline-flex; align-items: center; min-height: 44px; margin: -10px 0; } }
+.doc > .chat-error { margin-top: 12px; }
+@media (max-width: 759px) {
+  .chat-progress .wait { display: none; }
+  .ref .badge { grid-column: 2; justify-self: start; }
+}
+@media (max-width: 359px) { .tabs { padding-left: 10px; padding-right: 10px; } .tab { padding: 0 7px; font-size: var(--t13); } }

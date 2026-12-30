@@ -120,7 +120,7 @@ def _parser() -> argparse.ArgumentParser:
         serve.add_argument(
             name, type=_path, default=value, required=value is None, help=f"or {variable}"
         )
-    login = commands.add_parser("login-code", help="print a new single-use login code")
+    login = commands.add_parser("login-code", help="print a new single-use sign-in code")
     login.set_defaults(run=_login_code)
     for sub in (serve, login):
         sub.add_argument("--state-dir", type=_path, required=True, help="private, mode 0700")

@@ -24,13 +24,13 @@ python3.11 -m venv .venv && .venv/bin/pip install -e .
 | --- | --- |
 | `./hearth-demo start` | 在后台启动全部服务，就绪后打印地址和登录码 |
 | `./hearth-demo status` | 逐个询问各服务。全部正常时退出码为 0，部分不可用为 1，未运行为 3。`--json` 供程序读取 |
-| `./hearth-demo login-code` | 签发新登录码，用于新标签页，不影响已登录的标签页 |
+| `./hearth-demo login-code` | 签发新登录码（页面上的 “Sign-in code”），用于新标签页，不影响已登录的标签页 |
 | `./hearth-demo stop` | 停止全部服务，确认没有遗留进程。数据保留 |
 | `./hearth-demo reset --yes` | 删除演示数据，下次启动重新生成 |
 
-选项：`--home <目录>` 写在命令名**之前**，指定数据目录，每个命令都要带。`start` 另有 `--port`、`--web-dir` 和 `--model-dir`。默认端口是 8790，以避免与本机其他服务冲突。
+选项：`--home <目录>` 写在命令名**之前**，指定数据目录，每个命令都要带。`start` 另有 `--port`、`--web-dir` 和 `--model-dir`。默认端口是 8790，不用常见的 8787，它可能已被其他程序占用。
 
-启动约 10 秒，有模型时约 30 秒。登录码只能用一次，10 分钟内有效。刷新页面不用重新登录，新标签页要用 `login-code` 另取一个。
+第一次启动约 15 秒，机器繁忙时更久。登录码只能用一次，10 分钟内有效。刷新页面不用重新登录，新标签页要用 `login-code` 另取一个。
 
 ## 从自己的电脑打开
 
@@ -43,39 +43,43 @@ python3.11 -m venv .venv && .venv/bin/pip install -e .
    ssh -N -L 127.0.0.1:8790:127.0.0.1:8790 <用户>@<主机>
    ```
 
-3. 在自己电脑的浏览器打开 `http://127.0.0.1:8790`，输入登录码。
-4. 看完后在页面退出，在第 2 步的终端按 Ctrl-C，再在主机上执行 `./hearth-demo stop`。
+3. 在自己电脑的浏览器打开 `http://127.0.0.1:8790`，在 “Sign-in code” 中输入登录码，点 “Sign in”。
+4. 看完后在页面的 “Settings” 中点 “Sign out”，在第 2 步的终端按 Ctrl-C，再在主机上执行 `./hearth-demo stop`。
 
 两端的端口必须相同，否则网关按 Host 检查拒绝。若自己电脑的 8790 已被占用，用 `start --port <端口>` 换一个，转发命令中的两处同时改。登录码等同于所有者权限，不要转发给别人或写进文档。
 
 ## 在页面上走一遍七个步骤
 
-按[路线](ROADMAP.md)的七步，使用预置的合成数据。模型的措辞每次不同，**加粗**的结果必须成立。先执行 `./hearth-demo reset --yes`（会删除演示数据）和 `./hearth-demo start`，可得到同样的起点。
+按[路线](ROADMAP.md)的七步，使用预置的合成数据。界面是英文，下面引用页面上的原文。模型的措辞每次不同，**加粗**的结果必须成立。要得到同样的起点，用一个新的 `--home`，或先 `reset --yes`（会永久删除演示数据）。
 
-1. 登录后停在“我的数据”，能看到八条合成记忆。“存储方案”是示例 Agent `notes-agent` 写的，标为“AI 助手说的”。“备用钥匙”是所有者自己的。
-2. 打开“聊天”，问“存储方案是什么？”。**回答不含“本地存储”，也没有来源。**
-3. 回到“我的数据”，打开“存储方案”，点“分享”，再点“下一步：看预览”。两项预览都写明内容、接收者、用途和到期时间，各点一次“批准这一项”。
-4. 回到聊天再问一次。等待时有进度和秒数，**回答整段出现，下方列出来源“存储方案”第 1 版**。
-5. 点“新对话”，问“备用钥匙放在哪里？”。**回答不含“书架”或“蓝色盒子”，也不透露有这条记忆。** 来源可能列出已分享的其他记忆，因为搜索按词匹配，但不会有“备用钥匙”。
-6. 在“存储方案”页点“撤销”并确认，回到第一个对话。**原来的回答变成“这条回答已经收回”**。在旧对话和新对话中再问，**都不含内容和来源**。
-7. 执行 `./hearth-demo stop`，再执行 `./hearth-demo start`，用新登录码登录。**“存储方案”仍在，授权仍为“已撤销”，旧回答仍是收回状态**。“访问记录”中有分享、读取、撤销和被拒绝的读取。
+1. 登录后停在 “My Data”，能看到八条合成记忆。“Storage plan” 是示例 Agent `notes-agent` 写的，标为 “Said by an agent”。“Spare key” 是所有者自己的。
+2. 打开 “Chat”，问 `What did the project decide about storage?`。**回答不含 “local storage”，也没有来源。**
+3. 回到 “My Data”，打开 “Storage plan”，点 “Share”，再点 “Next: preview”。两项预览都写明内容、接收者、用途和到期时间，各点一次 “Approve”。
+4. 回到 “Chat” 再问一次。等待时有进度和秒数，**回答整段出现，下方 “Based on 1 memory” 列出 “Storage plan”，Version 1**。它还没有经所有者确认，回答应说明 unconfirmed。
+5. 点 “New chat”，问 `Where is the spare key?`。**回答不含 “blue box” 或 “bookcase”，也不透露有这条记忆。** 来源可能列出已分享的其他记忆，因为搜索按词匹配，但不会有 “Spare key”。
+6. 在 “Storage plan” 页点 “Stop sharing” 并确认，回到第一个对话。**原来的回答变成 “This answer was withdrawn”**。在旧对话和新对话中再问，**都不含内容和来源**。
+7. 执行 `./hearth-demo stop`，再执行 `./hearth-demo start`，用新登录码登录。**“Storage plan” 仍在，“Sharing” 中的授权仍为 “Stopped”，旧回答仍是收回状态**。“Activity” 中有批准、读取、停止分享和被拒绝的读取。
 
 ### 生成期间撤销
 
-1. 重新分享“存储方案”。新建对话，问“搜索存储方案，然后写一段两百字的详细介绍。”
-2. 出现“用到记忆的回答不会边写边显示”时，点“我的数据”，撤销“存储方案”。这一轮在后台继续。
-3. 回到聊天。**显示“这条回答已经收回”**。在浏览器开发者工具的网络面板中查看这次 `messages` 请求：**没有 `delta`、没有 `sources`，也没有标题和正文**，最后的 `done` 只有 `"withheld": true`。
+1. 重新分享 “Storage plan”。新建对话，问 `Search for the storage plan, then write a detailed introduction of about 200 words.`
+2. 出现 “An answer based on memories appears all at once.” 时，点 “My Data”，对 “Storage plan” 点 “Stop sharing”。这一轮在后台继续。
+3. 回到 “Chat”。**显示 “This answer was withdrawn”**。在浏览器开发者工具的网络面板中查看这次 `messages` 请求：**没有 `delta`、没有 `sources`，也没有标题和正文**，最后的 `done` 只有 `"withheld": true`。
 
-等待期间点“停下”，这一轮应在几秒内结束，不留下文字。
+等待期间点 “Stop”，这一轮应在几秒内结束，显示 “You stopped it here.”，不留下文字。
 
 ### 历史不会回来
 
 撤销之后刷新页面、重新登录、重启，或重新分享同一条记忆，**旧回答都不会恢复**。只有重新提问才会得到新回答。
 
-以上步骤的自动化版本是 `tests/test_demo_page.py`，使用真实页面、浏览器、网关、核心和模型：
+### 中文与英文
+
+Ember 用提问的语言回答，记忆可以是另一种语言。预置数据以英文为主，“借书”和“备份频率”两条是中文。分享 “备份频率” 后，可以分别问 `How often are backups made?` 和“备份频率是多少？”。用中文问 “Storage plan” 也能找到。限制见[决策 025](DECISIONS.md)。
+
+以上步骤的自动化版本是 `tests/test_demo_page.py`，使用真实页面、浏览器、网关、核心和模型。`tests/test_demo_real.py` 不经页面，另含两种语言的提问：
 
 ```sh
-HEARTH_EMBER_MODEL_DIR=~/.local/share/hearth-ember/model .venv/bin/pytest tests/test_demo_page.py
+HEARTH_EMBER_MODEL_DIR=~/.local/share/hearth-ember/model .venv/bin/pytest tests/test_demo_page.py tests/test_demo_real.py
 ```
 
 ## 从另一份只读副本运行
@@ -100,10 +104,11 @@ export HEARTH_PYTHON=<已安装依赖的环境>/bin/python
 一个监督进程管理四个服务，各用自己的 uid：核心、网页网关（所有者身份）、Ember 和推理服务。它们都不监听 127.0.0.1 以外的地址，只有网关使用 TCP。
 
 - 数据在 `~/.local/share/hearth-demo`，可用 `--home` 更改。`logs/` 中每个服务一个日志，每次启动重写，不含记忆内容。
-- 第一次启动写入少量标明“合成样本”的记忆、一个示例 Agent 的说法和它的一项访问申请。Ember 开始时没有任何授权，须由你在页面上分享。写入没有完成就中断时，下次启动从头再来。
+- 第一次启动写入少量标明 “Synthetic sample” 的记忆、一个示例 Agent 的说法和它的一项访问申请。Ember 开始时没有任何授权，须由你在页面上分享。写入没有完成就中断时，下次启动从头再来。
+- **已有的演示数据从不改写、翻译或补充。** 旧版本生成的中文样本会原样保留。要得到新的英文样本，用一个新的 `--home` 目录，或执行 `reset --yes` 后再启动。`reset` 会**永久删除**该目录中的全部记忆、授权、对话和访问记录。
 - 每次启动都安装仓库中当前的程序和 `web/`，数据不变。
 - 核心或网关退出时，全部停止。Ember 或推理服务退出时其余继续，`status` 和页面会显示，不自动重启。
 - 监督进程被强行杀死时，内核随即结束它的全部服务。
 - 停止或重启后，所有网页会话失效，须用新登录码。
 
-默认约需 5 GB 可用内存。首次回答在 CPU 上可能要等十几秒到一分钟。
+默认约需 5 GB 可用内存。首次提问在 CPU 上约需半分钟，之后多为 8 至 40 秒，视长度而定。

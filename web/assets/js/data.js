@@ -321,7 +321,7 @@ function row(it) {
   const [title, sub, badge, time] = {
     memory: () => [it.title || '(no title)', it.snippet, statusBadge(it.status), it.created_at],
     grant_request: () => [requestTitle(it), `Purpose: ${purposeName(it.purpose)}`, h('span', { class: 'badge warn' }, 'Waiting for you'), it.created_at],
-    grant: () => [grantTitle(it), `Version ${it.version}, ${{ active: 'expires', expired: 'expired' }[it.effective_state] || 'would have expired'} ${when(it.expires_at)}`, grantBadge(it), it.created_at],
+    grant: () => [grantTitle(it), `Version ${it.version}, ${{ active: 'expires', expired: 'expired', revoked: 'would have expired' }[it.effective_state] || 'would expire'} ${when(it.expires_at)}`, grantBadge(it), it.created_at],
     audit: () => [auditTitle(it), reasonName(it.reason), resultBadge(it.result), it.occurred_at],
   }[it.type]();
   return h('a', {
@@ -334,8 +334,8 @@ function row(it) {
 }
 
 function dayGroup(t) {
-  if (!t) return 'Earlier';
   const n = daysAgo(t);
+  if (!t || Number.isNaN(n)) return 'Earlier';
   if (n <= 0) return 'Today';
   if (n === 1) return 'Yesterday';
   if (n <= 7) return 'Last 7 days';

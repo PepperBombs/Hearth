@@ -129,7 +129,7 @@ export async function shareSteps(app, want) {
   const stop = () => (total === 2 && steps.length === 1 ? halfDone(app, want, grants, action) : (shutSheet(), app.refresh()));
   ask({
     agent,
-    title: action === 'read' ? `Let ${agent.name} read this memory?` : `Let ${agent.name} send it to the model behind it?`,
+    title: action === 'read' ? `Let ${agent.name} read this memory?` : `Let ${agent.name} send this memory to the model behind ${agent.name}?`,
     note: total === 2 ? `This takes two approvals, and this is number ${number}. ${agent.name} can only use the memory once you approve both.` : '',
     load: async () => (await previewGrant({
       agent_id: agent.agent_id, memory_id: want.memory_id, version: want.version, fields: want.fields, purpose: want.purpose,
@@ -259,7 +259,7 @@ export function answerRequest(app, request) {
   const close = () => { shutSheet(); app.refresh(); };
   ask({
     agentId: request.agent_id,
-    title: request.action === 'disclose' ? `Let ${request.agent_name} send it to ${request.recipient_name || request.recipient}?` : `Let ${request.agent_name} read this memory?`,
+    title: request.action === 'disclose' ? `Let ${request.agent_name} send this memory to ${request.recipient_name || request.recipient}?` : `Let ${request.agent_name} read this memory?`,
     load: async () => {
       const fresh = await getGrantRequest(request.id);
       if (!fresh.preview) throw new ApiError('not_found');

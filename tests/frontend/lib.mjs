@@ -53,6 +53,7 @@ export async function stubInFront(target, answer) {
 export const launch = () => chromium.launch({ executablePath: process.env.CHROME, args: ['--no-sandbox'] });
 
 // A page that records everything the CSP, the console and the network complain about.
+// Its browser is set to Chinese on purpose: the interface must stay English anyway.
 export async function open(browser, url, { size = [1440, 900], login = true, dark = false } = {}) {
   const context = await browser.newContext({ viewport: { width: size[0], height: size[1] }, hasTouch: size[0] < 760, colorScheme: dark ? 'dark' : 'light', locale: 'zh-CN', timezoneId: 'America/New_York' });
   const page = await context.newPage();
@@ -67,6 +68,43 @@ export async function open(browser, url, { size = [1440, 900], login = true, dar
   const shot = (name) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png`, animations: 'disabled' });
   return { page, context, problems, calls, shot, csp: () => page.evaluate(() => window.cspHits) };
 }
+
+// What is cut off, wrapped, drawn over something else or too small to tap on the screen right now.
+export const layoutFaults = (page) => page.evaluate(() => {
+  const out = []; const root = document.querySelector('#sheet[open]') || document; const phone = innerWidth < 760;
+  const box = (e) => e.getBoundingClientRect(); const name = (e) => `“${(e.textContent || e.getAttribute('aria-label') || e.id).trim().slice(0, 40)}”`;
+  const seen = (e) => { const r = box(e); return r.width > 0 && r.height > 0 && !e.closest('[inert]') && getComputedStyle(e).visibility !== 'hidden'; };
+  const all = (q, from = root) => [...from.querySelectorAll(q)].filter(seen);
+  for (const e of all('button, a, input, select, textarea, summary')) {
+    const r = box(e);
+    if (!e.closest('.tabs') && (r.right > innerWidth + 1 || r.left < -1)) out.push(`${name(e)} is cut off`);
+    if (phone && r.height < 40 && e.type !== 'checkbox' && e.type !== 'radio' && !e.closest('.body')) out.push(`${name(e)} is ${Math.round(r.height)}px high`);
+  }
+  // Labels of the interface must be readable in full, on one line. Titles from the data may be shortened.
+  for (const e of all('.btn, .tab, .opt, .badge, .chip, .pill a[aria-current] span, .fixture, .go .cut, .health .cut, .head h1, .head .kind .cut, .who-sub, .side-title, .facts dt, .props dt, .facet legend, .settings-row small')) {
+    if (e.matches('.who h1') || e.closest('.chip .cut')) continue;
+    if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') out.push(`${name(e)} is shortened`);
+    const range = document.createRange(); range.selectNodeContents(e);
+    if (e.matches('.btn, .tab, .badge, .pill a span') && new Set([...range.getClientRects()].filter((r) => r.width).map((r) => Math.round(r.top / 12))).size > 2) out.push(`${name(e)} wraps`);
+  }
+  for (const line of all('.head, .bottom, .ends, .tabs, .pill, .form-actions, .row, .chat-progress, .composer, .who-row, .ver-head, .settings-row, .seg, .notice, .kindline, .old-grant, .compare')) {
+    const kids = [...line.children].filter(seen); const own = box(line);
+    kids.forEach((a, i) => {
+      const r = box(a);
+      if (!line.matches('.tabs') && (r.right > own.right + 1 || r.left < own.left - 1)) out.push(`${name(a)} sticks out of its line`);
+      for (const b of kids.slice(i + 1)) { const s = box(b); if (Math.min(r.right, s.right) - Math.max(r.left, s.left) > 1 && Math.min(r.bottom, s.bottom) - Math.max(r.top, s.top) > 1) out.push(`${name(a)} overlaps ${name(b)}`); }
+    });
+  }
+  // Text must stay inside its own section, and nothing may be drawn over the page header.
+  for (const p of all('.doc p, .sheet p')) {
+    const own = box(p.closest('section, .callout, .doc, .sheet')); const r = box(p);
+    if (r.top < own.top - 1 || r.bottom > own.bottom + 1 || getComputedStyle(p).position === 'absolute') out.push(`${name(p)} is outside its section`);
+  }
+  const composer = document.querySelector('.composer'); const pill = document.querySelector('.pill');
+  if (composer && pill && seen(pill) && box(composer).bottom > box(pill).top) out.push('the bottom bar covers the input');
+  if (document.documentElement.scrollWidth > innerWidth) out.push('the page scrolls sideways');
+  return [...new Set(out)];
+});
 
 let failed = 0;
 export const check = (ok, text, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}${ok || !detail ? '' : `\n       ${detail}`}`); };

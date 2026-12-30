@@ -2,7 +2,7 @@
 
 It answers the API of docs/WEB_API.md from made-up data in memory, so the front
 end can be built before the backend is ready. Every response carries
-``X-Hearth-Fixture: 1`` and every chat text starts with "【假服务】". Nothing here
+``X-Hearth-Fixture: 1`` and every chat text starts with "[FAKE SERVICE]". Nothing here
 is a security boundary. The demo's start command neither ships nor starts it.
 
 Standard library only: python3.11 tools/web_fixture.py --web ./web --port 8788
@@ -29,7 +29,7 @@ from typing import Any
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 LOGIN_CODE = "F1XT-F1XT-F1XT-F1XT-F1XT"
-MARK = "【假服务】"
+MARK = "[FAKE SERVICE] "
 COOKIE = "hearth_fixture_session"
 MAX_BODY = 512 * 1024
 TYPES = {
@@ -128,15 +128,19 @@ class State:
     def _seed(self) -> None:
         start = datetime.now(UTC) - timedelta(days=3)
         rows = [
-            ("project:demo", "decision", "存储方案", "项目决定采用本地存储，不用云端数据库。",
+            ("project:demo", "decision", "Storage plan",
+             "The project keeps its data in local storage, not in a cloud database.",
              "agent_claim", WRITER),
-            ("project:demo", "project_context", "交接范围", "交接包括存储、备份和文档三部分。",
+            ("project:demo", "project_context", "Handover scope",
+             "The handover covers storage, backups and documents.", "user_confirmed", None),
+            ("project:demo", "inference", "Launch date",
+             "Judging by the progress, it may launch in February.", "inference", WRITER),
+            ("personal", "preference", "喝茶", "下午只喝 Oolong 乌龙茶，不加糖。",
              "user_confirmed", None),
-            ("project:demo", "inference", "上线时间", "从进度看，可能在二月上线。",
-             "inference", WRITER),
-            ("personal", "preference", "喝茶", "下午只喝乌龙茶，不加糖。", "user_confirmed", None),
-            ("personal", "fact", "借书", "图书馆的书要在 1 月 12 日前还。", "disputed", WRITER),
-            ("import:notes", "event", "旧笔记：露营", "去年九月在湖边露营，忘了带灯。",
+            ("personal", "fact", "Library books",
+             "The library books are due back by January 12.", "disputed", WRITER),
+            ("import:notes", "event", "Old note: camping 露营",
+             "Camped by the lake 湖边 last September and forgot the lamp.",
              "unverified_import", "import"),
         ]  # fmt: skip
         for number, (scope, kind, title, body, status, author) in enumerate(rows, 1):
@@ -149,17 +153,19 @@ class State:
             self.memories[fixed_id("mem", number)] = [{
                 "memory_id": fixed_id("mem", number), "version": 1, "current_version": 1,
                 "scope": scope, "kind": kind if kind in KINDS else "goal", "title": title,
-                "body": body + "（合成样本）", "evidence": "合成样本，非真实记录",
+                "body": body + " (made-up sample)", "evidence": "Made-up sample, not a real record",
                 "occurred_at": "2026-12-28T10:00:00+08:00", "author": who, "status": status,
                 "superseded_by": None, "created_at": stamp(start + timedelta(hours=number)),
             }]  # fmt: skip
         old = self.memories[fixed_id("mem", 2)][0]
-        self._append(fixed_id("mem", 2), {**old, "body": "交接包括存储、备份、文档和值班表。"},
-                     {"kind": "agent", "id": WRITER, "name": "agent-a"}, "agent_claim")  # fmt: skip
+        self._append(fixed_id("mem", 2), {
+            **old, "body": "The handover covers storage, backups, documents and the on-call list.",
+        }, {"kind": "agent", "id": WRITER, "name": "agent-a"}, "agent_claim")  # fmt: skip
         for number in range(7, 65):  # enough rows to need a second page
             self.memories[fixed_id("mem", number)] = [{
                 **copy.deepcopy(old), "memory_id": fixed_id("mem", number), "scope": "project:many",
-                "kind": "working", "title": f"样本 {number}", "body": f"第 {number} 条合成样本。",
+                "kind": "working", "title": f"Sample {number}",
+                "body": f"Made-up sample number {number}.",
                 "current_version": 1, "superseded_by": None,
                 "created_at": stamp(start + timedelta(minutes=number)),
             }]  # fmt: skip
@@ -180,13 +186,13 @@ class State:
         ):
             self.request(memory, action, recipient)
         conversation = self._conversation()
-        conversation["title"] = "存储方案定了吗？"
+        conversation["title"] = "Is the storage plan settled?"
         source = self._source(first)
         conversation["messages"] = [
-            self._message("user", "存储方案定了吗？"),
-            self._message("assistant", f"{MARK}这里是写死的示例回答，不是模型推理。",
+            self._message("user", "Is the storage plan settled?"),
+            self._message("assistant", f"{MARK}This is a fixed example, not the answer of a model.",
                           sources=[source]),
-            self._message("user", "那值班表呢？"),
+            self._message("user", "那值班表呢？ And the on-call list?"),
             {**self._message("assistant", ""), "withheld": True},
         ]  # fmt: skip
         last = conversation["messages"][-1]
@@ -673,7 +679,8 @@ def turn(state: State, conversation_id: str, text: str, stop: threading.Event) -
         yield event("error", code="model_unavailable", message="No local model is available.")
         return
     said = ""
-    for piece in (MARK, "这不是模型推理，", "只是写死的示例文字，", "用来调试", "界面的流式显示。"):
+    words = ("No model wrote this. ", "It is fixed example text ", "that tests ", "live display.")
+    for piece in (MARK, *words):
         if stop.wait(3 if "/slow" in text else 0.15):
             break
         said += piece

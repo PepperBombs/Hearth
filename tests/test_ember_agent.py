@@ -105,6 +105,7 @@ def test_a_search_uses_both_languages_and_names_that_of_the_answer(site: EmberSi
         assert [item.ref.memory_id for item in reader.search(*words)] == [site.fact], words
     for asked, found, language in (
         ("What is the codename?", "代号", "English"), ("代号是什么？", "代号", "Chinese"),
+        ("What’s in “青藤代号”?", "代号", "English"), ("Hearth 的 API 是什么？", "天气", "Chinese"),
         ("What is the weather?", "天气", "English"), ("Où est-ce ?", "天气", "the language of"),
         ("暗号は何ですか", "天气", "the language of"),
     ):  # fmt: skip

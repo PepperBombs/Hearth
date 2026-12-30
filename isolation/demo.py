@@ -133,9 +133,9 @@ def login_code(place: Place) -> int:
     directory = env._load_manifest(place.site)["gateway_state_dir"]
     done = _role(place, "owner", "hearth-web", "login-code", "--state-dir", directory)
     if done.returncode != 0:
-        raise DemoError(f"no login code could be made: {done.stderr.strip()}")
-    print(f"Open        {state['url']}")
-    print(f"Login code  {done.stdout.strip()}   (works once, for 10 minutes)")
+        raise DemoError(f"no sign-in code could be made: {done.stderr.strip()}")
+    print(f"Open          {state['url']}")
+    print(f"Sign-in code  {done.stdout.strip()}   (works once, for 10 minutes)")
     return 0
 
 
@@ -644,7 +644,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--home", type=_path, default=DEFAULT_HOME, help="where the data stays")
     commands = parser.add_subparsers(dest="command", required=True)
     for name, text in (
-        ("start", "start everything in the background and print a login code"),
+        ("start", "start everything in the background and print a sign-in code"),
         ("supervise", argparse.SUPPRESS),
     ):
         sub = commands.add_parser(name, help=text)

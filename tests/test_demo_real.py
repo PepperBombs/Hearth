@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -172,3 +173,37 @@ def test_the_seven_steps_with_the_real_model(real: Demo, monkeypatch) -> None:
     assert events[-1][0] == "done" and events[-1][1]["message"]["withheld"] is True
     logs = "".join(file.read_text() for file in (real.home / "logs").iterdir())
     assert not any(code in logs for code in (CODE, KEPT, PRIVATE))
+
+
+def is_chinese(text: str) -> bool:
+    han = sum("\u3400" <= sign <= "\u9fff" for sign in text)
+    return han > sum(sign.isascii() and sign.isalpha() for sign in text)
+
+
+def test_answers_follow_the_language_of_the_question(real: Demo, monkeypatch) -> None:
+    """The sample memories, asked about in their own and in the other language."""
+    monkeypatch.setattr(web_harness, "PROVIDER", PROVIDER)
+    talk = Talk(real.started())
+    known = {row["title"]: row["memory_id"] for row in talk.browser.all("/memories", c.MEMORIES)}
+    for title in ("Storage plan", "备份频率", "借书"):
+        talk.share(known[title])
+    cases: tuple[tuple[str, str | None, str, str], ...] = (
+        ("What did the project decide about storage?", "Storage plan", "local", "nconfirmed"),
+        ("项目的存储方案是什么？", "Storage plan", "本地", "未经确认"),
+        ("How often are backups made?", "备份频率", "(?i)2|two", "nconfirmed"),
+        ("备份频率是多少？", "备份频率", "两点|2", "未经确认"),
+        ("When is the library book due, and what is its title?", "借书", "园林植物图鉴", ""),
+        ("What does my note “借书” say?", "借书", "12|twelf", ""),
+        ("Where is the spare key?", None, "Hearth", ""),
+        ("备用钥匙放在哪里？", None, "Hearth", ""),
+    )
+    for question, source, fact, mark in cases:
+        answer, sent = talk.ask(talk.new(), question)
+        text = answer["text"]
+        print(f"\n{question}\n  {text!r}")  # -s shows what the model really said
+        assert is_chinese(text) is is_chinese(question), text
+        assert re.search(fact, text) and mark in text, text
+        if source is None:
+            assert "blue box" not in sent and "Spare key" not in sent
+        else:
+            assert known[source] in {item["memory_id"] for item in answer["sources"]}

@@ -1,6 +1,6 @@
 # 本机网页接口契约 · 版本 1
 
-2026-12-30 · 接口规范，供前端与网关共同遵守。标为“已定”的部分只做兼容性新增，其他改动先通知维护者。实现与验证状态见[路线](ROADMAP.md)和[安全边界](SECURITY.md)。网关与 Ember 服务之间的协议见 [Ember IPC](EMBER_IPC.md)。
+2026-12-30 · 接口规范，供前端与网关共同遵守。标为“已定”的部分只做兼容性新增，其他改动须先与使用方商定。实现与验证状态见[路线](ROADMAP.md)和[安全边界](SECURITY.md)。网关与 Ember 服务之间的协议见 `docs/EMBER_IPC.md`。
 
 ## 与先前约定的差异
 
@@ -170,6 +170,7 @@ require-trusted-types-for 'script'; trusted-types 'none'
 - `kind`：`event`、`fact`、`preference`、`decision`、`relation`、`project_context`、`goal`、`working`。
 - `author.kind`：`owner`、`agent`、`import`。`name` 只有 Agent 才有，查不到时为 `null`。
 - `evidence` 与 `occurred_at` 可为 `null`。
+- **待办**：核心接受的 `occurred_at` 比浏览器能解析的更宽。页面遇到无法解析的值时原样显示。统一核心校验或规定格式留待以后处理，本轮不改核心。
 
 ### 接口
 
@@ -507,7 +508,7 @@ Ember 不知道有哪些读不到的记忆，所以不会自行提出访问申�
 python3.11 tools/web_fixture.py --web ./web --port 8788
 ```
 
-它实现本文全部接口、错误码和安全响应头。每个响应带 `X-Hearth-Fixture: 1`，`/session` 与 `/status` 的 `dev_fixture` 为 `true`，前端应据此显示醒目的“假数据”标记。它的聊天文字以“【假服务】”开头，**不是模型推理**，不能用于演示或验收。演示的启动命令不包含也不能启动它。它与真实网关用同一组模式检查，见 `tests/web_contract.py`。
+它实现本文全部接口、错误码和安全响应头。每个响应带 `X-Hearth-Fixture: 1`，`/session` 与 `/status` 的 `dev_fixture` 为 `true`，前端应据此显示醒目的假数据标记。它的聊天文字以“[FAKE SERVICE]”开头，**不是模型推理**，不能用于演示或验收。演示的启动命令不包含也不能启动它。它与真实网关用同一组模式检查，见 `tests/web_contract.py`。
 
 | 用途 | 方法 |
 | --- | --- |

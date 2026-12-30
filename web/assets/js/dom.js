@@ -66,6 +66,9 @@ export const ICON = {
 export const icon = (name, cls = '') => v('svg', { class: `i ${name === 'more' ? 'more ' : ''}${cls}`, viewBox: '0 0 24 24', 'aria-hidden': 'true' }, v('path', { d: ICON[name] || ICON.file }));
 
 /* ===== dates and counts: English wording, in the owner's own time zone ===== */
+// An agent chooses some of these times, and the server accepts forms a browser cannot read. Such a
+// value is shown as it is: a page that failed on it would hide the owner's own controls.
+const readable = (t) => !Number.isNaN(+new Date(t));
 const shape = (options) => { const f = new Intl.DateTimeFormat('en-US', options); return (t) => f.format(new Date(t)).replace(/\u202f/g, '\u00a0'); };
 export const clock = shape({ hour: 'numeric', minute: '2-digit' });
 const day = shape({ month: 'short', day: 'numeric' });
@@ -78,17 +81,19 @@ const NEAR = { 0: 'today', 1: 'yesterday', [-1]: 'tomorrow' };
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const dated = (t) => (thisYear(t) ? day : dayOfYear)(t);
 // Inside a sentence: "today at 6:14 PM", "on Dec 28 at 6:14 PM".
-export const when = (t) => { const near = t && NEAR[daysAgo(t)]; return !t ? '' : `${near || `on ${dated(t)}`} at ${clock(t)}`; };
+export const when = (t) => { const near = NEAR[daysAgo(t)]; return !t ? '' : !readable(t) ? String(t) : `${near || `on ${dated(t)}`} at ${clock(t)}`; };
 // On its own: "Today at 6:14 PM", "Dec 28 at 6:14 PM".
-export const full = (t) => capital(when(t).replace(/^on /, ''));
+export const full = (t) => (t && !readable(t) ? String(t) : capital(when(t).replace(/^on /, '')));
 // Short, for lists.
-export const brief = (t) => (!t ? '' : daysAgo(t) === 0 ? clock(t) : daysAgo(t) === 1 ? 'Yesterday' : dated(t));
+export const brief = (t) => (!t ? '' : !readable(t) ? String(t) : daysAgo(t) === 0 ? clock(t) : daysAgo(t) === 1 ? 'Yesterday' : dated(t));
 const number = new Intl.NumberFormat('en-US');
 export const count = (n, one, many = `${one}s`) => `${number.format(n)} ${n === 1 ? one : many}`;
 
-/* Minimal character diff. Returns a list of { op: 'same'|'ins'|'del', text }. */
+// Whole words for scripts with spaces, single characters for Chinese, Japanese and Korean.
+const pieces = (s) => s.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])[\p{L}\p{M}\p{N}’'])+|[^]/gu) || [];
+/* Minimal diff. Returns a list of { op: 'same'|'ins'|'del', text }. */
 export function diffParts(a, b) {
-  const A = [...a], B = [...b];
+  const A = pieces(a), B = pieces(b);
   const L = Array.from({ length: A.length + 1 }, () => new Uint16Array(B.length + 1));
   for (let i = A.length - 1; i >= 0; i--) {
     for (let j = B.length - 1; j >= 0; j--) {

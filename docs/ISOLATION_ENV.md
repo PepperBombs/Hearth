@@ -34,10 +34,10 @@ The environment provides:
 It does not reimplement Hearth: `bootstrap` and `serve` run the programs of
 `src/hearth`. The fixture files of `prepare` are only for permission checks.
 
-## IPC contract version 1 (provided by Engineer 1)
+## IPC contract version 1
 
 The environment layout and launcher align with the Hearth 1.5 IPC contract,
-version 1, as forwarded by the coordinator on 2026-12-30:
+version 1, of 2026-12-30:
 
 - **Processes.** One core process is the only process that opens SQLite. MCP
   stdio processes and the owner CLI are thin clients. There is no
@@ -91,8 +91,7 @@ version 1, as forwarded by the coordinator on 2026-12-30:
   Existing credential input methods remain. Neither client accepts a data
   directory.
 
-Engineer 1 additionally confirmed through the coordinator that this runtime
-layout is accepted: root `0711`, runtime `0711` owned by core, channel
+The contract accepts this runtime layout: root `0711`, runtime `0711` owned by core, channel
 directories `0750` owned by `core:<channel-group>`, and data directory `0700`
 owned by core. Core uses its supplementary channel groups to `chgrp` each
 socket to its channel group and set mode `0660`; setgid directories are not
@@ -184,7 +183,7 @@ separation.
 
 ## Unprivileged mechanism
 
-The development host used for verification had only one interactive non-root user (UID 1000)
+The development host used for verification had only one interactive non-root user
 and no CAP_SETUID/CAP_SETGID. `sudo`, `su`, and creating host accounts are not
 used. Instead, the environment uses the pre-existing unprivileged user
 namespace mechanism:
@@ -292,7 +291,7 @@ python3.11 -m isolation destroy --root "$ROOT"
 
 The root path's existing ancestors must be searchable by other users
 (other-execute), because mapped role UIDs are "other" on the host filesystem.
-Under `/home/<user>` with mode `0700`, use a path under `/tmp` instead. The
+Under a user's home directory with mode `0700`, use a path under `/tmp` instead. The
 JSON manifest (`<root>/isolation.json`) records the exact paths, modes, inner
 and outer role IDs, primary groups, channel groups, and creates no secret
 files beyond the synthetic fixture tokens (which are clearly marked synthetic
@@ -426,7 +425,7 @@ were integrated. For those, see the section above.
 
    - `scope.layout_and_connection_probes: "verified"`
    - `scope.real_handshake_authentication: "unverified (test-only fake
-     listener; Engineer 1 core/client integration)"`
+     listener; no real core or client)"`
    - `fake_listener.note: "test-only AF_UNIX accept loop as the core role;
      not Hearth core; does not implement handshake or IPC protocol"`
 
@@ -506,7 +505,7 @@ were integrated. For those, see the section above.
 - **Actual agent products:** not verified. The MCP sessions come from the test
   client, not from a real agent program with its own tools and privileges.
 - **Real host OS accounts:** not verified. No host accounts were created and
-  no `sudo`/`su`/user provisioning was used; only one normal login user exists
+  no `sudo`/`su`/user provisioning was used; there is only one normal login user
   on this host. The verification above uses the contract's permitted
   equivalent isolated namespace, not provisioned host accounts. A production
   separated deployment still requires an administrator to create core, owner,

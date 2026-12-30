@@ -145,8 +145,15 @@ class Page:
 
     def type(self, selector: str, text: str) -> None:
         self.until(f"document.querySelector({json.dumps(selector)}) !== null")
-        self.run(f"document.querySelector({json.dumps(selector)}).focus()")
-        self.call("Input.insertText", text=text)
+        # A dialog that is just closing may take the focus back, so look where it went.
+        value = f"document.querySelector({json.dumps(selector)}).value"
+        for _ in range(20):
+            self.run(f"document.querySelector({json.dumps(selector)}).focus()")
+            self.call("Input.insertText", text=text)
+            if text in self.run(value):
+                return
+            time.sleep(0.2)
+        raise AssertionError(f"{selector} does not take text")
 
     def screenshot(self, path: Path) -> None:
         path.write_bytes(base64.b64decode(self.call("Page.captureScreenshot")["data"]))

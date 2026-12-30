@@ -65,7 +65,7 @@ class Demo:
         return self.login()
 
     def login(self) -> c.Browser:
-        found = re.search(r"Login code  (\S+)", self.output)
+        found = re.search(r"Sign-in code  (\S+)", self.output)
         assert found, self.output
         browser = c.Browser(self.port)
         assert browser.login(found[1]).status == 200

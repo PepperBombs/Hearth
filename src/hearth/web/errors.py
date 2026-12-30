@@ -31,9 +31,9 @@ STATUS = {
 }
 TEXTS = {
     **{code: MESSAGES[code] for code in STATUS if code in MESSAGES},
-    "unauthenticated": "Sign in with a login code.",
+    "unauthenticated": "Sign in with a sign-in code.",
     "host_rejected": "This address is not served. Use the same port when forwarding.",
-    "login_code_rejected": "The login code was not accepted.",
+    "login_code_rejected": "The sign-in code was not accepted.",
     "origin_rejected": "Only this site's own pages may do this.",
     "method_not_allowed": "The path does not support this method.",
     "conversation_busy": "This conversation already has a turn in progress.",

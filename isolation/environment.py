@@ -37,7 +37,7 @@ from typing import Any
 FORMAT = "hearth-isolation/3"
 OLD_FORMATS = ("hearth-isolation/1", "hearth-isolation/2")
 
-# Hearth 1.5 IPC contract version 1 (工程師1号 / coordinator message).
+# Hearth 1.5 IPC contract version 1.
 SOCKET_OWNER_REL = "runtime/owner/owner.sock"
 SOCKET_AGENT_REL = "runtime/agent/agent.sock"
 # Ember and the model server listen themselves, each for one other role.
@@ -1726,7 +1726,7 @@ def _verify_layout_in_supervisor(root: Path, keep: bool) -> dict[str, Any]:
             "scope": {
                 "layout_and_connection_probes": "failed",
                 "real_handshake_authentication": (
-                    "unverified (test-only fake listener; Engineer 1 core/client integration)"
+                    "unverified (test-only fake listener; no real core or client)"
                 ),
             },
             "fake_listener": {"note": fake_listener_note},
@@ -1802,7 +1802,7 @@ def _verify_layout_in_supervisor(root: Path, keep: bool) -> dict[str, Any]:
         "scope": {
             "layout_and_connection_probes": "verified" if not failed else "failed",
             "real_handshake_authentication": (
-                "unverified (test-only fake listener; Engineer 1 core/client integration)"
+                "unverified (test-only fake listener; no real core or client)"
             ),
         },
         "layout_checks": layout_checks,

@@ -56,8 +56,9 @@ HEARTH_EMBER_MODEL_DIR=<模型目录> python -m pytest tests/test_ember_real.py 
 - `tests/test_web_gateway.py`：真实网关与核心，Ember 以替身代替，只验证协议。覆盖登录、两个秘密、来源检查、分页、分享、撤销、错误和断开。
 - `tests/test_web_browser.py`：真实的无界面 Chrome，验证 Cookie、标签页、CSP 和其他端口。使用最小页面，不是正式前端。
 - `tests/test_demo_page.py`：正式前端经真实 Chrome 走完七步、重启、等待与取消、生成期间撤销、核心不可用和较早的消息，由演示命令启动全部服务。除第一项外都需要真实模型。
+- `tests/frontend/*.test.mjs`：前端对 `tools/web_fixture.py` 的检查，**不涉及真实服务**，覆盖布局、键盘、错误状态和界面全为英文。
 - `tests/test_demo.py`：以一个命令启动各自 uid 的真实服务，覆盖没有模型、重启、强行杀死、启动失败和中断的首次启动。
-- `tests/test_demo_real.py`：经网页入口用真实模型重做上述七步，A 是经 MCP 写入的示例 Agent，B 是 Ember。须指明模型目录，否则跳过，按未验证计。
+- `tests/test_demo_real.py`：经网页入口用真实模型重做上述七步，A 是经 MCP 写入的示例 Agent，B 是 Ember。另以中英文互问预置数据，核对回答的语言、事实、未经确认的标注和找不到的情形。须指明模型目录，否则跳过，按未验证计。
 
 ```sh
 HEARTH_EMBER_MODEL_DIR=<模型目录> python -m pytest tests/test_demo_real.py
