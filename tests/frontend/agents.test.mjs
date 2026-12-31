@@ -91,7 +91,7 @@ await section('approvals that no longer count', async () => {
   check(badges.filter((b) => b === 'Ended').length === 2 && badges.filter((b) => b === 'Active').length === 2, 'the list keeps them apart from those that give access', badges.join());
   await page.getByRole('button', { name: 'Filters', exact: true }).click(); await page.locator('.opt', { hasText: /^Active$/ }).click(); await page.waitForFunction(() => document.querySelectorAll('.row').length === 2 && document.querySelector('.chip'));
   await page.locator('.opt', { hasText: 'gives no access' }).click(); await page.waitForFunction(() => [...document.querySelectorAll('.row .badge')].every((b) => b.textContent === 'Ended')); check(await page.locator('.row').count() === 2, 'and so does the filter');
-  await page.locator('.row').first().click(); await says(page, /before the upgrade, so it doesn’t count any more/); check(await page.locator('.detail').getByRole('button', { name: 'Approve again' }).count() === 1, 'one can be given again');
+  await page.locator('.row').first().click(); await says(page, /before the upgrade, so it doesn’t count any more/); check(/^Approval for Ember to/.test(await doc(page)) && !/Ember can/.test(await page.locator('#rows').innerText()), 'none of them says that the agent can do something'); check(await page.locator('.detail').getByRole('button', { name: 'Approve again' }).count() === 1, 'one can be given again');
   await act(page, 'Stop sharing'); check(/gives no access right now/.test(await sheet(page)), 'or removed'); await inSheet(page, 'Stop sharing'); await says(page, /You stopped this[\s\S]*What the agent had already received stays with it/);
   await at(page, id('mem', 3)); await says(page, /^Launch date/); check(/Can’t see it\. You approved this before the upgrade/.test(await doc(page)) && !/Can see title/.test(await doc(page)), 'the memory says so too', await doc(page));
   await clean(t, 'ended'); await t.end();
@@ -101,7 +101,7 @@ await section('requests that can only be denied', async () => {
   for (const [why, words] of [['upgrade', /before the upgrade, so you can’t approve it/], ['recipient_changed', /declared another recipient for Ember after it asked/], ['recipient_not_declared', /Nobody is declared as the recipient behind Ember/]]) {
     const t = await start(); const { page } = t; const all = (await api(page, 'GET', '/grant-requests')).items; const old = all.find((r) => r.cannot_approve).access_request_id;
     await change(page, '**/api/v1/grant-requests/acc_*', (j) => { if (j.cannot_approve) j.cannot_approve = why; }); await at(page, old); await says(page, words); const seen = await doc(page);
-    check(/has to ask again/.test(seen) && !(await page.locator('.detail').getByRole('button', { name: 'Review and approve' }).count()), `${why}: the page says why, and that the agent has to ask again`, seen);
+    check(!/until you approve/.test(seen) && /has to ask again/.test(seen) && !(await page.locator('.detail').getByRole('button', { name: 'Review and approve' }).count()), `${why}: the page says why, and that the agent has to ask again`, seen);
     if (why === 'upgrade') { await act(page, 'Deny'); await inSheet(page, 'Deny'); await says(page, /Denied/, '.toast'); check((await api(page, 'GET', '/grant-requests')).items.length === all.length - 1, 'denying works'); }
     await clean(t, why); await t.end();
   }

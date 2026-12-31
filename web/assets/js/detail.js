@@ -362,7 +362,7 @@ export function openCreate(app) {
 function paintRequest(app, r) {
   return [
     h('h1', { tabindex: -1 }, requestTitle(r)),
-    h('p', { class: 'state un' }, 'Waiting for you. It gets no content until you approve.'),
+    h('p', { class: 'state un' }, r.preview ? 'Waiting for you. It gets no content until you approve.' : 'Waiting for you to deny it. It gets no content.'),
     !r.preview && alertBox({
       recipient_not_declared: `Nobody is declared as the recipient behind ${r.agent_name}, so you can’t approve this request. You can only deny it. Declare a recipient in the command line, and then ${r.agent_name} has to ask again.`,
       recipient_changed: `You declared another recipient for ${r.agent_name} after it asked, so you can’t approve this request. You can only deny it. ${r.agent_name} has to ask again.`,

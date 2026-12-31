@@ -91,9 +91,11 @@ export function receiver(x, agent) {
   return name;
 }
 export const isOwnModel = (recipient, agent) => isProvider(recipient) && agent?.model_provider === recipient;
-export const grantTitle = (g) => (g.action === 'disclose'
-  ? `${g.agent_name} can send ${quote(g.memory_title)} to ${g.recipient_name || g.recipient}`
-  : `${g.agent_name} can read ${quote(g.memory_title)}`);
+// “Can” only where it is true. Anything else is an approval that gives nothing now.
+export const grantTitle = (g) => {
+  const what = g.action === 'disclose' ? `send ${quote(g.memory_title)} to ${g.recipient_name || g.recipient}` : `read ${quote(g.memory_title)}`;
+  return g.gives_access ? `${g.agent_name} can ${what}` : `Approval for ${g.agent_name} to ${what}`;
+};
 export const requestTitle = (r) => (r.action === 'disclose'
   ? `${r.agent_name} wants to send ${quote(r.memory_title)} to ${r.recipient_name || r.recipient}`
   : `${r.agent_name} wants to read ${quote(r.memory_title)}`);
