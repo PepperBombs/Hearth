@@ -25,7 +25,13 @@ There are two ways to run Hearth. Use the demo unless you have a reason not to.
 
 ## Connect to the demo
 
-Run these in the repository. With a data directory of your own, put `--home <directory>` before the command each time, as in [DEMO](DEMO.md).
+Run these in the repository. The first time, make the environment that `./hearth-demo` needs:
+
+```sh
+python3.11 -m venv .venv && .venv/bin/pip install -e .
+```
+
+With a data directory of your own, put `--home <directory>` before the command each time, as in [DEMO](DEMO.md).
 
 1. Start the demo: `./hearth-demo start`
 2. Register the client. The name is yours to choose and cannot be used again later.
@@ -57,7 +63,7 @@ Connect a second client, without `--propose-scope`. Then:
 1. Ask the first client to remember a decision. It can only propose it, and neither client finds it.
 2. Open “My Data” on the page, then “Proposals”. Choose “Correct first”, change the text, and approve it. It is a memory now, shared with nobody.
 3. Choose “Share this version with an agent” and the second client. Hearth asks for two approvals. After the first one the client still gets nothing.
-4. Start a new session of the second client and ask about it. It should name the title, the memory's number and version 1.
+4. Start a new session of the second client and ask about it. It should name the source, which is the memory's number and version 1.
 5. Edit the memory. The second client keeps version 1, and is not told that there is a newer one.
 6. Choose “Stop sharing the old one”. The next question finds nothing, also after a restart of Hearth.
 
@@ -92,9 +98,18 @@ A proposal is not a memory. No agent finds it, and it does not become one by wai
 ```sh
 ./hearth-demo owner proposals
 ./hearth-demo owner proposal-show <proposal>
-./hearth-demo owner proposal-approve <proposal>          # to correct the text, use the page
+./hearth-demo owner proposal-approve <proposal>          # as it is
+./hearth-demo owner proposal-approve <proposal> --title "New title" --body-file /tmp/correction.txt   # corrected
 ./hearth-demo owner proposal-reject <proposal>
 ```
+
+`--kind`, `--title` and `--body-file` correct a proposal while approving it, as “Correct first” does on the page. **What you do not name stays as it
+was proposed.** If you correct only the body, a title that still says the old thing stays, so check both. `your_changes` shows what you change
+before you type `approve`.
+
+The file is UTF-8 text. In the demo your command runs as another user, the demo's owner, who must be able to read it: give the full path, let others read
+the file (`chmod 644`) and enter every directory above it. A file in a private home directory does not work. Do not open your home for this. Put
+the file elsewhere, and delete it afterwards. If it cannot be read, the command ends with `PermissionError` and approves nothing.
 
 The review shows a newer version, a memory with the same title and other waiting proposals. Nothing is resolved for you. If you correct the
 text, it is yours, and its origin still names the proposal. Approving a proposal shares it with nobody, not even with the agent that made it.
@@ -119,6 +134,9 @@ Limits that come from the client, as documented on 2026-12-31:
 
 - Starting takes about three seconds with the demo. Claude Code allows 30 seconds, Codex 10 (`startup_timeout_sec`) and OpenCode 30. OpenCode
   does not hold up a question for more than 2 seconds, so the first one may go without Hearth.
+- **With `opencode run --standalone` the first question went without Hearth's tools every time it was tried.** Start OpenCode first, wait until it shows
+  `hearth` as connected, and then ask. In a terminal: run `opencode serve`, repeat `opencode mcp list --server <its address>` until it says
+  `connected`, then ask with `opencode run --server <its address> "<question>"`.
 - Codex asks servers to put the most important guidance into the first 512 characters of their instructions. Hearth's rules about searching
   and citing are there.
 - Claude Code finds tools by searching for them, and OpenCode groups them in its Code Mode. The model may then not see Hearth's tools at first.
@@ -133,8 +151,8 @@ Documentation used: [Claude Code](https://code.claude.com/docs/en/mcp), [Claude 
 
 | Tool | When it is there | What it does |
 | --- | --- | --- |
-| `memory_search`, `memory_list`, `memory_get` | Always | Only what is shared with this agent. Every answer names the version, and says that Hearth does not tell whether a newer one exists |
-| `memory_propose`, `memory_propose_update` | With permission to propose | Leaves a proposal. The answer is only `recorded` |
+| `memory_search`, `memory_list`, `memory_get` | Always | Only what is shared with this agent. Every answer with content gives the source of each memory, its number and version, and asks to name it in the reply. It also says that Hearth does not tell whether a newer version exists |
+| `memory_propose`, `memory_propose_update` | With permission to propose | Leaves a proposal. The answer says that it waits for you and is not remembered yet, and nothing about other memories |
 | `access_request` | With permission to ask | Leaves a request for you. It says nothing about whether the memory exists |
 
 There is no tool that approves, shares or changes a memory. A client gets the same answer for a memory that is not shared and for one that does
