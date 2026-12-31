@@ -74,6 +74,10 @@ def bury(conn: sqlite3.Connection, memory_id: str, now: str) -> None:
     conn.executemany(
         "INSERT OR IGNORE INTO tombstones VALUES (?, ?, ?)", [(*mark, now) for mark in marks]
     )
+    # Their text is about this memory, so it goes as well.
+    conn.execute(
+        "DELETE FROM proposals WHERE ? IN (target_memory_id, result_memory_id)", (memory_id,)
+    )
     conn.execute("DELETE FROM memory_versions WHERE memory_id = ?", (memory_id,))
     conn.execute("DELETE FROM memories WHERE memory_id = ?", (memory_id,))
 
@@ -207,7 +211,7 @@ def _apply_record(
         report.blocked_by_deletion += 1
         return
     if latest is None:
-        memory_id, version = insert_memory(conn, scope, None, ctx.occurred_at), 1
+        memory_id, version = insert_memory(conn, scope, ctx.occurred_at), 1
         conn.execute("INSERT INTO sources VALUES (?, ?, ?, ?)", (key, root_label, uri, memory_id))
         report.created += 1
     else:
@@ -285,8 +289,8 @@ _time = _checked(model.timestamp)
 _version = _checked(model.positive)
 
 # The only tables and columns that can leave or enter, per format version.
-# Credentials, owners, write scopes, purposes, providers, source roots, access
-# requests and audit rows are local policy and never exported.
+# Credentials, owners, write and propose scopes, purposes, providers, source roots,
+# access requests, proposals and audit rows are local and never exported.
 _FORMAT_1: dict[str, dict[str, Check]] = {
     "agents": {
         "agent_id": _identifier("agt"),

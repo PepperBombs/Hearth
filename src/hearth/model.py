@@ -19,7 +19,6 @@ KINDS = (
     "goal",
     "working",
 )
-AGENT_ASSERTIONS = ("agent_claim", "inference")
 ACTIONS = ("read", "disclose")
 # The only fields a grant can name. The id and version always accompany them.
 FIELDS = ("title", "body", "kind", "assertion_status", "evidence", "occurred_at", "author")
@@ -31,12 +30,13 @@ MAX_QUERY = 200
 MAX_PAGE = 20
 MAX_UID = 2**32 - 2  # the last one means "no user" to the kernel
 MAX_PENDING_REQUESTS = 50
+MAX_PENDING_PROPOSALS = 50  # of one agent
 MAX_GRANT_SECONDS = 366 * 24 * 3600
 
 _SCOPE = re.compile(r"[a-z0-9][a-z0-9:_/-]{0,99}")
 _PURPOSE = re.compile(r"[a-z0-9][a-z0-9 _-]{0,63}")
 _PROVIDER = re.compile(r"provider:[a-z0-9][a-z0-9._-]{0,63}")
-_ID = re.compile(r"(mem|agt|own|grt|acc|req|crd)_[0-9a-f]{32}")
+_ID = re.compile(r"(mem|agt|own|grt|acc|req|crd|prp)_[0-9a-f]{32}")
 
 
 def new_id(prefix: str) -> str:

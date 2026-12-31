@@ -20,6 +20,7 @@ import pytest
 from hearth.client import CoreClient
 from hearth.protocol import Channel, Message, encode_frame, handshake
 from hearth.wire import Wire
+from tests.history import old_claim
 from tests.namespaces import lacking
 
 SRC = str(Path(__file__).parents[1] / "src")
@@ -104,11 +105,12 @@ class CoreProcess:
 
 
 class Site:
-    """A running core with an owner, agents A and B, decision D by A and private P."""
+    """A running core with an owner, agents A and B, an old decision D by A and private P."""
 
     PURPOSE = "project handover"
     SCOPE = "project:hearth"
     BODY = "项目决定采用本地存储"
+    PROVIDER = "provider:lab"  # declared behind both agents
 
     def __init__(self, root: Path) -> None:
         self.core = CoreProcess(root / "data", root / "run")
@@ -118,11 +120,12 @@ class Site:
         self.core.start()
         self.owner = self.client("owner", self.owner_file.read_text().strip())
         self.owner.call("purpose_add", {"purpose": self.PURPOSE})
+        self.owner.call("provider_add", {"recipient": self.PROVIDER})
         self.a_id, self.a_token = self.agent("agent-a", self.SCOPE)
         self.b_id, self.b_token = self.agent("agent-b")
         self.a = self.client("agent", self.a_token)
         self.b = self.client("agent", self.b_token)
-        self.d = self.a.call("memory_add", self.memory())["memory_id"]
+        self.d = self.claim()
         private = self.memory(title="私人决定", body="合成的秘密内容")
         self.p = self.owner.call("memory_add", private)["memory_id"]
 
@@ -138,9 +141,14 @@ class Site:
 
     def agent(self, name: str, *scopes: str) -> tuple[str, str]:
         made = self.owner.call(
-            "agent_add", {"name": name, "model_provider": "none", "write_scopes": list(scopes)}
+            "agent_add",
+            {"name": name, "model_provider": self.PROVIDER, "propose_scopes": list(scopes)},
         )
         return made["agent_id"], made["token"]
+
+    def claim(self, memory_id: str | None = None, **changes: Any) -> str:
+        """A claim that A wrote when agents could still write; or the next version of one."""
+        return old_claim(self.db, self.a_id, memory_id=memory_id, **self.memory(**changes))
 
     def read(self, **changes: Any) -> Message:
         return {
@@ -149,12 +157,32 @@ class Site:
         }  # fmt: skip
 
     def grant(self, **changes: Any) -> str:
+        """Approve reading and disclosing, as an agent needs both. Returns the read grant."""
+        read = self.grant_one(**changes)
+        self.grant_one(**changes, action="disclose", recipient=self.PROVIDER)
+        return read
+
+    def grant_one(self, **changes: Any) -> str:
         terms = {"agent_id": self.b_id, "duration_seconds": 3600, **self.read(), **changes}
         shown = self.owner.call("grant_preview", terms)
         made = self.owner.call(
             "grant_approve", {"proposal": shown["proposal"], "digest": shown["digest"]}
         )
         return str(made["grant_id"])
+
+    def propose(self, **changes: Any) -> dict[str, Any]:
+        """A proposal by A, as the owner sees it, with what an approval of it needs."""
+        before = {row["proposal_id"] for row in self.owner.call("proposal_list", {})["items"]}
+        self.a.call("memory_propose", self.memory(**changes))
+        rows = self.owner.call("proposal_list", {})["items"]
+        (made,) = {row["proposal_id"] for row in rows} - before
+        return self.approval(made)
+
+    def approval(self, proposal_id: str) -> dict[str, Any]:
+        shown = self.owner.call("proposal_get", {"proposal_id": proposal_id})
+        return {
+            "proposal_id": proposal_id, "digest": shown["digest"], "revoke_older_grants": False,
+        }  # fmt: skip
 
     def raw(self, channel: Channel, token: str | None = None) -> Wire:
         """A bare connection; authenticated when a token is given."""

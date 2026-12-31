@@ -143,6 +143,19 @@ class Service:
             ctx.record(conn, "allowed", "authenticated")
             return ctx.principal_id
 
+    @classmethod
+    def _purpose_of(
+        cls, conn: sqlite3.Connection, ctx: AuditContext, purpose: str | None
+    ) -> str | None:
+        """The registered purpose of a call. The owner sets the one used when none is named."""
+        if purpose is None:
+            purpose = conn.execute(
+                "SELECT purpose FROM agents WHERE agent_id = ?", (ctx.principal_id,)
+            ).fetchone()[0]
+        if purpose is None or not cls._registered_purpose(conn, ctx, purpose):
+            return None
+        return purpose
+
     @staticmethod
     def _registered_purpose(conn: sqlite3.Connection, ctx: AuditContext, purpose: str) -> bool:
         """Only owner-registered purposes reach the audit log."""
@@ -210,13 +223,10 @@ def insert_version(
     )
 
 
-def insert_memory(
-    conn: sqlite3.Connection, scope: str, writer_agent_id: str | None, now: str
-) -> str:
+def insert_memory(conn: sqlite3.Connection, scope: str, now: str) -> str:
+    """Every memory is the owner's to manage. ``writer_agent_id`` is only history."""
     memory_id = model.new_id("mem")
-    conn.execute(
-        "INSERT INTO memories VALUES (?, ?, 1, ?, ?)", (memory_id, scope, writer_agent_id, now)
-    )
+    conn.execute("INSERT INTO memories VALUES (?, ?, 1, NULL, ?)", (memory_id, scope, now))
     return memory_id
 
 

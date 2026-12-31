@@ -9,6 +9,13 @@ MESSAGES = {
     "forbidden": "This operation is not permitted.",
     "version_conflict": "The expected version is not current. Nothing was changed.",
     "conflict": "The request conflicts with stored state. Nothing was changed.",
+    "propose_instead": "Agents cannot change memories. Nothing was changed. Use memory_propose for"
+    " a new memory or memory_propose_update for a change. The owner decides.",
+    "too_many_proposals": "Too many of your proposals are waiting for the owner. Nothing was"
+    " recorded.",
+    "already_decided": "This proposal has already been decided. Nothing was changed.",
+    "recipient_not_declared": "No recipient is declared behind this agent, so it cannot receive"
+    " anything. Declare one with agent-provider, then approve again.",
     "limit_exceeded": "A limit was reached. Nothing was changed.",
     "invalid_bundle": "The bundle was not accepted. Nothing was changed.",
     "outcome_unknown": "The connection was lost before the result arrived. The change may or may"

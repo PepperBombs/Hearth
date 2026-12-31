@@ -8,12 +8,13 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePath
+from typing import Any
 
-from . import model, policy, search, transfer
+from . import model, policy, proposals, search, transfer
 from .audit import AuditContext
 from .contracts import MarkdownRecord, PortableSnapshot, ScanIssue
 from .core import (
@@ -86,6 +87,8 @@ class ApprovalPreview:
     content: dict[str, object]
     # Everyone who receives the data, and whether a separate approval exists.
     recipient_chain: list[dict[str, object]]
+    # What the agent still lacks after this approval: "read", "disclose", both or nothing.
+    still_needed: list[str]
     digest: str
 
 
@@ -100,23 +103,33 @@ class OwnerService(Service):
         *,
         name: str,
         model_provider: str = "unknown",
-        write_scopes: Iterable[str] = (),
+        purpose: str | None = None,
+        propose_scopes: Iterable[str] = (),
         uid: int | None = None,
     ) -> dict[str, str]:
-        """Create an agent identity. The token is returned once and never stored."""
+        """Create an agent identity. The token is returned once and never stored.
+
+        It has access to nothing. Without a declared provider it never gets any content.
+        """
         with self._operation("agent.register") as (conn, ctx):
             model.text(name, 100)
             self._check_provider(conn, model_provider)
             if conn.execute("SELECT 1 FROM agents WHERE name = ?", (name,)).fetchone():
                 raise Refusal("conflict", "agent_name_taken")
             agent_id = model.new_id("agt")
+            if purpose is not None:
+                self._need_purpose(conn, ctx, purpose)
             conn.execute(
-                "INSERT INTO agents VALUES (?, ?, 'active', ?, 0, ?)",
-                (agent_id, name, model_provider, ctx.occurred_at),
+                "INSERT INTO agents (agent_id, name, status, model_provider, created_at, purpose)"
+                " VALUES (?, ?, 'active', ?, ?, ?)",
+                (agent_id, name, model_provider, ctx.occurred_at, purpose),
             )
             conn.executemany(
-                "INSERT INTO agent_write_scopes VALUES (?, ?)",
-                [(agent_id, model.scope(item)) for item in sorted(set(write_scopes))],
+                "INSERT INTO agent_propose_scopes VALUES (?, ?, ?)",
+                [
+                    (agent_id, model.scope(item), ctx.occurred_at)
+                    for item in sorted(set(propose_scopes))
+                ],
             )
             if uid is not None:
                 self._bind(conn, ctx, agent_id, uid)
@@ -191,25 +204,68 @@ class OwnerService(Service):
         }
 
     def set_model_provider(self, agent_id: str, model_provider: str) -> None:
-        """Change who sits behind an agent. Existing grants do not follow."""
+        """Declare who sits behind an agent. After a change no earlier grant counts any more,
+        not even if it is changed back, so both have to be approved again."""
         with self._operation("agent.set_provider") as (conn, ctx):
             self._agent(conn, ctx, agent_id)
             self._check_provider(conn, model_provider)
             conn.execute(
-                "UPDATE agents SET model_provider = ? WHERE agent_id = ?",
+                "UPDATE agents SET declaration = declaration + (model_provider != ?1),"
+                " model_provider = ?1 WHERE agent_id = ?2",
                 (model_provider, agent_id),
             )
             self._bump_epoch(conn, agent_id)
             ctx.record(conn, "allowed", "provider_changed")
 
+    def set_agent_purpose(self, agent_id: str, purpose: str) -> None:
+        """The purpose used when a call of this agent names none."""
+        with self._operation("agent.set_purpose") as (conn, ctx):
+            self._agent(conn, ctx, agent_id)
+            self._need_purpose(conn, ctx, purpose)
+            conn.execute("UPDATE agents SET purpose = ? WHERE agent_id = ?", (purpose, agent_id))
+            ctx.record(conn, "allowed", "purpose_changed")
+
+    def set_proposing(self, agent_id: str, scope: str, allowed: bool) -> None:
+        """Let an agent propose in one scope, or stop it. What already waits stays waiting."""
+        with self._operation("agent.set_proposing") as (conn, ctx):
+            self._agent(conn, ctx, agent_id)
+            model.require(isinstance(allowed, bool))
+            if allowed:
+                conn.execute(
+                    "INSERT OR IGNORE INTO agent_propose_scopes VALUES (?, ?, ?)",
+                    (agent_id, model.scope(scope), ctx.occurred_at),
+                )
+            else:
+                conn.execute(
+                    "DELETE FROM agent_propose_scopes WHERE agent_id = ? AND scope = ?",
+                    (agent_id, model.scope(scope)),
+                )
+            ctx.record(conn, "allowed", "proposing_allowed" if allowed else "proposing_withdrawn")
+
     def list_agents(self) -> list[dict[str, object]]:
         with self._operation("agent.list") as (conn, ctx):
             ctx.record(conn, "allowed", "owner_access")
             rows = conn.execute(
-                "SELECT agent_id, name, status, model_provider, uid"
+                "SELECT agent_id, name, status, model_provider, purpose, uid"
                 " FROM agents LEFT JOIN agent_uids USING (agent_id) ORDER BY agent_id"
             ).fetchall()
-            return [dict(row) for row in rows]
+
+            def scopes(table: str) -> dict[str, list[str]]:
+                found: dict[str, list[str]] = {}
+                for row in conn.execute(f"SELECT agent_id, scope FROM {table} ORDER BY scope"):
+                    found.setdefault(row["agent_id"], []).append(row["scope"])
+                return found
+
+            proposing, former = scopes("agent_propose_scopes"), scopes("agent_write_scopes")
+            return [
+                {
+                    **dict(row),
+                    "recipient_declared": model.is_provider(row["model_provider"]),
+                    "propose_scopes": proposing.get(row["agent_id"], []),
+                    "former_write_scopes": former.get(row["agent_id"], []),
+                }
+                for row in rows
+            ]
 
     def add_purpose(self, purpose: str) -> None:
         with self._operation("purpose.add") as (conn, ctx):
@@ -229,6 +285,11 @@ class OwnerService(Service):
             )
             ctx.recipient = recipient
             ctx.record(conn, "allowed", "provider_registered")
+
+    @classmethod
+    def _need_purpose(cls, conn: sqlite3.Connection, ctx: AuditContext, purpose: str) -> None:
+        if not cls._registered_purpose(conn, ctx, purpose):
+            raise Refusal("not_found", "purpose_unregistered")
 
     @staticmethod
     def _check_provider(conn: sqlite3.Connection, provider: str) -> None:
@@ -280,7 +341,7 @@ class OwnerService(Service):
             content = validated_content(
                 kind=kind, title=title, body=body, evidence=evidence, occurred_at=occurred_at
             )
-            memory_id = insert_memory(conn, model.scope(scope), None, ctx.occurred_at)
+            memory_id = insert_memory(conn, model.scope(scope), ctx.occurred_at)
             return self._append(conn, ctx, memory_id, 1, content)
 
     def update_memory(
@@ -325,7 +386,8 @@ class OwnerService(Service):
             ctx.version = memory["current_version"] if version is None else model.positive(version)
             row = self._version(conn, memory_id, ctx.version)
             ctx.record(conn, "released", "owner_access")
-            return _owner_view(memory, row)
+            origin = proposals.origin(conn, memory_id, ctx.version)
+            return {**_owner_view(memory, row), "origin": origin}
 
     def history(self, memory_id: str) -> list[dict[str, object]]:
         with self._operation("memory.history") as (conn, ctx):
@@ -334,7 +396,13 @@ class OwnerService(Service):
                 "SELECT * FROM memory_versions WHERE memory_id = ? ORDER BY version", (memory_id,)
             ).fetchall()
             ctx.record(conn, "released", "owner_access")
-            return [_owner_view(memory, row) for row in rows]
+            return [
+                {
+                    **_owner_view(memory, row),
+                    "origin": proposals.origin(conn, memory_id, row["version"]),
+                }
+                for row in rows
+            ]
 
     def search_memories(self, query: str | None = None) -> list[dict[str, object]]:
         """Current versions, newest first; all of them when there is no query."""
@@ -421,6 +489,71 @@ class OwnerService(Service):
         if row is None:
             raise Refusal("not_found", "version_missing")
         return row
+
+    # -- proposals of agents ---------------------------------------------------------
+
+    def list_proposals(self) -> list[dict[str, object]]:
+        with self._operation("proposal.list") as (conn, ctx):
+            ctx.record(conn, "allowed", "owner_access")
+            return proposals.listed(conn)
+
+    def get_proposal(self, proposal_id: str) -> dict[str, object]:
+        """One proposal with its conflicts. The digest binds a decision to what is shown."""
+        with self._operation("proposal.review") as (conn, ctx):
+            row = proposals.find(conn, ctx, proposal_id)
+            ctx.record(conn, "released", "owner_access")
+            return proposals.review(conn, row, ctx.occurred_at)
+
+    def accept_proposal(
+        self,
+        *,
+        proposal_id: str,
+        digest: str,
+        revoke_older_grants: bool,
+        correction: Mapping[str, Any] | None = None,
+        replaces_memory_id: str | None = None,
+    ) -> dict[str, object]:
+        """Make it a memory, as proposed or in the owner's words. Shares it with nobody."""
+        with self._operation("proposal.approve") as (conn, ctx):
+            memory_id, version, older = proposals.approve(
+                conn,
+                ctx,
+                proposal_id,
+                digest=digest,
+                correction=correction,
+                replaces_memory_id=replaces_memory_id,
+            )
+            revoked = older if revoke_older_grants else []
+            for grant in revoked:
+                conn.execute(
+                    "UPDATE grants SET state = 'revoked', revoked_at = ? WHERE grant_id = ?",
+                    (ctx.occurred_at, grant["grant_id"]),
+                )
+                self._bump_epoch(conn, grant["agent_id"])
+                ctx.record(
+                    conn, "allowed", "revoked_by_owner", version=grant["version"],
+                    grant_id=grant["grant_id"],
+                )  # fmt: skip
+            return {
+                "proposal_id": proposal_id,
+                "memory_id": memory_id,
+                "version": version,
+                "revoked_grants": [grant["grant_id"] for grant in revoked],
+            }
+
+    def reject_proposal(self, proposal_id: str) -> None:
+        with self._operation("proposal.reject") as (conn, ctx):
+            if proposals.find(conn, ctx, proposal_id)["state"] != "pending":
+                raise Refusal("already_decided", "already_decided")
+            proposals.decide(conn, ctx, proposal_id, "rejected")
+            ctx.record(conn, "allowed", "rejected_by_owner")
+
+    def delete_proposal(self, proposal_id: str) -> None:
+        """Remove its text for good. A memory made from it stays."""
+        with self._operation("proposal.delete") as (conn, ctx):
+            proposals.find(conn, ctx, proposal_id)
+            conn.execute("DELETE FROM proposals WHERE proposal_id = ?", (proposal_id,))
+            ctx.record(conn, "allowed", "deleted_by_owner")
 
     # -- approvals -----------------------------------------------------------------
 
@@ -513,7 +646,8 @@ class OwnerService(Service):
                 self._decide_request(conn, ctx, proposal.access_request_id, "approved")
             grant_id = model.new_id("grt")
             conn.execute(
-                "INSERT INTO grants VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, NULL)",
+                "INSERT INTO grants VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, NULL,"
+                " (SELECT declaration FROM agents WHERE agent_id = ?2))",
                 (
                     grant_id,
                     proposal.agent_id,
@@ -554,6 +688,8 @@ class OwnerService(Service):
         own = f"agent:{proposal.agent_id}"
         if proposal.action == "read" and proposal.recipient != own:
             raise Refusal("invalid_request", "read_recipient_must_be_agent")
+        if policy.provider_chain(conn, proposal.agent_id) is None:
+            raise Refusal("recipient_not_declared", "recipient_not_declared")
         chain = policy.recipient_chain(conn, proposal.recipient)
         if chain is None:
             raise Refusal("not_found", "recipient_chain_unknown")
@@ -578,6 +714,7 @@ class OwnerService(Service):
                     else ("existing_grant" if covered else "not_approved"),
                 }
             )
+        still_needed = self._still_needed(conn, proposal, ctx.occurred_at)
         view = _owner_view(memory, row)
         content = {name: view[name] for name in proposal.fields}
         digest = hashlib.sha256(
@@ -585,10 +722,12 @@ class OwnerService(Service):
                 [
                     vars(proposal),
                     agent["name"],
+                    agent["declaration"],
                     memory["scope"],
                     memory["current_version"],
                     content,
                     shown_chain,
+                    still_needed,
                 ],
                 sort_keys=True,
             ).encode()
@@ -600,8 +739,27 @@ class OwnerService(Service):
             current_version=memory["current_version"],
             content=content,
             recipient_chain=shown_chain,
+            still_needed=still_needed,
             digest=digest,
         )
+
+    @staticmethod
+    def _still_needed(conn: sqlite3.Connection, proposal: GrantProposal, now: str) -> list[str]:
+        """Which other approval the agent needs before it gets all of these fields."""
+        needed = {("read", f"agent:{proposal.agent_id}")}
+        needed |= {
+            ("disclose", party) for party in policy.provider_chain(conn, proposal.agent_id) or []
+        }
+        if proposal.action == "disclose":
+            chain = policy.recipient_chain(conn, proposal.recipient) or []
+            needed |= {("disclose", party) for party in chain}
+        needed.discard((proposal.action, proposal.recipient))
+        key, lacking = (proposal.memory_id, proposal.version), set()
+        for action, party in needed:
+            live = policy.granted(conn, proposal.agent_id, action, proposal.purpose, party, now)
+            if key not in live or not set(proposal.fields) <= live[key].fields:
+                lacking.add(action)
+        return sorted(lacking, reverse=True)
 
     @staticmethod
     def _pending_request(conn: sqlite3.Connection, access_request_id: str) -> sqlite3.Row:
@@ -627,7 +785,11 @@ class OwnerService(Service):
         with self._operation("grant.list") as (conn, ctx):
             ctx.record(conn, "allowed", "owner_access")
             rows = conn.execute("SELECT * FROM grants ORDER BY created_at, grant_id").fetchall()
-            return [{**dict(row), "fields": json.loads(row["fields"])} for row in rows]
+            worth = _GrantWorth(conn, ctx.occurred_at)
+            return [
+                {**_without(row, "declaration"), "fields": json.loads(row["fields"]), **worth(row)}
+                for row in rows
+            ]
 
     def revoke_grant(self, grant_id: str) -> None:
         """Returns only after the revocation is on disk. Repeating it is harmless."""
@@ -742,6 +904,61 @@ class OwnerService(Service):
             report = transfer.apply_snapshot(conn, snapshot)
             ctx.record(conn, "allowed", "import_applied")
             return report
+
+
+def _without(row: sqlite3.Row, name: str) -> dict[str, object]:
+    return {key: value for key, value in dict(row).items() if key != name}
+
+
+class _GrantWorth:
+    """Whether a grant gives access now, and what the owner can do if it does not."""
+
+    def __init__(self, conn: sqlite3.Connection, now: str) -> None:
+        self._conn, self._now = conn, now
+        self._live: dict[tuple[str, ...], dict[policy.Key, policy.Coverage]] = {}
+        self._agents = {row["agent_id"]: row for row in conn.execute("SELECT * FROM agents")}
+
+    def __call__(self, row: sqlite3.Row) -> dict[str, object]:
+        needed = self._needed(row)
+        return {"gives_access": needed == [], "still_needed": needed or []}
+
+    def _needed(self, row: sqlite3.Row) -> list[str] | None:
+        """None if nothing can be done with this grant any more."""
+        agent = self._agents[row["agent_id"]]
+        if (
+            row["state"] != "active"
+            or row["expires_at"] <= self._now
+            or agent["status"] != "active"
+        ):
+            return None
+        provider = agent["model_provider"]
+        if policy.provider_chain(self._conn, row["agent_id"]) is None:
+            return ["declare_recipient", "approve_again"]
+        if row["declaration"] != agent["declaration"]:
+            return ["approve_again"]
+        chain = policy.recipient_chain(self._conn, row["recipient"])
+        if chain is None:
+            return ["declare_recipient"]
+        parties = {("read", f"agent:{row['agent_id']}"), ("disclose", provider)}
+        if row["action"] == "disclose":
+            parties |= {("disclose", party) for party in chain}
+        own = common = frozenset(json.loads(row["fields"]))
+        missing = set()
+        for action, party in parties:
+            covered = self._fields(row, action, party)
+            common &= covered
+            if not own & covered:
+                missing.add(action)
+        if not common and not missing:  # each covers something, but nothing is in all
+            missing.add("disclose")
+        return sorted(missing, reverse=True)
+
+    def _fields(self, row: sqlite3.Row, action: str, party: str) -> frozenset[str]:
+        about = (row["agent_id"], action, row["purpose"], party)
+        if about not in self._live:
+            self._live[about] = policy.granted(self._conn, *about, self._now)
+        found = self._live[about].get((row["memory_id"], row["version"]))
+        return found.fields if found else frozenset()
 
 
 def _owner_view(memory: sqlite3.Row, row: sqlite3.Row) -> dict[str, object]:

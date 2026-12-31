@@ -7,10 +7,11 @@ import hashlib
 import json
 import sqlite3
 from dataclasses import dataclass
+from typing import NoReturn
 
-from . import model, policy, search
+from . import matching, model, policy, proposals, search
 from .audit import AuditContext
-from .core import Content, Service, insert_memory, insert_version, validated_content
+from .core import Service, validated_content
 from .errors import Refusal
 
 
@@ -26,6 +27,36 @@ class PreparedDelivery:
     fields: tuple[str, ...]
     purpose: str
     recipient: str
+
+
+# What the caller may see of each version, with the time it was created.
+Visible = dict[policy.Key, tuple[str, dict[str, str | None]]]
+Match = tuple[float, str, policy.Key, list[str]]  # score, created, which, words it lacks
+
+
+def _newer(
+    allowed: dict[policy.Key, policy.Coverage], key: policy.Key, fields: frozenset[str]
+) -> int | None:
+    """The newest later version this caller may receive now, with a field in common."""
+    memory_id, version = key
+    later = [
+        other
+        for (item, other), coverage in allowed.items()
+        if item == memory_id and other > version and coverage.fields & fields
+    ]
+    return max(later, default=None)
+
+
+def _partial(query: str, visible: Visible) -> list[Match]:
+    """Those that contain a part of the query, without the ones far behind the best."""
+    found: list[Match] = []
+    for key, (created, values) in visible.items():
+        text = "\n".join(values.get(name) or "" for name in ("title", "body"))
+        share, lacks = matching.coverage(query, text)
+        if share > 0:
+            found.append((share, created, key, lacks))
+    best = max((share for share, *_ in found), default=0.0)
+    return [item for item in found if item[0] >= best / 2]
 
 
 def _field_values(
@@ -51,117 +82,103 @@ class AgentService(Service):
     principal_kind = "agent"
     _refused_action = "tool.call"
 
-    # -- writing -----------------------------------------------------------
+    # -- proposing ---------------------------------------------------------
 
-    def add_memory(
+    def refuse_write(self, action: str) -> NoReturn:
+        """The one answer to every direct write, whatever it names. Nothing is looked up."""
+        with self._operation(action):
+            raise Refusal("propose_instead", "direct_write_removed")
+        raise AssertionError("a refusal always raises")
+
+    def propose_memory(
         self,
         *,
         scope: str,
         kind: str,
         title: str,
         body: str,
-        assertion: str = "agent_claim",
         evidence: str | None = None,
         occurred_at: str | None = None,
     ) -> dict[str, object]:
-        with self._operation("memory.add") as (conn, ctx):
+        """Ask the owner to remember something. The reply never says what already exists."""
+        with self._operation("proposal.create") as (conn, ctx):
             content = validated_content(
                 kind=kind, title=title, body=body, evidence=evidence, occurred_at=occurred_at
             )
-            self._check_assertion(assertion)
-            self._check_write_scope(conn, ctx, model.scope(scope))
-            memory_id = insert_memory(conn, scope, ctx.principal_id, ctx.occurred_at)
-            self._append(conn, ctx, memory_id, 1, assertion, content)
-            return self._written(ctx, memory_id, 1, assertion)
+            if not proposals.may_propose(conn, ctx.principal_id, model.scope(scope)):
+                raise Refusal("forbidden", "scope_not_proposable")
+            proposals.record(conn, ctx, scope=scope, target=None, content=content)
+            return {"request_id": ctx.request_id, "status": "recorded"}
 
-    def update_memory(
+    def propose_update(
         self,
         *,
         memory_id: str,
-        expected_version: int,
+        base_version: int,
         kind: str,
         title: str,
         body: str,
-        assertion: str = "agent_claim",
         evidence: str | None = None,
         occurred_at: str | None = None,
+        purpose: str | None = None,
     ) -> dict[str, object]:
-        with self._operation("memory.update") as (conn, ctx):
+        """Ask the owner to change a memory whose named version this agent can read now."""
+        with self._operation("proposal.create") as (conn, ctx):
             model.require(model.is_id(memory_id, "mem"))
             ctx.memory_id = memory_id
-            ctx.version = model.positive(expected_version)
+            ctx.version = model.positive(base_version)
             content = validated_content(
                 kind=kind, title=title, body=body, evidence=evidence, occurred_at=occurred_at
             )
-            self._check_assertion(assertion)
+            if not proposals.may_propose(conn, ctx.principal_id):
+                raise Refusal("forbidden", "scope_not_proposable")
+            own = f"agent:{ctx.principal_id}"
+            self._authorize(conn, ctx, "read", memory_id, base_version, (), purpose, own)
+            scope = conn.execute(
+                "SELECT scope FROM memories WHERE memory_id = ?", (memory_id,)
+            ).fetchone()["scope"]
+            if not proposals.may_propose(conn, ctx.principal_id, scope):
+                raise Refusal("forbidden", "scope_not_proposable")
+            target = (memory_id, base_version)
+            proposals.record(conn, ctx, scope=scope, target=target, content=content)
+            return {"request_id": ctx.request_id, "status": "recorded"}
+
+    def profile(self) -> dict[str, object]:
+        """The agent's own registration, and nothing about any memory."""
+        with self._operation("agent.profile") as (conn, ctx):
             row = conn.execute(
-                "SELECT scope, current_version FROM memories"
-                " WHERE memory_id = ? AND writer_agent_id = ?",
-                (memory_id, ctx.principal_id),
+                "SELECT name, model_provider, purpose FROM agents WHERE agent_id = ?",
+                (ctx.principal_id,),
             ).fetchone()
-            if row is None:
-                raise Refusal("not_found", "not_writable_by_agent")
-            self._check_write_scope(conn, ctx, row["scope"])
-            if row["current_version"] != expected_version:
-                raise Refusal("version_conflict", "stale_expected_version")
-            version = expected_version + 1
-            self._append(conn, ctx, memory_id, version, assertion, content)
-            return self._written(ctx, memory_id, version, assertion)
-
-    @staticmethod
-    def _check_assertion(assertion: str) -> None:
-        if assertion not in model.AGENT_ASSERTIONS:
-            raise Refusal("forbidden", "agent_cannot_confirm")
-
-    @staticmethod
-    def _check_write_scope(conn: sqlite3.Connection, ctx: AuditContext, scope: str) -> None:
-        if not conn.execute(
-            "SELECT 1 FROM agent_write_scopes WHERE agent_id = ? AND scope = ?",
-            (ctx.principal_id, scope),
-        ).fetchone():
-            raise Refusal("forbidden", "scope_not_writable")
-
-    @staticmethod
-    def _append(
-        conn: sqlite3.Connection,
-        ctx: AuditContext,
-        memory_id: str,
-        version: int,
-        assertion: str,
-        content: Content,
-    ) -> None:
-        insert_version(
-            conn,
-            memory_id=memory_id,
-            version=version,
-            author=("agent", ctx.principal_id),
-            status=assertion,
-            now=ctx.occurred_at,
-            **content,
-        )
-        ctx.record(conn, "allowed", assertion, memory_id=memory_id, version=version)
-
-    @staticmethod
-    def _written(
-        ctx: AuditContext, memory_id: str, version: int, assertion: str
-    ) -> dict[str, object]:
-        return {
-            "request_id": ctx.request_id,
-            "memory_id": memory_id,
-            "version": version,
-            "assertion_status": assertion,
-        }
+            scopes = conn.execute(
+                "SELECT scope FROM agent_propose_scopes WHERE agent_id = ? ORDER BY scope",
+                (ctx.principal_id,),
+            ).fetchall()
+            ctx.record(conn, "allowed", "own_registration")
+            return {
+                "request_id": ctx.request_id,
+                "name": row["name"],
+                "declared_provider": row["model_provider"],
+                "purpose": row["purpose"],
+                "propose_scopes": [scope["scope"] for scope in scopes],
+            }
 
     # -- reading one version -------------------------------------------------
 
     def prepare_read(
-        self, *, memory_id: str, version: int, fields: list[str], purpose: str
+        self, *, memory_id: str, version: int, fields: list[str], purpose: str | None = None
     ) -> PreparedDelivery:
         """Authorise a read by this agent. Returns no content."""
         return self._prepare("read", memory_id, version, fields, purpose, None)
 
     def prepare_disclosure(
-        self, *, memory_id: str, version: int, fields: list[str], purpose: str, recipient: str
+        self,
+        *,
+        memory_id: str,
+        version: int,
+        fields: list[str],
+        recipient: str,
+        purpose: str | None = None,
     ) -> PreparedDelivery:
         """Authorise passing fields to another recipient. Returns no content."""
         return self._prepare("disclose", memory_id, version, fields, purpose, recipient)
@@ -172,7 +189,7 @@ class AgentService(Service):
         memory_id: str,
         version: int,
         fields: list[str],
-        purpose: str,
+        purpose: str | None,
         recipient: str | None,
     ) -> PreparedDelivery:
         with self._operation(f"memory.{action}.prepare") as (conn, ctx):
@@ -183,7 +200,9 @@ class AgentService(Service):
             target = f"agent:{ctx.principal_id}" if action == "read" else recipient
             if not model.is_recipient(target):
                 raise model.invalid()
-            self._authorize(conn, ctx, action, memory_id, version, names, purpose, target)
+            _, known = self._authorize(
+                conn, ctx, action, memory_id, version, names, purpose, target
+            )
             ctx.record(conn, "allowed", "authorized")
             return PreparedDelivery(
                 agent_id=ctx.principal_id,
@@ -192,7 +211,7 @@ class AgentService(Service):
                 memory_id=memory_id,
                 version=version,
                 fields=names,
-                purpose=purpose,
+                purpose=known,
                 recipient=target,
             )
 
@@ -206,7 +225,7 @@ class AgentService(Service):
             ctx.memory_id, ctx.version = prepared.memory_id, prepared.version
             if prepared.agent_id != ctx.principal_id:
                 raise Refusal("not_found", "prepared_for_other_agent")
-            coverage = self._authorize(
+            allowed, _ = self._authorize(
                 conn,
                 ctx,
                 prepared.action,
@@ -218,13 +237,15 @@ class AgentService(Service):
             )
             if self._epoch(conn, ctx) != prepared.grant_epoch:
                 raise Refusal("not_found", "grant_epoch_changed")
-            row = self._load(conn, (prepared.memory_id, prepared.version))
-            for grant_id in coverage.grant_ids:
+            key = (prepared.memory_id, prepared.version)
+            row = self._load(conn, key)
+            for grant_id in allowed[key].grant_ids:
                 ctx.record(conn, "released", "grant_valid", grant_id=grant_id)
             return {
                 "request_id": ctx.request_id,
                 "memory_id": prepared.memory_id,
                 "version": prepared.version,
+                "newer_shared_version": _newer(allowed, key, frozenset(prepared.fields)),
                 "purpose": prepared.purpose,
                 "recipient": prepared.recipient,
                 "fields": _field_values(row, prepared.fields),
@@ -238,14 +259,15 @@ class AgentService(Service):
         memory_id: str,
         version: int,
         fields: tuple[str, ...],
-        purpose: str,
+        purpose: str | None,
         recipient: str,
-    ) -> policy.Coverage:
-        """Every failure looks the same to the agent: ``not_found``."""
-        purpose_known = self._registered_purpose(conn, ctx, purpose)
+    ) -> tuple[dict[policy.Key, policy.Coverage], str]:
+        """All that is allowed, and the purpose used. Every failure looks the same to the
+        agent: ``not_found``."""
+        purpose = self._purpose_of(conn, ctx, purpose)
         if recipient == f"agent:{ctx.principal_id}" or policy.recipient_chain(conn, recipient):
             ctx.recipient = recipient
-        if not purpose_known:
+        if purpose is None:
             raise Refusal("not_found", "purpose_unregistered")
         now = ctx.occurred_at
         if action == "read":
@@ -262,7 +284,7 @@ class AgentService(Service):
             )
         if not set(fields) <= coverage.fields:
             raise Refusal("not_found", "field_not_granted")
-        return coverage
+        return allowed, purpose
 
     @staticmethod
     def _epoch(conn: sqlite3.Connection, ctx: AuditContext) -> int:
@@ -284,18 +306,23 @@ class AgentService(Service):
         self,
         *,
         query: str,
-        purpose: str,
+        purpose: str | None = None,
         scope: str | None = None,
         limit: int = 10,
         cursor: str | None = None,
+        match: str = "all",
     ) -> dict[str, object]:
-        """Match inside the authorised set only, then rank, count and page it."""
-        return self._browse("memory.search", query, purpose, scope, limit, cursor)
+        """Match inside the authorised set only, then rank, count and page it.
+
+        With ``match`` "any", and only if nothing contains every word, come those that
+        contain a part, each with the words it lacks.
+        """
+        return self._browse("memory.search", query, purpose, scope, limit, cursor, match)
 
     def list_memories(
         self,
         *,
-        purpose: str,
+        purpose: str | None = None,
         scope: str | None = None,
         limit: int = 10,
         cursor: str | None = None,
@@ -306,10 +333,11 @@ class AgentService(Service):
         self,
         action: str,
         query: str | None,
-        purpose: str,
+        purpose: str | None,
         scope: str | None,
         limit: int,
         cursor: str | None,
+        match: str = "all",
     ) -> dict[str, object]:
         with self._operation(action) as (conn, ctx):
             terms: list[str] = []
@@ -319,29 +347,29 @@ class AgentService(Service):
             if scope is not None:
                 model.scope(scope)
             model.require(model.positive(limit) <= model.MAX_PAGE)
+            partial = model.choice(match, ("all", "any")) == "any"
             ctx.recipient = f"agent:{ctx.principal_id}"
 
             allowed: dict[policy.Key, policy.Coverage] = {}
             reason = "purpose_unregistered"
-            if self._registered_purpose(conn, ctx, purpose):
+            purpose = self._purpose_of(conn, ctx, purpose)
+            if purpose is not None:
                 allowed, reason = policy.readable(conn, ctx.principal_id, purpose, ctx.occurred_at)
 
-            matches = []
+            visible: Visible = {}
             for key, coverage in allowed.items():
-                row = self._load(conn, key)
-                if (
-                    scope is not None
-                    and scope
-                    != conn.execute(
-                        "SELECT scope FROM memories WHERE memory_id = ?", (key[0],)
-                    ).fetchone()[0]
-                ):
-                    continue
-                visible = _field_values(row, coverage.fields)
-                # Only granted fields are matched, or a query could probe the rest.
-                score = search.match_score(terms, visible.get("title"), visible.get("body"))
+                if scope is None or scope == self._scope(conn, key):
+                    row = self._load(conn, key)
+                    visible[key] = row["created_at"], _field_values(row, coverage.fields)
+            # Only granted fields are matched, or a query could probe the rest.
+            matches: list[Match] = []
+            for key, (created, values) in visible.items():
+                score = search.match_score(terms, values.get("title"), values.get("body"))
                 if score is not None:
-                    matches.append((score, row["created_at"], key, coverage, visible))
+                    matches.append((score, created, key, []))
+            if partial and not matches and query is not None:
+                matches = _partial(query, visible)
+                terms = [search.normalize(piece) for piece in matching.pieces(query)]
             matches.sort(key=lambda item: item[2])
             matches.sort(key=lambda item: item[1], reverse=True)
             matches.sort(key=lambda item: item[0], reverse=True)
@@ -354,11 +382,21 @@ class AgentService(Service):
             page = matches[offset : offset + limit]
 
             items = []
-            for _, _, (memory_id, version), coverage, visible in page:
-                body = visible.pop("body", None)
+            for _, _, key, lacks in page:
+                (memory_id, version), coverage = key, allowed[key]
+                values = dict(visible[key][1])
+                body = values.pop("body", None)
                 if body is not None:
-                    visible["snippet"] = search.snippet(terms, body)
-                items.append({"memory_id": memory_id, "version": version, "fields": visible})
+                    values["snippet"] = search.snippet(terms, body)
+                items.append(
+                    {
+                        "memory_id": memory_id,
+                        "version": version,
+                        "newer_shared_version": _newer(allowed, key, coverage.fields),
+                        "fields": values,
+                        **({"lacks": lacks} if partial else {}),
+                    }
+                )
                 for grant_id in coverage.grant_ids:
                     ctx.record(
                         conn,
@@ -382,6 +420,13 @@ class AgentService(Service):
                 else None,
             }
 
+    @staticmethod
+    def _scope(conn: sqlite3.Connection, key: policy.Key) -> str:
+        scope: str = conn.execute(
+            "SELECT scope FROM memories WHERE memory_id = ?", (key[0],)
+        ).fetchone()[0]
+        return scope
+
     # -- asking the owner ------------------------------------------------------
 
     def request_access(
@@ -390,7 +435,7 @@ class AgentService(Service):
         memory_id: str,
         version: int,
         fields: list[str],
-        purpose: str,
+        purpose: str | None = None,
         action: str = "read",
         recipient: str | None = None,
         duration_seconds: int = 86_400,
@@ -412,6 +457,10 @@ class AgentService(Service):
                 raise model.invalid()
             if action == "read" and target != own:
                 raise Refusal("forbidden", "agent_cannot_delegate")
+            if purpose is None:  # an unregistered one is kept as asked; none at all cannot be
+                purpose = self._purpose_of(conn, ctx, None)
+                if purpose is None:
+                    raise model.invalid("purpose_not_set")
             self._registered_purpose(conn, ctx, purpose)
             pending = conn.execute(
                 "SELECT COUNT(*) FROM access_requests WHERE agent_id = ? AND state = 'pending'",

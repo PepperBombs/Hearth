@@ -1,8 +1,8 @@
 """Grant evaluation. Everything not covered by a live grant is denied.
 
-Reading and disclosing are evaluated separately. A ``read`` grant lets an agent
-receive fields itself. Every party beyond the agent, including the model
-provider behind it, needs its own ``disclose`` grant for the same fields.
+Reading and disclosing are approved separately, and every agent needs both: a ``read``
+grant for itself and a ``disclose`` grant for the recipient the owner declared behind it,
+for the same fields. Every further party needs a ``disclose`` grant of its own.
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ def granted(
         " JOIN agents a ON a.agent_id = g.agent_id AND a.status = 'active'"
         " JOIN purposes p ON p.purpose = g.purpose"
         " WHERE g.state = 'active' AND g.approved_at IS NOT NULL"
+        " AND g.declaration = a.declaration"
         " AND g.agent_id = ? AND g.action = ? AND g.purpose = ?"
         " AND g.recipient = ? AND g.not_before <= ? AND g.expires_at > ?"
         " ORDER BY g.grant_id",
@@ -64,15 +65,16 @@ def intersect(left: dict[Key, Coverage], right: dict[Key, Coverage]) -> dict[Key
 
 
 def provider_chain(conn: sqlite3.Connection, agent_id: str) -> list[str] | None:
-    """Recipients behind an agent, or None when they are not fully known."""
+    """The recipient behind an agent, or None when the owner has declared none.
+
+    ``none`` and ``unknown`` are never registered providers, so they end here too.
+    """
     row = conn.execute(
         "SELECT model_provider FROM agents WHERE agent_id = ? AND status = 'active'", (agent_id,)
     ).fetchone()
     if row is None:
         return None
     provider = row["model_provider"]
-    if provider == "none":
-        return []
     known = conn.execute("SELECT 1 FROM providers WHERE recipient = ?", (provider,)).fetchone()
     return [provider] if known else None
 
@@ -92,13 +94,23 @@ def readable(
     """What the agent may receive now, with the audit reason if that is nothing."""
     chain = provider_chain(conn, agent_id)
     if chain is None:
-        return {}, "recipient_chain_unknown"
+        return {}, "recipient_not_declared"
     allowed = granted(conn, agent_id, "read", purpose, f"agent:{agent_id}", now)
     if not allowed:
-        return {}, "no_read_grant"
+        return {}, _earlier(conn, agent_id) or "no_read_grant"
     for provider in chain:
         allowed = intersect(allowed, granted(conn, agent_id, "disclose", purpose, provider, now))
-    return allowed, "provider_not_approved"
+    return allowed, _earlier(conn, agent_id) or "provider_not_approved"
+
+
+def _earlier(conn: sqlite3.Connection, agent_id: str) -> str | None:
+    """The reason, if the agent has grants that a later declaration ended."""
+    found = conn.execute(
+        "SELECT 1 FROM grants g JOIN agents a ON a.agent_id = g.agent_id"
+        " WHERE g.agent_id = ? AND g.state = 'active' AND g.declaration != a.declaration",
+        (agent_id,),
+    ).fetchone()
+    return "approved_for_earlier_recipient" if found else None
 
 
 def disclosable(
@@ -131,6 +143,8 @@ def explain_missing(
             "SELECT 1 FROM tombstones WHERE kind = 'memory' AND value = ?", (memory_id,)
         ).fetchone()
         return "object_deleted" if deleted else "object_missing"
+    if fallback == "recipient_not_declared":
+        return fallback
     grants = conn.execute(
         "SELECT * FROM grants WHERE agent_id = ? AND memory_id = ? AND action = 'read'",
         (agent_id, memory_id),
@@ -149,4 +163,13 @@ def explain_missing(
         return "grant_revoked" if revoked else "grant_inactive"
     if all(row["expires_at"] <= now for row in live):
         return "grant_expired"
-    return fallback
+    if fallback != "approved_for_earlier_recipient":
+        return fallback
+    # Another version of an earlier recipient says nothing about this one.
+    about_this = conn.execute(
+        "SELECT 1 FROM grants g JOIN agents a ON a.agent_id = g.agent_id"
+        " WHERE g.agent_id = ? AND g.memory_id = ? AND g.version = ? AND g.purpose = ?"
+        " AND g.state = 'active' AND g.declaration != a.declaration",
+        (agent_id, memory_id, version, purpose),
+    ).fetchone()
+    return fallback if about_this else "provider_not_approved"
