@@ -105,6 +105,7 @@ def test_snapshot_round_trip_restores_data_but_no_authority(world, notes):
     world.claim(world.d, body="v2")
     world.grant()
     world.owner.revoke_grant(world.grant())
+    world.owner.set_requesting(world.b_id, True)
     world.b.request_access(memory_id=world.p, version=1, fields=["body"], purpose=PURPOSE)
     snapshot = world.owner.export_snapshot()
     text = json.dumps(snapshot.tables)

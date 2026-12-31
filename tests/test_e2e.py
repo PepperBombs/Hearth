@@ -139,7 +139,7 @@ def add_private(lab: Lab) -> str:
 
 def test_share_read_revoke_and_restart(lab: Lab) -> None:
     a_id, a = lab.agent("agent-a", "--propose-scope", SCOPE)
-    b_id, b = lab.agent("agent-b")
+    b_id, b = lab.agent("agent-b", "--may-request-access")
     private = add_private(lab)
     decision = {"kind": "decision", "title": "存储方案", "body": BODY}
     # Written by A when agents could still write.

@@ -174,8 +174,9 @@ def test_migration_keeps_every_row_and_registers_nobody(world: World, tmp_path, 
     after = stored(old)
     for name in ("agent_uids", "agent_propose_scopes", "proposals"):
         assert after.pop(name) == []
-    before["agents"] = [{**row, "declaration": 0, "purpose": None} for row in before["agents"]]
-    before["grants"] = [{**row, "declaration": 0} for row in before["grants"]]
+    new = {"declaration": 0, "purpose": None, "may_request_access": 0, "told_of_upgrade": 0}
+    before["agents"] = [{**row, **new} for row in before["agents"]]
+    before["grants"] = [{**row, "declaration": -1} for row in before["grants"]]  # ended
     assert after == before
     added = {"peer_uid": None, "claimed_actor_id": None, "proposal_id": None}
     assert table(old, "audit_events") == [{**row, **added} for row in audit]

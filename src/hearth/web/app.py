@@ -122,6 +122,7 @@ def routes(owner: Owner, ember: Ember) -> list[Route]:
         Route("GET", "/scopes", lambda c: owner.scopes(c.query), paged),
         Route("GET", "/agents", lambda c: owner.agents(c.query), paged),
         Route("POST", "/agents/{agent}/proposing", lambda c: owner.proposing(c.ids[0], c.body)),
+        Route("POST", "/agents/{agent}/requesting", lambda c: owner.requesting(c.ids[0], c.body)),
         Route(
             "POST", "/agents/{agent}/disable", lambda c: owner.disable(c.ids[0], c.body),
             withdraws=True,

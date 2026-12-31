@@ -212,8 +212,9 @@ def approve(
     digest: str,
     correction: Mapping[str, Any] | None,
     replaces_memory_id: str | None,
+    revoke_older_grants: bool,
 ) -> tuple[str, int, list[Row]]:
-    """Write the memory and close the proposal. Returns it with the grants on older versions."""
+    """Write the memory and close the proposal. Returns it with the grants to stop."""
     row = find(conn, ctx, proposal_id)
     if row["state"] != "pending":
         raise Refusal("already_decided", "already_decided")
@@ -226,6 +227,9 @@ def approve(
         offered = [i["memory_id"] for i in shown["conflicts"] if i["type"] == "same_title"]
         model.require(memory_id is None and replaces_memory_id in offered)
         memory_id = replaces_memory_id
+    older = [grant for grant in shown["older_grants"] if grant["memory_id"] == memory_id]
+    # Asked to stop grants that this decision leaves alone: the owner must hear that.
+    model.require(bool(older) or not shown["older_grants"] or not revoke_older_grants)
     content = corrected(row, correction)
     changed = any(content[name] != row[name] for name in CONTENT)  # type: ignore[literal-required]
     if memory_id is None:
@@ -249,7 +253,7 @@ def approve(
     decide(conn, ctx, proposal_id, "corrected" if changed else "approved", (memory_id, version))
     ctx.memory_id, ctx.version = memory_id, version
     ctx.record(conn, "allowed", "corrected_by_owner" if changed else "approved_by_owner")
-    return memory_id, version, [g for g in shown["older_grants"] if g["memory_id"] == memory_id]
+    return memory_id, version, older if revoke_older_grants else []
 
 
 def decide(

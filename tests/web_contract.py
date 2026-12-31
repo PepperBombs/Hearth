@@ -70,9 +70,7 @@ STATUS = obj(
         agents_isolated_from_each_other=maybe(YES_NO),
     ),
     ember=obj(state=one_of("ok", "unavailable")),
-    model=obj(
-        state=one_of("ok", "loading", "missing", "unavailable", "unknown"), name=maybe(TEXT)
-    ),
+    model=obj(state=one_of("ok", "loading", "missing", "unavailable", "unknown"), name=maybe(TEXT)),
 )
 _COMMON: dict[str, Schema] = {
     "memory_id": an_id("mem"),
@@ -86,9 +84,7 @@ _COMMON: dict[str, Schema] = {
     "superseded_by": maybe(VERSION),
     "created_at": TIME,
 }
-ORIGIN = obj(
-    proposal_id=an_id("prp"), agent_id=an_id("agt"), agent_name=TEXT, corrected=YES_NO
-)
+ORIGIN = obj(proposal_id=an_id("prp"), agent_id=an_id("agt"), agent_name=TEXT, corrected=YES_NO)
 MEMORY = obj(
     **_COMMON, body=TEXT, evidence=maybe(TEXT), occurred_at=maybe(TEXT), origin=maybe(ORIGIN)
 )
@@ -104,6 +100,7 @@ AGENT = obj(
     is_ember=YES_NO,
     purpose=maybe(TEXT),
     propose_scopes=array(TEXT),
+    may_request_access=YES_NO,
     former_write_scopes=array(TEXT),
 )
 AGENTS = page(AGENT)
@@ -203,6 +200,7 @@ GRANT = obj(
     revoked_at=maybe(TIME),
     gives_access=YES_NO,
     still_needed=STILL_NEEDED,
+    ended_by=maybe(one_of("recipient_changed", "upgrade")),
 )
 GRANTS = page(GRANT)
 PREVIEW = obj(
@@ -231,6 +229,7 @@ _REQUEST: dict[str, Schema] = {
     "duration_seconds": VERSION,
     "state": one_of("pending"),
     "created_at": TIME,
+    "cannot_approve": maybe(one_of("recipient_changed", "recipient_not_declared", "upgrade")),
 }
 REQUESTS = page(obj(**_REQUEST))
 REQUEST = obj(**_REQUEST, preview=maybe(PREVIEW))
@@ -275,7 +274,7 @@ WITHHELD = obj(
     role=one_of("assistant"),
     created_at=TIME,
     withheld=one_of(True),
-    reason=TEXT,
+    reason=one_of("sources_withdrawn", "made_before_upgrade", "core_unavailable"),
 )
 ANSWER: Schema = {
     "anyOf": [
@@ -324,8 +323,12 @@ ERROR_CODES = {
     404: {"not_found"},
     405: {"method_not_allowed"},
     409: {
-        "version_conflict", "conflict", "conversation_busy", "already_decided",
+        "version_conflict",
+        "conflict",
+        "conversation_busy",
+        "already_decided",
         "recipient_not_declared",
+        "request_outdated",
     },
     413: {"body_too_large"},
     415: {"unsupported_media_type"},
@@ -406,9 +409,7 @@ class Browser:
     ) -> Reply:
         if raw is None and method != "GET":
             raw = json.dumps({} if body is None else body).encode()
-        conn, response = self.raw(
-            method, path, {**self.headers(method), **(headers or {})}, raw
-        )
+        conn, response = self.raw(method, path, {**self.headers(method), **(headers or {})}, raw)
         try:
             return Reply(
                 response.status,

@@ -1,7 +1,23 @@
--- How often the owner has declared another recipient behind an agent. A grant counts only
--- under the declaration it was approved for, so declaring one never revives old grants.
+-- How often the owner has declared another recipient behind an agent. A grant counts, and a
+-- request can be approved, only under the declaration it was made for, so declaring one
+-- never revives what is older.
 ALTER TABLE agents ADD COLUMN declaration INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE grants ADD COLUMN declaration INTEGER NOT NULL DEFAULT 0;
+
+-- What is already there was made without such a number, and nothing shows for whom. So this
+-- upgrade ends all of it, once: -1 is no declaration, and no later row can have it.
+ALTER TABLE grants ADD COLUMN declaration INTEGER NOT NULL DEFAULT -1;
+ALTER TABLE access_requests ADD COLUMN declaration INTEGER NOT NULL DEFAULT -1;
+CREATE TRIGGER grants_declared BEFORE INSERT ON grants WHEN NEW.declaration < 0
+BEGIN SELECT RAISE(ABORT, 'a grant needs its declaration'); END;
+CREATE TRIGGER access_requests_declared BEFORE INSERT ON access_requests
+WHEN NEW.declaration < 0
+BEGIN SELECT RAISE(ABORT, 'a request needs its declaration'); END;
+
+-- Ember erases an answer when a source is withdrawn. An approval that only this upgrade
+-- ended is not withdrawn, so Ember, as it is registered now, is told the difference. No other
+-- agent is, and there is no way to set this later: a new registration has nothing to be told.
+ALTER TABLE agents ADD COLUMN told_of_upgrade INTEGER NOT NULL DEFAULT 0;
+UPDATE agents SET told_of_upgrade = 1 WHERE name = 'ember';
 
 -- The same trigger as before, with the declaration as part of the binding.
 DROP TRIGGER grants_binding_immutable;
@@ -21,6 +37,10 @@ CREATE TABLE agent_propose_scopes (
     allowed_at TEXT NOT NULL,
     PRIMARY KEY (agent_id, scope)
 );
+
+-- Whether an agent may ask the owner for access. Like every write, only if the owner said so.
+ALTER TABLE agents ADD COLUMN may_request_access INTEGER NOT NULL DEFAULT 0
+    CHECK (may_request_access IN (0, 1));
 
 -- What agents want the owner to remember. Not a memory: never searched, shared or exported.
 CREATE TABLE proposals (

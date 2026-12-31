@@ -8,6 +8,7 @@ from collections.abc import Collection
 from functools import lru_cache
 
 MAX_QUERY = 100  # of one query given to ``lacking``
+MAX_SEARCH = 200  # of the query given to ``coverage``, after compatibility forms are resolved
 
 _HAN_SIGN = re.compile(r"[\u3400-\u9fff]")
 # What is compared: a run of Chinese, or a whole word of another script with its inner signs.
@@ -25,23 +26,22 @@ def lacking(queries: Collection[str], text: str) -> list[str]:
     Any other word must be there as a whole, at most with another ordinary English ending:
     names that begin alike are different names.
     """
-    known = set(_parts(text))
-    found = [_shortfall(query[:MAX_QUERY], text, known) for query in queries]
+    known = _Text(text)
+    found = [_shortfall(_parts(query[:MAX_QUERY]), known) for query in queries]
     best = min((one for one in found if one is not None), key=lambda one: one[0], default=None)
     return list(dict.fromkeys(best[1])) if best else []
 
 
 def coverage(query: str, text: str) -> tuple[float, list[str]]:
     """How much of a query a text contains, by length, and the words it lacks."""
-    query, text = (unicodedata.normalize("NFKC", one) for one in (query, text))
-    found = _shortfall(query, text, set(_parts(text)))
+    found = _shortfall(_asked(query), _Text(unicodedata.normalize("NFKC", text)))
     return (0.0, []) if found is None else (1 - found[0], list(dict.fromkeys(found[1])))
 
 
 def pieces(query: str) -> list[str]:
     """What to look for when only a part of the query matches, for showing the place."""
     found = []
-    for part in _parts(unicodedata.normalize("NFKC", query)):
+    for part in _asked(query):
         if _HAN_SIGN.match(part):
             found += [part[start : start + 2] for start in range(max(1, len(part) - 1))]
         else:
@@ -49,9 +49,29 @@ def pieces(query: str) -> list[str]:
     return found
 
 
-def _shortfall(query: str, text: str, known: Collection[str]) -> tuple[float, list[str]] | None:
-    parts = _parts(query)
-    missing = [piece for part in parts for piece in _uncovered(part, text, known)]
+class _Text:
+    """A text and its words, folded once, so that each searched word is only looked up."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        words = set(_parts(text))
+        self.words = {word.casefold() for word in words}
+        self.plain = {word.casefold() for word in words if not word[0].isupper()}
+
+    def has(self, word: str) -> bool:
+        """The word, or the same English word with another ending. Two capitalised words may
+        both be names, and then Roberts is not the plural of Robert."""
+        folded = word.casefold()
+        others = self.plain if word[0].isupper() else self.words
+        return folded in self.words or not _forms(folded).isdisjoint(others)
+
+
+def _asked(query: str) -> list[str]:
+    return list(dict.fromkeys(_parts(unicodedata.normalize("NFKC", query)[:MAX_SEARCH])))
+
+
+def _shortfall(parts: list[str], known: _Text) -> tuple[float, list[str]] | None:
+    missing = [piece for part in parts for piece in _uncovered(part, known)]
     size = sum(map(len, parts))
     return (sum(map(len, missing)) / size, missing) if size else None
 
@@ -60,9 +80,10 @@ def _parts(text: str) -> list[str]:
     return [re.sub("['’][sS]$", "", part) for part in _PART.findall(text)]
 
 
-def _uncovered(part: str, text: str, known: Collection[str]) -> list[str]:
+def _uncovered(part: str, known: _Text) -> list[str]:
+    text = known.text
     if not _HAN_SIGN.match(part):
-        return [] if any(_same_word(part, word) for word in known) else [part]
+        return [] if known.has(part) else [part]
     if part in text:
         return []
     covered = [False] * len(part)
@@ -73,24 +94,15 @@ def _uncovered(part: str, text: str, known: Collection[str]) -> list[str]:
     return masked.split()
 
 
-def _same_word(one: str, other: str) -> bool:
-    """Equal, or the same English word with another ending. Two capitalised words may both
-    be names, and then Roberts is not the plural of Robert."""
-    first, second = one.casefold(), other.casefold()
-    if first == second:
-        return True
-    if one[0].isupper() and other[0].isupper():
-        return False
-    return first[0] == second[0] and not _bases(first).isdisjoint(_bases(second))
-
-
-@lru_cache(maxsize=4096)
-def _bases(word: str) -> frozenset[str]:
-    """The word, and every word that it is a regular plural, -ed or -ing form of."""
+@lru_cache(maxsize=1024)
+def _forms(word: str) -> frozenset[str]:
+    """The word, every word that it is a regular plural, -ed or -ing form of, and theirs."""
     if not (word.isascii() and word.isalpha()):
         return frozenset({word})
-    shorter = (word[:-cut] + end for cut in range(1, 5) for end in ("", "e", "y", "ie"))
-    return frozenset({word, *(base for base in shorter if word in _inflected(base))})
+    shorter = {word[:-cut] + end for cut in range(1, 5) for end in ("", "e", "y", "ie")}
+    bases = {word, *(base for base in shorter if word in _inflected(base))}
+    forms = bases.union(*map(_inflected, bases))
+    return frozenset(form for form in forms if form[0] == word[0])
 
 
 def _inflected(base: str) -> set[str]:

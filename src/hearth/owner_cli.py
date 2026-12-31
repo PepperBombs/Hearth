@@ -177,11 +177,24 @@ def _accept(core: CoreClient, args: argparse.Namespace) -> None:
             "occurred_at": args.occurred_at,
         }
     )
-    older = "stopped" if args.stop_older_grants else "kept; they stay on the older version"
+    becomes = args.next_version_of or shown["target_memory_id"]
+    stopped = [
+        grant["grant_id"]
+        for grant in shown["older_grants"]
+        if args.stop_older_grants and grant["memory_id"] == becomes
+    ]
+    if args.stop_older_grants and shown["older_grants"] and not stopped:
+        raise SystemExit(
+            "--stop-older-grants would stop nothing: every grant listed under older_grants is for"
+            " a memory that this approval leaves alone. Use --next-version-of to save the text as"
+            " its next version, or grant-revoke to stop a grant."
+        )
+    kept = [g["grant_id"] for g in shown["older_grants"] if g["grant_id"] not in stopped]
     decision = {
         "your_changes": correction,
-        "saved_as_next_version_of": args.next_version_of or shown["target_memory_id"],
-        "older_grants": older if shown["older_grants"] else "none",
+        "saved_as_next_version_of": becomes,
+        "older_grants_stopped": stopped,
+        "older_grants_kept_on_their_version": kept,
         "shared_with": "nobody; sharing is a separate approval",
     }
     _show({"approve": {name: shown[name] for name in shown if name != "digest"} | decision})
@@ -247,6 +260,7 @@ def _register(core: CoreClient, args: argparse.Namespace) -> None:
                     "model_provider": args.provider,
                     "purpose": args.purpose,
                     "propose_scopes": args.propose_scope,
+                    "may_request_access": args.may_request_access,
                     "uid": args.uid,
                 }
             ),
@@ -340,6 +354,7 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument(
         "--propose-scope", action="append", default=[], help="where it may propose; repeatable"
     )
+    sub.add_argument("--may-request-access", action="store_true", help="let it ask you for access")
     sub.add_argument("--uid", type=int, help="the only uid it may connect from; see agent-bind")
     sub.add_argument("--credential-out", type=Path, required=True)
     sub = command("agent-rotate", _rotate, "agent", help="replace an agent credential")
@@ -385,6 +400,15 @@ def _parser() -> argparse.ArgumentParser:
         help="let an agent propose in one scope, or stop it",
     )
     sub.add_argument("--scope", required=True)
+    choice = sub.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--allow", dest="allowed", action="store_true")
+    choice.add_argument("--withdraw", dest="allowed", action="store_false")
+    sub = command(
+        "agent-requesting",
+        _run("agent_requesting", agent_id="agent", allowed="allowed"),
+        "agent",
+        help="let an agent ask you for access, or stop it; asking grants nothing",
+    )
     choice = sub.add_mutually_exclusive_group(required=True)
     choice.add_argument("--allow", dest="allowed", action="store_true")
     choice.add_argument("--withdraw", dest="allowed", action="store_false")

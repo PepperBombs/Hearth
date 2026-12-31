@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from hearth.errors import HearthError
-from hearth.methods import AGENT_METHODS, OWNER_METHODS
+from hearth.methods import AGENT_METHODS, OWNER_METHODS, REMOVED_WRITES
 from hearth.protocol import MAX_FRAME_BYTES, encode_frame, handshake, request
 from hearth.wire import Disconnected, Wire
 from tests.conftest import error_code
@@ -62,7 +62,8 @@ def test_methods_and_credentials_work_only_on_their_own_socket(site: Site):
     )
     for method in sorted(OWNER_METHODS.keys() - AGENT_METHODS.keys()):
         reply = exchange(agent, method, {})
-        assert (reply["ok"], reply["error"]["code"]) == (False, "forbidden"), method
+        code = "propose_instead" if method in REMOVED_WRITES else "forbidden"
+        assert (reply["ok"], reply["error"]["code"]) == (False, code), method
     for method in sorted(AGENT_METHODS.keys() - OWNER_METHODS.keys()):
         assert exchange(owner, method, {})["error"]["code"] == "forbidden", method
     # Shared names keep the meaning of their own channel: the agent gets no owner access.

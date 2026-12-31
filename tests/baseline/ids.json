@@ -1,0 +1,166 @@
+{
+ "agents": {
+  "ember": "agt_02aea3e41f6dcc6ddaf9d8e3297aa62a",
+  "reads-only": "agt_6ec184397a52997a2180ee8aa9273774",
+  "both": "agt_abd8028c38f932aa667ad3bd2c24de89",
+  "changed": "agt_276bb7ed8465240837f66f453e435aa9",
+  "approved-later": "agt_feb5edca4630a9d4132eaa35f6efa542"
+ },
+ "memories": {
+  "S": "mem_4f2b7d9ae00f6f67d211aae847548a95",
+  "P": "mem_d4a8c877d36f205f8fdcb69a3c526a4a",
+  "Q": "mem_7cdd7947889c8a2c8ce00e3f5ea815ee",
+  "R": "mem_1a018663b45b96fcb3cb9bbc204b308d",
+  "M": "mem_25e7b29097345d8f81d685f818318aff",
+  "N": "mem_d2db116a367a057b53c9931d81510329",
+  "claim": "mem_f0fe67e037c8c1b76ca995eaacbb2b4b",
+  "private": "mem_8c5f3317fca904518aa5b0878c6b7d44"
+ },
+ "chats": {
+  "plain": "conv_03fec74ba4e9043cdf080476ccb106ac",
+  "single": "conv_7163d73ae034ddf3f688d513c9a9d827",
+  "pair": "conv_71e41434d2966b33a01c81625235c035",
+  "erased": "conv_1fa2589376ff77a50c8b397513142cb3",
+  "mixed_last": "conv_e792580c91972f5bdd205d72c275d610",
+  "mixed_first": "conv_ec08f01874987d01c2e5ed7c50e33c14"
+ },
+ "ember_grants": {
+  "S": [
+   "grt_cf53a952c704df22124db742d44984f2",
+   "grt_4046b7af98801bbcd4710313fe7c3b36"
+  ],
+  "P": [
+   "grt_b909a9d687b16eb5d5f20f2d859430ec",
+   "grt_bea2da7d255310269dac4fd7a82190d4"
+  ],
+  "Q": [
+   "grt_f95f3bd4e81abaf5261b32a9c27a6595",
+   "grt_d301e8e8a71c19223be28759956aa5a4"
+  ],
+  "R": [
+   "grt_7f72f99cb595660e2fb316272d3bc9e2",
+   "grt_5d39a65eaae2b233129665c5de7e51dc"
+  ],
+  "M": [
+   "grt_63003a2662c6977a6ebb01644c9e850f",
+   "grt_71f7c78960fe0f90643a4551e1f276a3"
+  ],
+  "N": [
+   "grt_01367358a3dac625e4847168d45243b3",
+   "grt_bf881e31808ffcfa4a1f6d06d616a32d"
+  ]
+ },
+ "both_grants": [
+  "grt_b3ca84e364d30ef5846fec3e83c874f3",
+  "grt_07f86e27d4f992bae7192243f218bad7"
+ ],
+ "request": "acc_dadb4be8736a0ca46b53c6a06284c971",
+ "previews": [
+  {
+   "proposal": {
+    "agent_id": "agt_abd8028c38f932aa667ad3bd2c24de89",
+    "memory_id": "mem_f0fe67e037c8c1b76ca995eaacbb2b4b",
+    "version": 1,
+    "fields": [
+     "title",
+     "body"
+    ],
+    "purpose": "project handover",
+    "action": "read",
+    "recipient": "agent:agt_abd8028c38f932aa667ad3bd2c24de89",
+    "not_before": "2026-12-31T18:54:43.753825Z",
+    "expires_at": "2027-10-27T18:54:43.753825Z",
+    "access_request_id": null
+   },
+   "agent_name": "both",
+   "scope": "project:hearth",
+   "current_version": 1,
+   "content": {
+    "title": "存储方案",
+    "body": "项目决定采用本地存储"
+   },
+   "recipient_chain": [
+    {
+     "recipient": "agent:agt_abd8028c38f932aa667ad3bd2c24de89",
+     "covered_by": "this_approval"
+    },
+    {
+     "recipient": "provider:x",
+     "covered_by": "existing_grant"
+    }
+   ],
+   "digest": "f9f42ac720501642454cc33a4f0e6a412b3648f295c3675cec98f22aff96a1ab"
+  },
+  {
+   "proposal": {
+    "agent_id": "agt_abd8028c38f932aa667ad3bd2c24de89",
+    "memory_id": "mem_f0fe67e037c8c1b76ca995eaacbb2b4b",
+    "version": 1,
+    "fields": [
+     "title",
+     "body"
+    ],
+    "purpose": "project handover",
+    "action": "disclose",
+    "recipient": "provider:x",
+    "not_before": "2026-12-31T18:54:43.757878Z",
+    "expires_at": "2027-10-27T18:54:43.757878Z",
+    "access_request_id": null
+   },
+   "agent_name": "both",
+   "scope": "project:hearth",
+   "current_version": 1,
+   "content": {
+    "title": "存储方案",
+    "body": "项目决定采用本地存储"
+   },
+   "recipient_chain": [
+    {
+     "recipient": "provider:x",
+     "covered_by": "this_approval"
+    }
+   ],
+   "digest": "da6982a82d9241572ca60608cd6ca9a0b0063694d49fb9812ec4d176eeb9421d"
+  },
+  {
+   "proposal": {
+    "agent_id": "agt_abd8028c38f932aa667ad3bd2c24de89",
+    "memory_id": "mem_f0fe67e037c8c1b76ca995eaacbb2b4b",
+    "version": 1,
+    "fields": [
+     "evidence"
+    ],
+    "purpose": "project handover",
+    "action": "read",
+    "recipient": "agent:agt_abd8028c38f932aa667ad3bd2c24de89",
+    "not_before": "2026-12-31T18:54:43.762337Z",
+    "expires_at": "2027-01-01T18:54:43.762337Z",
+    "access_request_id": "acc_dadb4be8736a0ca46b53c6a06284c971"
+   },
+   "agent_name": "both",
+   "scope": "project:hearth",
+   "current_version": 1,
+   "content": {
+    "evidence": null
+   },
+   "recipient_chain": [
+    {
+     "recipient": "agent:agt_abd8028c38f932aa667ad3bd2c24de89",
+     "covered_by": "this_approval"
+    },
+    {
+     "recipient": "provider:x",
+     "covered_by": "not_approved"
+    }
+   ],
+   "digest": "912c849e8f32771faed99e69292a7f1aaee836769f447f9eafe80de322803ef8"
+  }
+ ],
+ "ember_fields": [
+  "title",
+  "body",
+  "assertion_status"
+ ],
+ "ember_purpose": "ember chat",
+ "purpose": "project handover"
+}

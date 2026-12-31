@@ -33,6 +33,7 @@ CONTENT = ("kind", "title", "body", "evidence", "occurred_at")
 AUDIT_CHUNK = 500
 AUDIT_SCAN = 5000  # rows looked at for one page before the browser has to ask again
 NAMES_SECONDS = 10.0
+CANNOT_APPROVE = ("recipient_not_declared", "request_outdated")
 
 # The core gives up by itself after 15 seconds at its gate and 5 at the database, so one
 # call gets a little more. A core that does not run at all is noticed after 3, or after 6
@@ -134,7 +135,7 @@ class Owner:
     @staticmethod
     def _agent(row: Json) -> Json:
         names = ("agent_id", "name", "status", "model_provider", "recipient_declared",
-                 "propose_scopes", "former_write_scopes")  # fmt: skip
+                 "propose_scopes", "may_request_access", "former_write_scopes")  # fmt: skip
         ember = row["name"] == EMBER_NAME
         return {
             **{name: row[name] for name in names},
@@ -151,6 +152,11 @@ class Owner:
         self.core.call("agent_proposing", agent_id=agent_id, **body)
         return _after_write(lambda: self._agent_now(agent_id))
 
+    def requesting(self, agent_id: str, body: Json) -> Json:
+        fields_of(body, {"allowed"})
+        self.core.call("agent_requesting", agent_id=agent_id, **body)
+        return _after_write(lambda: self._agent_now(agent_id))
+
     def disable(self, agent_id: str, body: Json) -> Json:
         fields_of(body, set())
         self.core.call("agent_disable", agent_id=agent_id)
@@ -162,9 +168,7 @@ class Owner:
         rows = list(self.core.rows("proposal_list"))
         names = ("state", "agent_id")
         rows = [row for row in rows if all(row[k] == query[k] for k in names if k in query)]
-        return _page(
-            rows, query, lambda row: [row["created_at"], row["proposal_id"]], reverse=True
-        )
+        return _page(rows, query, lambda row: [row["created_at"], row["proposal_id"]], reverse=True)
 
     def proposal(self, proposal_id: str) -> Json:
         row = self.core.call("proposal_get", proposal_id=proposal_id)
@@ -378,7 +382,7 @@ class Owner:
     def _request(self, row: Json) -> Json:
         names = ("access_request_id", "agent_id", "agent_name", "memory_id", "version", "fields",
                  "purpose", "action", "recipient", "duration_seconds", "state",
-                 "created_at")  # fmt: skip
+                 "created_at", "cannot_approve")  # fmt: skip
         return {
             **{name: row[name] for name in names},
             "recipient_name": self._party_name(row["recipient"]),
@@ -401,7 +405,7 @@ class Owner:
             shown = self.core.call("request_preview", access_request_id=request_id)
             preview = self._preview(shown)
         except WebError as error:
-            if error.code not in ("not_found", "invalid_request"):
+            if error.code not in ("not_found", "invalid_request", *CANNOT_APPROVE):
                 raise
         return {**self._request(row), "preview": preview}
 

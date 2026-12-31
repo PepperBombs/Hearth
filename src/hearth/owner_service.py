@@ -105,6 +105,7 @@ class OwnerService(Service):
         model_provider: str = "unknown",
         purpose: str | None = None,
         propose_scopes: Iterable[str] = (),
+        may_request_access: bool = False,
         uid: int | None = None,
     ) -> dict[str, str]:
         """Create an agent identity. The token is returned once and never stored.
@@ -116,13 +117,14 @@ class OwnerService(Service):
             self._check_provider(conn, model_provider)
             if conn.execute("SELECT 1 FROM agents WHERE name = ?", (name,)).fetchone():
                 raise Refusal("conflict", "agent_name_taken")
+            model.require(isinstance(may_request_access, bool))
             agent_id = model.new_id("agt")
             if purpose is not None:
                 self._need_purpose(conn, ctx, purpose)
             conn.execute(
-                "INSERT INTO agents (agent_id, name, status, model_provider, created_at, purpose)"
-                " VALUES (?, ?, 'active', ?, ?, ?)",
-                (agent_id, name, model_provider, ctx.occurred_at, purpose),
+                "INSERT INTO agents (agent_id, name, status, model_provider, created_at, purpose,"
+                " may_request_access) VALUES (?, ?, 'active', ?, ?, ?, ?)",
+                (agent_id, name, model_provider, ctx.occurred_at, purpose, may_request_access),
             )
             conn.executemany(
                 "INSERT INTO agent_propose_scopes VALUES (?, ?, ?)",
@@ -242,11 +244,21 @@ class OwnerService(Service):
                 )
             ctx.record(conn, "allowed", "proposing_allowed" if allowed else "proposing_withdrawn")
 
+    def set_requesting(self, agent_id: str, allowed: bool) -> None:
+        """Let an agent ask for access, or stop it. What already waits stays waiting."""
+        with self._operation("agent.set_requesting") as (conn, ctx):
+            self._agent(conn, ctx, agent_id)
+            model.require(isinstance(allowed, bool))
+            conn.execute(
+                "UPDATE agents SET may_request_access = ? WHERE agent_id = ?", (allowed, agent_id)
+            )
+            ctx.record(conn, "allowed", "requesting_allowed" if allowed else "requesting_withdrawn")
+
     def list_agents(self) -> list[dict[str, object]]:
         with self._operation("agent.list") as (conn, ctx):
             ctx.record(conn, "allowed", "owner_access")
             rows = conn.execute(
-                "SELECT agent_id, name, status, model_provider, purpose, uid"
+                "SELECT agent_id, name, status, model_provider, purpose, may_request_access, uid"
                 " FROM agents LEFT JOIN agent_uids USING (agent_id) ORDER BY agent_id"
             ).fetchall()
 
@@ -260,6 +272,7 @@ class OwnerService(Service):
             return [
                 {
                     **dict(row),
+                    "may_request_access": bool(row["may_request_access"]),
                     "recipient_declared": model.is_provider(row["model_provider"]),
                     "propose_scopes": proposing.get(row["agent_id"], []),
                     "former_write_scopes": former.get(row["agent_id"], []),
@@ -515,15 +528,15 @@ class OwnerService(Service):
     ) -> dict[str, object]:
         """Make it a memory, as proposed or in the owner's words. Shares it with nobody."""
         with self._operation("proposal.approve") as (conn, ctx):
-            memory_id, version, older = proposals.approve(
+            memory_id, version, revoked = proposals.approve(
                 conn,
                 ctx,
                 proposal_id,
                 digest=digest,
                 correction=correction,
                 replaces_memory_id=replaces_memory_id,
+                revoke_older_grants=revoke_older_grants,
             )
-            revoked = older if revoke_older_grants else []
             for grant in revoked:
                 conn.execute(
                     "UPDATE grants SET state = 'revoked', revoked_at = ? WHERE grant_id = ?",
@@ -566,7 +579,26 @@ class OwnerService(Service):
                 " JOIN agents a ON a.agent_id = r.agent_id"
                 " WHERE r.state = 'pending' ORDER BY r.created_at, r.access_request_id"
             ).fetchall()
-            return [{**dict(row), "fields": json.loads(row["fields"])} for row in rows]
+            return [
+                {
+                    **_without(row, "declaration"),
+                    "fields": json.loads(row["fields"]),
+                    "cannot_approve": self._outdated(conn, row),
+                }
+                for row in rows
+            ]
+
+    @staticmethod
+    def _outdated(conn: sqlite3.Connection, request: sqlite3.Row) -> str | None:
+        """Why this request can never be approved, whatever else holds for it. The agent
+        asked for the recipient declared at that time, and after a change it asks again."""
+        agent = conn.execute(
+            "SELECT * FROM agents WHERE agent_id = ?", (request["agent_id"],)
+        ).fetchone()
+        why = policy.ended_by(request, agent)
+        if why is None and policy.provider_chain(conn, request["agent_id"]) is None:
+            return "recipient_not_declared"
+        return why
 
     def deny_access_request(self, access_request_id: str) -> None:
         with self._operation("access.deny") as (conn, ctx):
@@ -579,6 +611,7 @@ class OwnerService(Service):
         with self._operation("access.review") as (conn, ctx):
             row = self._pending_request(conn, access_request_id)
             ctx.memory_id, ctx.version = row["memory_id"], row["version"]
+            self._still_asked(conn, row)
             ctx.record(conn, "allowed", "owner_access")
             return self.propose(
                 agent_id=row["agent_id"],
@@ -636,14 +669,16 @@ class OwnerService(Service):
     def approve_proposal(self, proposal: GrantProposal, digest: str) -> str:
         """Create the grant, only if everything still matches what was shown."""
         with self._operation("grant.approve") as (conn, ctx):
+            if proposal.access_request_id is not None:
+                row = self._pending_request(conn, proposal.access_request_id)
+                if not _asks_for(row, proposal):
+                    raise Refusal("conflict", "request_mismatch")
+                self._still_asked(conn, row)
             current = self._preview(conn, ctx, proposal)
             if current.digest != digest:
                 raise Refusal("conflict", "changed_since_preview")
             proposal = current.proposal
             if proposal.access_request_id is not None:
-                row = self._pending_request(conn, proposal.access_request_id)
-                if row["agent_id"] != proposal.agent_id:
-                    raise Refusal("conflict", "request_mismatch")
                 self._decide_request(conn, ctx, proposal.access_request_id, "approved")
             grant_id = model.new_id("grt")
             conn.execute(
@@ -723,7 +758,7 @@ class OwnerService(Service):
                 [
                     vars(proposal),
                     agent["name"],
-                    agent["declaration"],
+                    self._declarations(conn, proposal),
                     memory["scope"],
                     memory["current_version"],
                     content,
@@ -743,6 +778,23 @@ class OwnerService(Service):
             still_needed=still_needed,
             digest=digest,
         )
+
+    @staticmethod
+    def _declarations(conn: sqlite3.Connection, proposal: GrantProposal) -> list[list[object]]:
+        """Of the agent and of one that receives. Declaring back does not restore a preview."""
+        rows = conn.execute(
+            "SELECT agent_id, declaration FROM agents WHERE agent_id IN (?, ?) ORDER BY agent_id",
+            (proposal.agent_id, proposal.recipient.removeprefix("agent:")),
+        )
+        return [list(row) for row in rows]
+
+    @staticmethod
+    def _still_asked(conn: sqlite3.Connection, request: sqlite3.Row) -> None:
+        why = OwnerService._outdated(conn, request)
+        if why == "recipient_not_declared":
+            raise Refusal(why, why)
+        if why is not None:
+            raise Refusal("request_outdated", f"request_outdated_by_{why}")
 
     @staticmethod
     def _still_needed(conn: sqlite3.Connection, proposal: GrantProposal, now: str) -> list[str]:
@@ -921,7 +973,13 @@ class _GrantWorth:
 
     def __call__(self, row: sqlite3.Row) -> dict[str, object]:
         needed = self._needed(row)
-        return {"gives_access": needed == [], "still_needed": needed or []}
+        return {
+            "gives_access": needed == [],
+            "still_needed": needed or [],
+            "ended_by": policy.ended_by(row, self._agents[row["agent_id"]])
+            if row["state"] == "active"
+            else None,
+        }
 
     def _needed(self, row: sqlite3.Row) -> list[str] | None:
         """None if nothing can be done with this grant any more."""
@@ -989,3 +1047,19 @@ def _require_stored_time(value: str) -> None:
     except (TypeError, ValueError):
         raise model.invalid() from None
     model.require(format_time(parsed) == value)
+
+
+def _asks_for(row: sqlite3.Row, proposal: GrantProposal) -> bool:
+    """An approval gives exactly what was requested, for as long as was requested."""
+    names = ("agent_id", "memory_id", "version", "purpose", "action", "recipient")
+    try:
+        start, end = (
+            datetime.fromisoformat(at) for at in (proposal.not_before, proposal.expires_at)
+        )
+        return (
+            all(row[name] == getattr(proposal, name) for name in names)
+            and set(json.loads(row["fields"])) == set(proposal.fields)
+            and end - start == timedelta(seconds=row["duration_seconds"])
+        )
+    except (TypeError, ValueError):  # not even a time, or without its offset
+        return False

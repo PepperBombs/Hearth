@@ -20,6 +20,7 @@ STATUS = {
     "conflict": 409,
     "already_decided": 409,
     "recipient_not_declared": 409,
+    "request_outdated": 409,
     "conversation_busy": 409,
     "body_too_large": 413,
     "unsupported_media_type": 415,

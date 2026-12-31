@@ -81,7 +81,8 @@ class MemoryReader:
     def read(self, ref: Ref) -> Memory | None:
         """The current content, or None once the core refuses it for good.
 
-        Raises ``core_unavailable`` if the core did not decide.
+        Raises ``approval_ended`` if only an upgrade ended the owner's approval, and
+        ``core_unavailable`` if the core did not decide.
         """
         found = self._call(
             "memory_get",
@@ -168,4 +169,6 @@ class MemoryReader:
         except HearthError as error:
             if error.code == "not_found":
                 return None
+            if error.code == "approval_ended":
+                raise
             raise HearthError("core_unavailable") from None

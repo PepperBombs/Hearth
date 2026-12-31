@@ -5,6 +5,10 @@ every source it depends on is read again through the core. A source the core ref
 erases all stored answers that depended on it, and the model's cache is replaced
 before the model runs again.
 
+An answer from before the upgrade that depended on a memory is never shown and never used
+again, whatever is approved later. Its sources are still checked, so it is erased like any
+other; that the upgrade ended an approval erases nothing.
+
 An answer that depends on any memory is held back until that last check, then
 released whole. Only text written without any memory in the prompt is streamed.
 
@@ -284,7 +288,9 @@ class Ember:
             try:
                 with until(end):
                     memory = self._memory.read(ref)
-            except HearthError:
+            except HearthError as error:
+                if error.code == "approval_ended":  # by the upgrade, not by the owner
+                    continue
                 return current, False
             if memory is None:
                 self._withdraw(ref)
@@ -299,8 +305,8 @@ class Ember:
             raise HearthError("core_unavailable")
         return current
 
-    def _withdraw(self, ref: Ref) -> None:
-        self._store.withdraw(ref)
+    def _withdraw(self, ref: Ref, outdated: bool = False) -> None:
+        self._store.withdraw(ref, outdated)
         with self._registry:
             turns = [turn for turn in self._turns.values() if ref in turn.refs]
         for turn in turns:
@@ -496,14 +502,15 @@ class Ember:
                     outdated = self._memory.outdated(refs)
             except HearthError:
                 raise HearthError("core_unavailable") from None
+            current = self._require(refs)
             for ref in outdated:
-                self._withdraw(ref)
-            current = self._require(refs - outdated)
+                if current.pop(ref, None) is not None:  # else it is already dealt with
+                    self._withdraw(ref, outdated=True)
         chosen: list[Message] = []
         used: list[Ref] = []
         room = self._limits.history_chars
         for asked, answer in reversed(list(zip(entries[::2], entries[1::2], strict=True))):
-            if answer.withdrawn or answer.stop_reason not in ("complete", "length"):
+            if answer.withdrawn or answer.old or answer.stop_reason not in ("complete", "length"):
                 continue
             if not all(ref in current for ref in answer.refs):
                 continue
@@ -627,6 +634,8 @@ def _message(entry: Entry, current: dict[Ref, Memory], question: str) -> Message
     }
     if entry.withdrawn:
         return {**shown, "withheld": True, "reason": store.WITHDRAWN}
+    if entry.old:
+        return {**shown, "withheld": True, "reason": store.OLD}
     if not all(ref in current for ref in entry.refs):
         return {**shown, "withheld": True, "reason": "core_unavailable"}
     shown |= {"withheld": False, "text": entry.text}

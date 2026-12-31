@@ -106,7 +106,7 @@ class EmberSite(Site):
         """Approve reading by Ember and disclosure to the model behind it."""
         recipients = {"read": f"agent:{self.ember_id}", "disclose": PROVIDER}
         return [
-            self.grant(**{
+            self.grant_one(**{
                 "agent_id": self.ember_id, "memory_id": memory_id or self.fact, "version": 1,
                 "fields": FIELDS, "purpose": PURPOSE, "action": action,
                 "recipient": recipients[action], **changes,

@@ -519,6 +519,7 @@ def apply_snapshot(conn: sqlite3.Connection, snapshot: PortableSnapshot) -> Snap
     for grant in tables["grants"]:
         if conn.execute("SELECT 1 FROM grants WHERE grant_id = ?", (grant["grant_id"],)).fetchone():
             continue
-        _insert(conn, "grants", {**grant, "state": "imported_inactive"})
+        # The state ends it, whatever the declaration, which a bundle does not carry.
+        _insert(conn, "grants", {**grant, "state": "imported_inactive", "declaration": 0})
         report.inactive_grants += 1
     return report

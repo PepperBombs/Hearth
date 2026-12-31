@@ -353,6 +353,8 @@ def test_agent_service_offers_no_approval_methods():
 
 def test_request_grants_nothing_and_cannot_delegate(world):
     ask = {"version": 1, "fields": ["body"], "purpose": PURPOSE}
+    world.owner.set_requesting(world.a_id, True)
+    world.owner.set_requesting(world.b_id, True)
     replies = [world.b.request_access(memory_id=item, **ask) for item in (world.d, NOWHERE)]
     assert replies[0].keys() == replies[1].keys()
     assert {reply["status"] for reply in replies} == {"recorded"}

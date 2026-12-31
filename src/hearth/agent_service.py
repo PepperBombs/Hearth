@@ -102,6 +102,8 @@ class AgentService(Service):
     ) -> dict[str, object]:
         """Ask the owner to remember something. The reply never says what already exists."""
         with self._operation("proposal.create") as (conn, ctx):
+            if not proposals.may_propose(conn, ctx.principal_id):
+                raise Refusal("forbidden", "proposing_not_allowed")
             content = validated_content(
                 kind=kind, title=title, body=body, evidence=evidence, occurred_at=occurred_at
             )
@@ -124,14 +126,14 @@ class AgentService(Service):
     ) -> dict[str, object]:
         """Ask the owner to change a memory whose named version this agent can read now."""
         with self._operation("proposal.create") as (conn, ctx):
+            if not proposals.may_propose(conn, ctx.principal_id):
+                raise Refusal("forbidden", "proposing_not_allowed")
             model.require(model.is_id(memory_id, "mem"))
             ctx.memory_id = memory_id
             ctx.version = model.positive(base_version)
             content = validated_content(
                 kind=kind, title=title, body=body, evidence=evidence, occurred_at=occurred_at
             )
-            if not proposals.may_propose(conn, ctx.principal_id):
-                raise Refusal("forbidden", "scope_not_proposable")
             own = f"agent:{ctx.principal_id}"
             self._authorize(conn, ctx, "read", memory_id, base_version, (), purpose, own)
             scope = conn.execute(
@@ -147,7 +149,8 @@ class AgentService(Service):
         """The agent's own registration, and nothing about any memory."""
         with self._operation("agent.profile") as (conn, ctx):
             row = conn.execute(
-                "SELECT name, model_provider, purpose FROM agents WHERE agent_id = ?",
+                "SELECT name, model_provider, purpose, may_request_access FROM agents"
+                " WHERE agent_id = ?",
                 (ctx.principal_id,),
             ).fetchone()
             scopes = conn.execute(
@@ -161,14 +164,23 @@ class AgentService(Service):
                 "declared_provider": row["model_provider"],
                 "purpose": row["purpose"],
                 "propose_scopes": [scope["scope"] for scope in scopes],
+                "may_request_access": bool(row["may_request_access"]),
             }
 
     # -- reading one version -------------------------------------------------
 
     def prepare_read(
-        self, *, memory_id: str, version: int, fields: list[str], purpose: str | None = None
+        self,
+        *,
+        memory_id: str,
+        version: int,
+        fields: list[str] | None = None,
+        purpose: str | None = None,
     ) -> PreparedDelivery:
-        """Authorise a read by this agent. Returns no content."""
+        """Authorise a read by this agent: of the fields named, or of all it may receive.
+
+        Returns no content. One named field that is not granted refuses the whole read,
+        without saying which fields are."""
         return self._prepare("read", memory_id, version, fields, purpose, None)
 
     def prepare_disclosure(
@@ -188,7 +200,7 @@ class AgentService(Service):
         action: str,
         memory_id: str,
         version: int,
-        fields: list[str],
+        fields: list[str] | None,
         purpose: str | None,
         recipient: str | None,
     ) -> PreparedDelivery:
@@ -196,13 +208,16 @@ class AgentService(Service):
             model.require(model.is_id(memory_id, "mem"))
             ctx.memory_id = memory_id
             ctx.version = model.positive(version)
-            names = model.fields(fields)
+            names = () if fields is None else model.fields(fields)
             target = f"agent:{ctx.principal_id}" if action == "read" else recipient
             if not model.is_recipient(target):
                 raise model.invalid()
-            _, known = self._authorize(
+            allowed, known = self._authorize(
                 conn, ctx, action, memory_id, version, names, purpose, target
             )
+            if fields is None:
+                granted = allowed[(memory_id, version)].fields
+                names = tuple(name for name in model.FIELDS if name in granted)
             ctx.record(conn, "allowed", "authorized")
             return PreparedDelivery(
                 agent_id=ctx.principal_id,
@@ -263,7 +278,7 @@ class AgentService(Service):
         recipient: str,
     ) -> tuple[dict[policy.Key, policy.Coverage], str]:
         """All that is allowed, and the purpose used. Every failure looks the same to the
-        agent: ``not_found``."""
+        agent: ``not_found``. Only Ember is told if nothing but an upgrade is in the way."""
         purpose = self._purpose_of(conn, ctx, purpose)
         if recipient == f"agent:{ctx.principal_id}" or policy.recipient_chain(conn, recipient):
             ctx.recipient = recipient
@@ -275,6 +290,14 @@ class AgentService(Service):
         else:
             allowed, reason = policy.disclosable(conn, ctx.principal_id, purpose, recipient, now)
         coverage = allowed.get((memory_id, version))
+        if (
+            (coverage is None or not set(fields) <= coverage.fields)
+            and action == "read"
+            and policy.ended_by_upgrade(
+                conn, ctx.principal_id, (memory_id, version), fields, purpose, now
+            )
+        ):
+            raise Refusal("approval_ended", "approval_ended_by_upgrade")
         if coverage is None:
             raise Refusal(
                 "not_found",
@@ -440,11 +463,15 @@ class AgentService(Service):
         recipient: str | None = None,
         duration_seconds: int = 86_400,
     ) -> dict[str, object]:
-        """Record a request for the owner. It grants nothing.
+        """Record a request for the owner, if this agent may ask at all. It grants nothing.
 
         The reply is the same whether or not the target exists.
         """
         with self._operation("access.request") as (conn, ctx):
+            if not conn.execute(
+                "SELECT may_request_access FROM agents WHERE agent_id = ?", (ctx.principal_id,)
+            ).fetchone()[0]:
+                raise Refusal("forbidden", "requesting_not_allowed")
             model.require(model.is_id(memory_id, "mem"))
             ctx.memory_id = memory_id
             ctx.version = model.positive(version)
@@ -463,7 +490,8 @@ class AgentService(Service):
                     raise model.invalid("purpose_not_set")
             self._registered_purpose(conn, ctx, purpose)
             pending = conn.execute(
-                "SELECT COUNT(*) FROM access_requests WHERE agent_id = ? AND state = 'pending'",
+                "SELECT COUNT(*) FROM access_requests r JOIN agents a USING (agent_id)"
+                " WHERE agent_id = ? AND state = 'pending' AND r.declaration = a.declaration",
                 (ctx.principal_id,),
             ).fetchone()[0]
             if pending >= model.MAX_PENDING_REQUESTS:
@@ -471,7 +499,8 @@ class AgentService(Service):
             access_request_id = model.new_id("acc")
             conn.execute(
                 "INSERT INTO access_requests"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, NULL)",
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, NULL,"
+                " (SELECT declaration FROM agents WHERE agent_id = ?2))",
                 (
                     access_request_id,
                     ctx.principal_id,

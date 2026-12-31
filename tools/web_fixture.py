@@ -140,7 +140,7 @@ class State:
         return {
             "agent_id": agent_id, "name": name, "status": "active", "model_provider": provider,
             "recipient_declared": provider.startswith("provider:"), "is_ember": name == "ember",
-            "purpose": purpose, "propose_scopes": proposes or [],
+            "purpose": purpose, "propose_scopes": proposes or [], "may_request_access": False,
             "former_write_scopes": former or [],
         }  # fmt: skip
 
@@ -308,12 +308,19 @@ class State:
                     "imported_inactive")  # fmt: skip
         self._grant(fixed_id("mem", 5), "read", f"agent:{WRITER}", start, now + timedelta(days=9),
                     "revoked")  # fmt: skip
+        for action, recipient in (("read", f"agent:{EMBER}"), ("disclose", PROVIDER)):
+            old = self._grant(fixed_id("mem", 3), action, recipient, start,
+                              now + timedelta(days=5), "active")  # fmt: skip
+            old["ended_by"] = "upgrade"
         for memory, action, recipient in (
             (fixed_id("mem", 2), "read", f"agent:{EMBER}"),
             (fixed_id("mem", 2), "disclose", PROVIDER),
             (fixed_id("mem", 999), "read", f"agent:{EMBER}"),  # does not exist: deny only
         ):
             self.request(memory, action, recipient)
+        self.request(fixed_id("mem", 3), "read", f"agent:{EMBER}")
+        self.requests[-1]["cannot_approve"] = "upgrade"
+        self._seed_kept_answer()
         conversation = self._conversation()
         conversation["title"] = "Is the storage plan settled?"
         source = self._source(first)
@@ -322,18 +329,27 @@ class State:
             self._message("assistant", f"{MARK}This is a fixed example, not the answer of a model.",
                           sources=[source]),
             self._message("user", "那值班表呢？ And the on-call list?"),
-            {**self._message("assistant", ""), "withheld": True},
+            self._withheld("sources_withdrawn"),
         ]  # fmt: skip
-        last = conversation["messages"][-1]
-        for name in ("text", "sources", "stop_reason"):
-            del last[name]
-        last["reason"] = "sources_withdrawn"
         self.log("agent", EMBER, "memory.read.deliver", "released", "grant_valid", memory_id=first,
                  version=1, grant_id=self.grants[0]["grant_id"], purpose="ember chat",
                  recipient=f"agent:{EMBER}")  # fmt: skip
         self.log("agent", EMBER, "memory.read.prepare", "denied", "no_read_grant",
                  memory_id=fixed_id("mem", 4), version=1, purpose="ember chat")  # fmt: skip
         self.log("unknown", None, "session.start", "denied", "agent_uid_mismatch", claimed=WRITER)
+
+    def _seed_kept_answer(self) -> None:
+        """An old chat after an upgrade: its answer cannot be checked and stays hidden."""
+        old = self._conversation()
+        old["title"] = "When do we launch?"
+        old["messages"] = [
+            self._message("user", "When do we launch?"), self._withheld("made_before_upgrade"),
+        ]  # fmt: skip
+
+    def _withheld(self, reason: str) -> Json:
+        made = self._message("assistant", "")
+        kept = {name: made[name] for name in ("message_id", "role", "created_at")}
+        return {**kept, "withheld": True, "reason": reason}
 
     def _append(self, memory_id: str, content: Json, author: Json, status: str) -> Json:
         versions = self.memories[memory_id]
@@ -366,7 +382,7 @@ class State:
             "recipient_name": self.name_of(recipient), "not_before": stamp(begin),
             "expires_at": stamp(end), "state": state, "created_at": stamp(begin),
             "approved_at": None if state == "imported_inactive" else stamp(begin),
-            "revoked_at": stamp() if state == "revoked" else None,
+            "revoked_at": stamp() if state == "revoked" else None, "ended_by": None,
         }  # fmt: skip
         self.grants.append(grant)
         return grant
@@ -442,10 +458,13 @@ class State:
         live = effective == "active" and agent["status"] == "active"
         if live and not agent["recipient_declared"]:
             needed = ["declare_recipient", "approve_again"]
+        elif live and grant["ended_by"]:
+            needed = ["approve_again"]
         elif live:
             needed = self.still_needed(grant)
         return {
             **grant, "effective_state": effective, "memory_title": title,
+            "ended_by": grant["ended_by"] if grant["state"] == "active" else None,
             "gives_access": live and not needed, "still_needed": needed,
         }  # fmt: skip
 
@@ -464,6 +483,7 @@ class State:
                     and all(grant[name] == terms[name] for name in same)
                     and set(terms["fields"]) <= set(grant["fields"])
                     and grant["state"] == "active" and grant["expires_at"] > now
+                    and not grant["ended_by"]
                     for grant in self.grants
                 )
             },
@@ -472,6 +492,8 @@ class State:
 
     def preview(self, request: Json) -> Json | None:
         versions = self.memories.get(request["memory_id"])
+        if request["cannot_approve"]:
+            return None
         if versions is None or request["version"] > len(versions):
             return None
         row, now = versions[request["version"] - 1], datetime.now(UTC)
@@ -528,7 +550,7 @@ class State:
             "memory_id": memory_id, "version": 1, "fields": ["title", "body", "assertion_status"],
             "purpose": PURPOSE, "action": action, "recipient": recipient,
             "recipient_name": self.name_of(recipient), "duration_seconds": 86400,
-            "state": "pending", "created_at": stamp(),
+            "state": "pending", "created_at": stamp(), "cannot_approve": None,
         })  # fmt: skip
 
     def pending(self, request_id: str) -> Json:
@@ -553,9 +575,7 @@ def page(rows: list[Json], query: dict[str, str], most: int = 100) -> Json:
 
 
 def chosen(rows: list[Json], query: dict[str, str], names: dict[str, str]) -> list[Json]:
-    return [
-        row for row in rows if all(row[names[k]] == v for k, v in query.items() if k in names)
-    ]
+    return [row for row in rows if all(row[names[k]] == v for k, v in query.items() if k in names)]
 
 
 # -- handlers: (state, query, body, *path parts) -> (status, body) --------------------
@@ -605,6 +625,15 @@ def set_proposing(state: State, query: Json, body: Json, agent_id: str) -> Answe
     return 200, agent
 
 
+def set_requesting(state: State, query: Json, body: Json, agent_id: str) -> Answer:
+    need(body.keys() == {"allowed"} and isinstance(body["allowed"], bool))
+    agent = agent_of(state, agent_id)
+    agent["may_request_access"] = body["allowed"]
+    reason = "requesting_allowed" if body["allowed"] else "requesting_withdrawn"
+    state.owner_log("agent.set_requesting", reason, recipient=f"agent:{agent_id}")
+    return 200, agent
+
+
 def disable_agent(state: State, query: Json, body: Json, agent_id: str) -> Answer:
     need(not body)
     agent = agent_of(state, agent_id)
@@ -648,9 +677,11 @@ def approve_proposal(state: State, query: Json, body: Json, proposal_id: str) ->
     if "replaces_memory_id" in body:
         offered = [i["memory_id"] for i in shown["conflicts"] if i["type"] == "same_title"]
         need(proposal["target_memory_id"] is None and replaces in offered)
-    made = state.accept(proposal, correction, replaces)
-    stopped = [g["grant_id"] for g in shown["older_grants"] if g["memory_id"] == made["memory_id"]]
+    becomes = proposal["target_memory_id"] or replaces
+    stopped = [g["grant_id"] for g in shown["older_grants"] if g["memory_id"] == becomes]
+    need(stopped or not shown["older_grants"] or not body["revoke_older_grants"])
     stopped = stopped if body["revoke_older_grants"] else []
+    made = state.accept(proposal, correction, replaces)
     for grant in state.grants:
         if grant["grant_id"] in stopped:
             grant |= {"state": "revoked", "revoked_at": stamp()}
@@ -846,6 +877,8 @@ def approve(state: State, query: Json, body: Json, request_id: str) -> Answer:
     need(body.keys() == {"proposal", "digest"} and isinstance(body["proposal"], dict))
     request, proposal = state.pending(request_id), body["proposal"]
     need(proposal.get("access_request_id") == request_id)
+    if request["cannot_approve"]:
+        raise Problem(409, "request_outdated")
     fresh = state.preview(request)
     if fresh is None:
         raise Problem(404, "not_found")
@@ -975,6 +1008,7 @@ ROUTES: list[tuple[str, str, Callable[..., Answer]]] = [
     ("GET", "scopes", get_scopes),
     ("GET", "agents", get_agents),
     ("POST", "agents/*/proposing", set_proposing),
+    ("POST", "agents/*/requesting", set_requesting),
     ("POST", "agents/*/disable", disable_agent),
     ("GET", "proposals", list_proposals),
     ("GET", "proposals/*", get_proposal),
@@ -1016,8 +1050,7 @@ QUERIES = {
     ("GET", "memories/*/versions"): PAGED,
     ("GET", "grants"): PAGED | {"effective_state", "memory_id", "agent_id"},
     ("GET", "grant-requests"): PAGED,
-    ("GET", "audit"): PAGED
-    | {"actor", "result", "action", "memory_id", "grant_id", "proposal_id"},
+    ("GET", "audit"): PAGED | {"actor", "result", "action", "memory_id", "grant_id", "proposal_id"},
     ("GET", "ember/conversations"): PAGED,
     ("GET", "ember/conversations/*"): {"before"},
 }

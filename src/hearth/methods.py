@@ -66,10 +66,10 @@ def _object(required: list[str], properties: dict[str, Schema]) -> Schema:
 AGENT_METHODS: dict[str, Method] = {
     "memory_get": Method(
         _object(
-            ["memory_id", "version", "fields"],
+            ["memory_id", "version"],
             {"memory_id": _STRING, "version": _POSITIVE, "fields": _FIELDS, "purpose": _PURPOSE},
         ),
-        description="Read approved fields of one memory version.",
+        description="Read one memory version: every field you may receive, or only those you name.",
     ),
     "memory_search": Method(
         _object(
@@ -119,8 +119,8 @@ AGENT_METHODS: dict[str, Method] = {
             },
         ),
         writes=True,
-        description="Ask the owner for access. This grants nothing, and the reply does not say"
-        " whether the memory exists.",
+        description="Ask the owner for access, if the owner allows you to ask. This grants"
+        " nothing, and the reply does not say whether the memory exists.",
     ),
     "memory_propose": Method(
         _object(["scope", "kind", "title", "body"], {"scope": _STRING, **_CONTENT}),
@@ -142,7 +142,7 @@ AGENT_METHODS: dict[str, Method] = {
         description="Propose a change to a memory version you can read. The owner decides.",
     ),
     "agent_profile": Method(
-        _object([], {}), description="Your own registration: name, purpose, where you may propose."
+        _object([], {}), description="Your own registration: name, purpose, what you may ask for."
     ),
 }
 
@@ -205,6 +205,7 @@ OWNER_METHODS: dict[str, Method] = {
                 "model_provider": _STRING,
                 "purpose": _STRING,
                 "propose_scopes": {"type": "array", "items": _STRING},
+                "may_request_access": {"type": "boolean"},
                 "uid": _UID,
             },
         ),
@@ -227,6 +228,9 @@ OWNER_METHODS: dict[str, Method] = {
             {**_AGENT, "scope": _STRING, "allowed": {"type": "boolean"}},
         ),
         writes=True,
+    ),
+    "agent_requesting": Method(
+        _object(["agent_id", "allowed"], {**_AGENT, "allowed": {"type": "boolean"}}), writes=True
     ),
     "agent_list": Method(_object([], _cursor(_STRING))),
     "purpose_add": Method(_object(["purpose"], {"purpose": _STRING}), writes=True),

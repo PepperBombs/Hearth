@@ -12,6 +12,7 @@ import sqlite3
 from dataclasses import dataclass
 
 Key = tuple[str, int]
+BEFORE_UPGRADE = -1  # the declaration of everything approved before there were such numbers
 
 
 @dataclass(frozen=True)
@@ -29,8 +30,10 @@ def granted(
     purpose: str,
     recipient: str,
     now: str,
+    declaration: int | None = None,
 ) -> dict[Key, Coverage]:
-    """Live coverage per version for exactly this binding."""
+    """Live coverage per version for exactly this binding, under the present declaration
+    unless another one is named."""
     rows = conn.execute(
         "SELECT g.grant_id, g.memory_id, g.version, g.fields FROM grants g"
         " JOIN memories m ON m.memory_id = g.memory_id AND m.scope = g.scope"
@@ -38,11 +41,11 @@ def granted(
         " JOIN agents a ON a.agent_id = g.agent_id AND a.status = 'active'"
         " JOIN purposes p ON p.purpose = g.purpose"
         " WHERE g.state = 'active' AND g.approved_at IS NOT NULL"
-        " AND g.declaration = a.declaration"
+        " AND g.declaration = COALESCE(?, a.declaration)"
         " AND g.agent_id = ? AND g.action = ? AND g.purpose = ?"
         " AND g.recipient = ? AND g.not_before <= ? AND g.expires_at > ?"
         " ORDER BY g.grant_id",
-        (agent_id, action, purpose, recipient, now, now),
+        (declaration, agent_id, action, purpose, recipient, now, now),
     )
     result: dict[Key, Coverage] = {}
     for row in rows:
@@ -103,14 +106,64 @@ def readable(
     return allowed, _earlier(conn, agent_id) or "provider_not_approved"
 
 
-def _earlier(conn: sqlite3.Connection, agent_id: str) -> str | None:
-    """The reason, if the agent has grants that a later declaration ended."""
-    found = conn.execute(
-        "SELECT 1 FROM grants g JOIN agents a ON a.agent_id = g.agent_id"
-        " WHERE g.agent_id = ? AND g.state = 'active' AND g.declaration != a.declaration",
-        (agent_id,),
+def ended_by(grant: sqlite3.Row, agent: sqlite3.Row) -> str | None:
+    """What ended a grant or request that the owner did not withdraw."""
+    if grant["declaration"] == agent["declaration"]:
+        return None
+    return "upgrade" if grant["declaration"] == BEFORE_UPGRADE else "recipient_changed"
+
+
+def ended_by_upgrade(
+    conn: sqlite3.Connection,
+    agent_id: str,
+    key: Key,
+    fields: tuple[str, ...],
+    purpose: str,
+    now: str,
+) -> bool:
+    """Whether only the upgrade keeps this agent from a version, and it may be told so.
+
+    The old grants have to allow exactly this by today's rules. A recipient declared since,
+    or a newer grant that is over again, is a decision of the owner and ends this.
+    """
+    agent = conn.execute("SELECT * FROM agents WHERE agent_id = ?", (agent_id,)).fetchone()
+    chain = provider_chain(conn, agent_id)
+    if not agent["told_of_upgrade"] or agent["declaration"] != 0 or chain is None:
+        return False
+    for action, party in [("read", f"agent:{agent_id}"), *(("disclose", one) for one in chain)]:
+        old = granted(conn, agent_id, action, purpose, party, now, BEFORE_UPGRADE).get(key)
+        if old is None or not set(fields) <= old.fields:
+            return False
+    decided_since = conn.execute(
+        "SELECT 1 FROM grants WHERE agent_id = ? AND memory_id = ? AND version = ?"
+        " AND purpose = ? AND declaration != ? AND (state != 'active' OR expires_at <= ?)",
+        (agent_id, *key, purpose, BEFORE_UPGRADE, now),
     ).fetchone()
-    return "approved_for_earlier_recipient" if found else None
+    return decided_since is None
+
+
+_EARLIER = {
+    "upgrade": "approval_ended_by_upgrade",
+    "recipient_changed": "approved_for_earlier_recipient",
+}
+
+
+def _earlier(
+    conn: sqlite3.Connection, agent_id: str, about: tuple[str, int, str] | None = None
+) -> str | None:
+    """The reason, if the agent has grants that were ended without a withdrawal: any, or
+    those for one version and purpose."""
+    agent = conn.execute("SELECT * FROM agents WHERE agent_id = ?", (agent_id,)).fetchone()
+    rows = conn.execute(
+        "SELECT * FROM grants WHERE agent_id = ? AND state = 'active' ORDER BY declaration DESC",
+        (agent_id,),
+    ).fetchall()
+    for row in rows:
+        if about is None or (row["memory_id"], row["version"], row["purpose"]) == about:
+            why = ended_by(row, agent)
+            if why is not None:
+                return _EARLIER[why]
+    return None
 
 
 def disclosable(
@@ -163,13 +216,7 @@ def explain_missing(
         return "grant_revoked" if revoked else "grant_inactive"
     if all(row["expires_at"] <= now for row in live):
         return "grant_expired"
-    if fallback != "approved_for_earlier_recipient":
+    if fallback not in _EARLIER.values():
         return fallback
     # Another version of an earlier recipient says nothing about this one.
-    about_this = conn.execute(
-        "SELECT 1 FROM grants g JOIN agents a ON a.agent_id = g.agent_id"
-        " WHERE g.agent_id = ? AND g.memory_id = ? AND g.version = ? AND g.purpose = ?"
-        " AND g.state = 'active' AND g.declaration != a.declaration",
-        (agent_id, memory_id, version, purpose),
-    ).fetchone()
-    return fallback if about_this else "provider_not_approved"
+    return _earlier(conn, agent_id, (memory_id, version, purpose)) or "provider_not_approved"

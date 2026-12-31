@@ -147,6 +147,7 @@ OWNER: dict[str, Callable[..., Message]] = {
     "agent_provider": lambda o, **p: _done(o.set_model_provider(**p)),
     "agent_purpose": lambda o, **p: _done(o.set_agent_purpose(**p)),
     "agent_proposing": lambda o, **p: _done(o.set_proposing(**p)),
+    "agent_requesting": lambda o, **p: _done(o.set_requesting(**p)),
     "agent_list": lambda o, cursor=None: _ascending(o.list_agents(), cursor, "agent_id"),
     "purpose_add": lambda o, purpose: _done(o.add_purpose(purpose)),
     "provider_add": lambda o, recipient: _done(o.add_provider(recipient)),

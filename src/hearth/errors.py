@@ -16,6 +16,10 @@ MESSAGES = {
     "already_decided": "This proposal has already been decided. Nothing was changed.",
     "recipient_not_declared": "No recipient is declared behind this agent, so it cannot receive"
     " anything. Declare one with agent-provider, then approve again.",
+    "request_outdated": "This request can no longer be approved: since the agent asked, the"
+    " recipient behind it has changed or Hearth was upgraded. The agent has to ask again.",
+    "approval_ended": "An upgrade of Hearth ended the approval, not the owner. It has to be"
+    " given again.",
     "limit_exceeded": "A limit was reached. Nothing was changed.",
     "invalid_bundle": "The bundle was not accepted. Nothing was changed.",
     "outcome_unknown": "The connection was lost before the result arrived. The change may or may"

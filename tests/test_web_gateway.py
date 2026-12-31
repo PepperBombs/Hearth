@@ -320,6 +320,7 @@ def test_claims_are_confirmed_by_version(entry: Entry, browser: c.Browser) -> No
 def test_requests_are_previewed_then_decided(entry: Entry, browser: c.Browser) -> None:
     site = entry.site
     ask = {"memory_id": site.d, "version": 1, "fields": ["title", "body"], "purpose": site.PURPOSE}
+    site.owner.call("agent_requesting", {"agent_id": site.b_id, "allowed": True})
     first = site.b.call("access_request", ask)["access_request_id"]
     second = site.b.call("access_request", {**ask, "fields": ["title"]})["access_request_id"]
     ghost = {**ask, "memory_id": "mem_" + "0" * 32}
