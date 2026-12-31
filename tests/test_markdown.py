@@ -38,28 +38,38 @@ class MarkdownScanTests(unittest.TestCase):
         return path
 
     def test_scan_parses_chinese_frontmatter_and_is_deterministic(self) -> None:
+        # In Chinese: the title "Tomatoes and eggs", the tag "home cooking", the heading "Another
+        # title", the tag "cooking", the target "egg dishes" shown as "eggs", and "reference".
+        title, home = "\u756a\u8304\u7092\u86cb", "\u5bb6\u5e38\u83dc"
+        heading = "# \u5907\u7528\u6807\u9898\n"
+        cooking, dishes, eggs = "\u70f9\u996a", "\u86cb\u6599\u7406", "\u9e21\u86cb"
+        reference = "\u53c2\u8003"
+        named = "recipes/\u756a\u8304.md"  # "tomato"
         note = (
             "---\n"
-            'title: "番茄炒蛋"\n'
+            f'title: "{title}"\n'
             "tags:\n"
-            "  - 家常菜\n"
+            f"  - {home}\n"
             "  - quick\n"
             "meta:\n"
             "  servings: 2\n"
             "  vegetarian: true\n"
             "---\n"
-            "# 备用标题\n"
+            f"{heading}"
             "\n"
-            "做法：先炒蛋。 #烹饪 [[蛋料理|鸡蛋]] [参考](https://example.invalid/eggs)\n"
+            # "Method: fry the eggs first."
+            "\u505a\u6cd5\uff1a\u5148\u7092\u86cb\u3002"
+            f" #{cooking} [[{dishes}|{eggs}]] [{reference}](https://example.invalid/eggs)\n"
             "\n"
             "```md\n"
-            "# 代码里的标题不是标签\n"
+            # "A heading in code is not a tag"
+            "# \u4ee3\u7801\u91cc\u7684\u6807\u9898\u4e0d\u662f\u6807\u7b7e\n"
             "```\n"
         )
-        self._write("recipes/番茄.md", note)
+        self._write(named, note)
         self._write(
             "plain.markdown",
-            "# Plain Title\n\n正文 #inline [link](target.md)\n",
+            "# Plain Title\n\nText #inline [link](target.md)\n",
             mtime=FIXED_TS + 1,
         )
         self._write("ignored.txt", "# Not markdown\n")
@@ -69,7 +79,7 @@ class MarkdownScanTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertIsInstance(first[0], MarkdownRecord)
         self.assertIsInstance(first[1], MarkdownRecord)
-        self.assertEqual([item.source_uri for item in first], ["plain.markdown", "recipes/番茄.md"])
+        self.assertEqual([item.source_uri for item in first], ["plain.markdown", named])
 
         plain = first[0]
         assert isinstance(plain, MarkdownRecord)
@@ -82,34 +92,34 @@ class MarkdownScanTests(unittest.TestCase):
         assert isinstance(recipe, MarkdownRecord)
         raw = note.encode("utf-8")
         self.assertEqual(recipe.content_hash, hashlib.sha256(raw).hexdigest())
-        self.assertEqual(recipe.title, "番茄炒蛋")
+        self.assertEqual(recipe.title, title)
         self.assertEqual(
             recipe.front_matter,
             {
-                "title": "番茄炒蛋",
-                "tags": ["家常菜", "quick"],
+                "title": title,
+                "tags": [home, "quick"],
                 "meta": {"servings": 2, "vegetarian": True},
             },
         )
-        self.assertTrue(recipe.body.startswith("# 备用标题\n"))
+        self.assertTrue(recipe.body.startswith(heading))
         self.assertNotIn("title:", recipe.body)
         self.assertEqual(recipe.modified_at, FIXED_ISO)
 
         parsed = parse_markdown(note, fallback_title="fallback")
-        self.assertEqual(parsed.tags, ("家常菜", "quick", "烹饪"))
+        self.assertEqual(parsed.tags, (home, "quick", cooking))
         self.assertEqual(
             [(link.kind, link.text, link.target) for link in parsed.links],
             [
-                ("wikilink", "鸡蛋", "蛋料理"),
-                ("markdown", "参考", "https://example.invalid/eggs"),
+                ("wikilink", eggs, dishes),
+                ("markdown", reference, "https://example.invalid/eggs"),
             ],
         )
-        plain_parsed = parse_markdown("# Plain Title\n\n正文 #inline [link](target.md)\n")
+        plain_parsed = parse_markdown("# Plain Title\n\nText #inline [link](target.md)\n")
         self.assertEqual(plain_parsed.tags, ("inline",))
         self.assertIn(("markdown", "link", "target.md"), [(l.kind, l.text, l.target) for l in plain_parsed.links])
 
     def test_scan_reports_bad_files_and_continues(self) -> None:
-        self._write("good.md", "# 好文件\n\n内容 #标签\n")
+        self._write("good.md", "# A good file\n\nText #tag\n")
         self._write("bad-utf8.md", b"\xff\xfe\x00broken")
         self._write("bad-frontmatter.md", "---\ntitle: [unterminated\n---\nbody\n")
 
@@ -117,7 +127,7 @@ class MarkdownScanTests(unittest.TestCase):
         records = [item for item in results if isinstance(item, MarkdownRecord)]
         issues = [item for item in results if isinstance(item, ScanIssue)]
         self.assertEqual([record.source_uri for record in records], ["good.md"])
-        self.assertEqual(records[0].title, "好文件")
+        self.assertEqual(records[0].title, "A good file")
         self.assertEqual(
             [(issue.source_uri, issue.code) for issue in issues],
             [("bad-frontmatter.md", "invalid_front_matter"), ("bad-utf8.md", "invalid_utf8")],

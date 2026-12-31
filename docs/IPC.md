@@ -1,76 +1,76 @@
-# 核心 IPC 契约 · 版本 1
+# Core IPC contract · version 1
 
-2026-12-30 · 接口规范。实现与验证状态见[架构](ARCHITECTURE.md)和[安全边界](SECURITY.md)，取舍见[决策 011](DECISIONS.md)。帧和消息类型在 `src/hearth/protocol.py`，方法与参数模式在 `src/hearth/methods.py`。
+2026-12-30 · Interface specification. For what is implemented and verified see [architecture](ARCHITECTURE.md) and [security boundaries](SECURITY.md); for the trade-offs see [decision 011](DECISIONS.md). Frames and message types are in `src/hearth/protocol.py`, methods and argument schemas in `src/hearth/methods.py`.
 
-## 进程
+## Processes
 
-只有一个核心进程，只有它打开 SQLite。MCP stdio 进程和所有者命令是薄客户端，没有直接打开数据库的模式，也没有回退。身份绑定、授权、审计和交付关口都在核心执行，客户端不缓存内容。
+There is only one core process, and only it opens SQLite. The MCP stdio process and the owner command are thin clients, without a mode that opens the database directly and without a fallback. Identity binding, authorization, audit and the delivery gate all run in the core. Clients cache no content.
 
-## 套接字
+## Sockets
 
-两个 Unix 流套接字位于各自的目录 `<runtime>/agent/agent.sock` 和 `<runtime>/owner/owner.sock`，都在数据目录之外。没有 TCP 监听。
+Two Unix stream sockets are in separate directories, `<runtime>/agent/agent.sock` and `<runtime>/owner/owner.sock`, both outside the data directory. Nothing listens on TCP.
 
-| 部署 | 目录 | 套接字 |
+| Deployment | Directory | Socket |
 | --- | --- | --- |
-| 单用户开发 | 0700 | 0600 |
-| 分离部署 | 0750 或 0710，属组为该通道的组 | 0660，属主为核心，属组同目录 |
+| Single-user development | 0700 | 0600 |
+| Separated deployment | 0750 or 0710, with the group of that channel | 0660, owned by the core, with the same group as the directory |
 
-连接 Unix 套接字需要对套接字文件的写权限，所以分离部署须为 0660。任何情况下其他用户都无权访问。套接字在已受限的目录内以严格 umask 按 0600 创建，不先放开再收紧。分离部署时先设属组，再允许 0660，不依赖 setgid 目录。分离部署由核心、所有者和各 Agent 使用不同的系统用户。核心启动时检查目录的属主和模式，不安全则拒绝启动。数据目录与运行目录的上级目录也不能被其他用户写入，属于 root 的粘滞目录（如 `/tmp`）除外。在用户命名空间内，宿主 root 显示为溢出 uid，与其他未映射用户无法区分，因此核心默认拒绝，只接受启动者在命名空间外核对过并用 `--unmapped-ancestor` 逐个列出的上级目录。
+Connecting to a Unix socket needs write permission on the socket file, so a separated deployment needs 0660. In no case do other users have access. A socket is created as 0600 under a strict umask within a directory that is already restricted; it is never opened first and tightened later. In a separated deployment the group is set first, and 0660 allowed only then; it does not rely on a setgid directory. In a separated deployment the core, the owner and each agent use different system users. At startup the core checks the owner and mode of the directories and refuses to start if they are unsafe. Other users must not be able to write to the parent directories of the data and runtime directories either, except for sticky directories owned by root (such as `/tmp`). Within a user namespace, the host's root appears as the overflow uid and cannot be told apart from other unmapped users. The core therefore refuses by default, and accepts only parent directories that whoever starts it has checked outside the namespace and listed one by one with `--unmapped-ancestor`.
 
-## 帧
+## Frames
 
-4 字节无符号大端长度，后接一个 UTF-8 JSON 对象，上限 1 MiB。超长、畸形或迟到的帧只关闭该连接。重复键、`NaN` 和非对象按畸形处理。
+A 4-byte unsigned big-endian length, followed by one UTF-8 JSON object, at most 1 MiB. An oversized, malformed or late frame closes only that connection. Duplicate keys, `NaN` and anything that is not an object count as malformed.
 
-连接数、握手时间和请求时间都有上限，默认值如下。
+The number of connections, the handshake time and the request time are all limited. The defaults are:
 
-| 项 | 值 |
+| Item | Value |
 | --- | --- |
-| 连接数 | Agent 32，每个 Agent 身份 8，每个 uid 未完成握手的 Agent 连接 8，所有者 8 |
-| 握手完成 | 5 秒 |
-| 一帧自首字节起收完 | 5 秒 |
-| 等待串行关口 | 15 秒，超过返回 `unavailable` |
-| 写出响应 | Agent 1 秒，所有者 10 秒，超过则关闭连接 |
+| Connections | Agents 32; per agent identity 8; agent connections per uid that have not completed the handshake 8; owner 8 |
+| Completing the handshake | 5 seconds |
+| Receiving a whole frame, from its first byte | 5 seconds |
+| Waiting for the serial gate | 15 seconds, after which `unavailable` is returned |
+| Writing out a response | Agent 1 second, owner 10 seconds, after which the connection is closed |
 
-## 握手
+## Handshake
 
-首帧 `{"protocol": 1, "credential": "..."}`。通道由套接字决定，客户端不能声明。成功后该连接绑定一个身份，响应为 `{"id": "", "ok": true, "result": {"protocol": 1}}`，失败时返回 `id` 为空串的错误并关闭。
+The first frame is `{"protocol": 1, "credential": "..."}`. The socket determines the channel; the client cannot declare it. On success the connection is bound to one identity, and the response is `{"id": "", "ok": true, "result": {"protocol": 1}}`. On failure, an error whose `id` is an empty string is returned and the connection is closed.
 
-后续帧不带身份，出现任何身份字段即拒绝。每个请求都重新核对凭据、Agent 状态和授权。核心用 `SO_PEERCRED` 取得对端 uid，这是内核在建立连接时记录的值，客户端不能声明。它只是追加的检查，不能代替凭据。uid 不在该通道允许清单中的连接一律拒绝。
+Later frames carry no identity, and any identity field leads to refusal. Every request checks the credential, the agent's state and the grants again. The core gets the peer uid with `SO_PEERCRED`, a value the kernel recorded when the connection was made and the client cannot declare. It is only an additional check and cannot replace the credential. Connections whose uid is not in the allowlist of that channel are always refused.
 
-### Agent 与 uid 的绑定
+### Binding agents to uids
 
-模式由 `hearth-core serve --mode` 明确指定，没有默认值，客户端不能选择。
+The mode is given explicitly with `hearth-core serve --mode`. It has no default, and clients cannot choose it.
 
-| 模式 | 行为 |
+| Mode | Behavior |
 | --- | --- |
-| `single-user` | 只接受与核心相同的 uid，给出其他 uid 即拒绝启动。不核对绑定，**不提供 Agent 之间的隔离** |
-| `separated` | 必须列出 `--agent-uid`，且不能与核心或所有者的 uid 相同，否则拒绝启动。每个 Agent 只能从所有者为它登记的 uid 连接 |
+| `single-user` | Accepts only the same uid as the core; refuses to start if other uids are given. Does not check bindings and **provides no isolation between agents** |
+| `separated` | `--agent-uid` must be listed and must not equal the uid of the core or the owner, otherwise it refuses to start. Each agent can connect only from the uid that the owner registered for it |
 
-所有者经所有者套接字登记，一个 Agent 只有一个 uid，一个 uid 只属于一个 Agent，由数据库约束保证。方法为 `agent_bind`、`agent_unbind`，`agent_add` 可附带 `uid`，命令为 `agent-bind`、`agent-unbind` 和 `agent-add --uid`。停用 Agent 会同时释放它的 uid。
+The owner registers through the owner socket. An agent has only one uid and a uid belongs to only one agent, which database constraints guarantee. The methods are `agent_bind` and `agent_unbind`, and `agent_add` can carry a `uid`; the commands are `agent-bind`, `agent-unbind` and `agent-add --uid`. Disabling an agent also frees its uid.
 
-分离模式在握手和每个请求中都比较对端 uid 与登记值。未登记或不符时返回与其他登录失败相同的 `unauthenticated`。登记的任何变化，包括重新登记同一 uid，都使该 Agent 已打开的会话在下一次请求或交付复核时失效，须重新握手。
+Separated mode compares the peer uid with the registered value at the handshake and on every request. If it is not registered or does not match, the same `unauthenticated` is returned as for other failed sign-ins. Any change of the registration, including registering the same uid again, invalidates the open sessions of that agent at the next request or delivery check, and a new handshake is needed.
 
-uid 是核心进程所在用户命名空间中的数值。在另一个命名空间或另一台主机上，同一数值可能是别的用户，所以绑定不导出也不导入，更换运行环境后须重新登记。`core_status`（`hearth-owner status`）给出模式、它是否隔离 Agent，以及核心的 `uid_map`。
+A uid is a number in the user namespace of the core process. In another namespace or on another host, the same number may be a different user. Bindings are therefore neither exported nor imported, and have to be registered again after a change of the runtime environment. `core_status` (`hearth-owner status`) gives the mode, whether it isolates agents, and the `uid_map` of the core.
 
-### 哪些拒绝写入审计
+### Which refusals are audited
 
-| 情况 | 审计 |
+| Case | Audit |
 | --- | --- |
-| uid 不在允许清单、握手畸形或超时 | 有，记对端 uid 和原因码 |
-| 凭据未知、已撤销或用错通道，Agent 已停用，uid 未登记或不符 | 有，同上 |
-| 同一 Agent 身份的连接超过 8 个 | 有，此时身份已证明 |
-| 握手后的畸形帧、不允许的方法、参数或描述符 | 有 |
-| 通道连接已满，或该 uid 未完成握手的连接已达 8 个 | **没有**，直接关闭 |
-| 对端在完成握手前断开，核心无法接受连接或建立线程 | **没有** |
-| 数据库不可用或等待关口超时 | 无法写入，请求被拒绝 |
+| The uid is not in the allowlist; the handshake is malformed or times out | Yes, with the peer uid and a reason code |
+| The credential is unknown, revoked or used on the wrong channel; the agent is disabled; the uid is not registered or does not match | Yes, as above |
+| More than 8 connections of the same agent identity | Yes; the identity is proven at this point |
+| Malformed frames, or methods, arguments or descriptors that are not allowed, after the handshake | Yes |
+| The channel is full, or the uid already has 8 connections that have not completed the handshake | **No**, closed directly |
+| The peer disconnects before completing the handshake; the core cannot accept a connection or create a thread | **No** |
+| The database is unavailable, or waiting for the gate times out | Cannot be written; the request is refused |
 
-因容量而拒绝的连接有意不写审计。每次拒绝写一次数据库，会让未认证的一方灌满审计并反复占用写锁。
+Connections refused for lack of capacity are deliberately not audited. Writing to the database for each refusal would let an unauthenticated party flood the audit log and occupy the write lock again and again.
 
-`peer_uid` 列为内核给出的对端 uid。在分离模式中，未证明身份的调用者记为 `unknown`，凭据所属的主体只记入 `claimed_actor_id`，不作为行为人。凭据从不写入。
+The `peer_uid` column is the peer uid given by the kernel. In separated mode, a caller that has not proven its identity is recorded as `unknown`, and the principal the credential belongs to is recorded only in `claimed_actor_id`, not as the actor. Credentials are never written.
 
-客户端在发送凭据前也核对对端 uid，不是核心的用户即关闭并报告 `unavailable`，`hearth-mcp` 启动时另外说明是 `HEARTH_CORE_UID` 不符还是没有设置。默认要求与客户端自己的 uid 相同，分离部署用 `HEARTH_CORE_UID` 指定核心的 uid。
+Clients also check the peer uid before sending a credential. If it is not the user of the core, they close the connection and report `unavailable`; at startup `hearth-mcp` also says whether `HEARTH_CORE_UID` does not match or is not set. By default it must equal the client's own uid; a separated deployment gives the uid of the core with `HEARTH_CORE_UID`.
 
-## 请求与响应
+## Requests and responses
 
 ```text
 {"id": "...", "method": "...", "params": {...}}
@@ -78,31 +78,31 @@ uid 是核心进程所在用户命名空间中的数值。在另一个命名空�
 {"id": "...", "ok": false, "error": {"code": "...", "message": "...", "request_id": "..."}}
 ```
 
-`id` 为 1 至 64 个字母、数字、`_` 或 `-`。每个连接同时只有一个请求。每个套接字有明确的方法允许清单，Agent 套接字有 8 个操作：读取、搜索、列表、披露、两种提案、访问申请和自己的登记。已移除的直接写入有固定的答复 `propose_instead`。错误码沿用原有语义，不泄露对象是否存在，新增两个：`outcome_unknown` 由客户端产生，`invalid_bundle` 只在所有者通道出现，消息中附固定的原因码。
+`id` is 1 to 64 letters, digits, `_` or `-`. A connection has only one request at a time. Each socket has an explicit allowlist of methods. The agent socket has 8 operations: read, search, list, disclose, two kinds of proposal, access request, and its own registration. The direct writes that were removed get the fixed reply `propose_instead`. Error codes keep their existing meaning and do not reveal whether an object exists. Two are added: `outcome_unknown` is produced by the client, and `invalid_bundle` occurs only on the owner channel, with a fixed reason code in the message.
 
-所有者的列表类方法分页返回 `{"items": [...], "next": <游标或 null>}`，使结果不超过一帧。所有者命令自动取完各页。各页是独立事务，期间的改动可能使结果不属于同一时刻。
+The owner's list methods return pages, `{"items": [...], "next": <cursor or null>}`, so that a result does not exceed one frame. The owner command fetches all pages automatically. Each page is a separate transaction, so with changes in between, the results may not belong to the same moment.
 
-## 交付与撤销
+## Delivery and withdrawal
 
-交付复核、审计提交和向 Agent 写出响应在同一次持有串行关口期间完成。撤销也要进入该关口，所以撤销返回后不会再写出旧授权的内容。所有者请求优先于排队的 Agent 请求，撤销最多等待一个正在处理的请求及其写出时限。
+The delivery check, committing the audit record and writing out the response to the agent are completed while holding the serial gate once. A withdrawal has to enter that gate too, so after it returns, content under the old grant is no longer written out. Requests of the owner go before queued agent requests, and a withdrawal waits at most for one request in progress and its limit for writing out.
 
-## 断开
+## Disconnection
 
-客户端报告 `unavailable`。写请求已开始发送而响应丢失时报告 `outcome_unknown`，不自动重试。读取需要新连接和新握手。
+The client reports `unavailable`. If sending a write request had begun and the response was lost, it reports `outcome_unknown` and does not retry automatically. Reading needs a new connection and a new handshake.
 
-核心也可能还在却不应答。客户端为此另开一个连接并立即关闭写方向，运行中的核心读到结尾便挂断。这不需要凭据，也不写审计。uid 不在允许清单中时，核心在这个连接上就会拒绝并审计，客户端直接采用这个答复，不再连接第二次。每个请求发出前询问一次，等待答复时每 3 秒再问一次，核心没有挂断就放弃：请求还没有发出时为 `unavailable`，已经发出的写请求为 `outcome_unknown`。放弃后连接随即关闭，迟到的答复不会被当成下一个请求的答复。同一客户端的多个线程轮流使用一个连接，轮次没有先后保证。一旦发现核心没有运行，在此之前就在等待轮次的请求都立即得到 `unavailable`，不必等到自己的轮次。运行但繁忙的核心仍有完整的时间：握手 20 秒，请求 60 秒，网关和 Ember 的上限更短，见[决策 026](DECISIONS.md)。
+The core may also still be there but not answer. For this the client opens another connection and immediately closes its writing direction; a running core reads the end and hangs up. This needs no credential and writes no audit record. If the uid is not in the allowlist, the core already refuses and audits on this connection, and the client takes over this reply directly without connecting a second time. The client asks once before each request is sent, and again every 3 seconds while waiting for the reply. If the core does not hang up, the client gives up: with `unavailable` if the request was not sent yet, and with `outcome_unknown` for a write request already sent. The connection is then closed at once, so a late reply is not taken for the reply to the next request. Several threads of one client take turns on one connection, and the order of the turns is not guaranteed. As soon as the core is found not to be running, all requests that were already waiting for their turn get `unavailable` immediately and do not have to wait for it. A core that runs but is busy still has its full time: 20 seconds for the handshake and 60 seconds for a request. The limits of the gateway and Ember are shorter, see [decision 026](DECISIONS.md).
 
-## 文件
+## Files
 
-核心不打开客户端给出的路径。所有者命令打开文件或目录，用 `SCM_RIGHTS` 随请求帧传递描述符。
+The core does not open paths given by a client. The owner command opens the file or directory and passes the descriptor with the request frame, using `SCM_RIGHTS`.
 
-- 需要文件的方法只接受恰好一个描述符，零个或多个都拒绝。其他方法收到描述符即拒绝。Agent 套接字拒绝一切描述符，握手帧同样不能携带。
-- 描述符以 close-on-exec 接收。每次拒绝都关闭全部已收到的描述符，包括附属数据被截断时。核心的 RPC 层在成功和出错后都关闭自己的副本。
-- 核心用 `fstat` 检查类型：扫描须为目录，读写包须为普通文件。拒绝 FIFO、套接字和设备。
-- 扫描根由所有者命令逐级打开，任何一级是链接都拒绝。核心再核对描述符当前所在路径等于所有者批准的路径。
-- 导出时所有者命令新建 0600 临时文件并传入，成功后才以不覆盖的方式发布。
+- A method that needs a file accepts exactly one descriptor; none or several are refused. Other methods refuse when they receive a descriptor. The agent socket refuses all descriptors, and a handshake frame cannot carry any either.
+- Descriptors are received as close-on-exec. Every refusal closes all descriptors received, also when the ancillary data was truncated. The RPC layer of the core closes its own copy after success and after an error.
+- The core checks the type with `fstat`: a scan needs a directory, reading and writing bundles needs a regular file. FIFOs, sockets and devices are refused.
+- The owner command opens the scan root level by level, and a link at any level is refused. The core then checks that the current path of the descriptor equals the path the owner approved.
+- For an export, the owner command creates a temporary 0600 file and passes it in, and publishes it only on success, without overwriting.
 
-适配器入口不关闭传入的描述符：
+The adapter entry points do not close the descriptors passed in:
 
 ```python
 markdown.scan_fd(root_fd: int) -> Iterator[MarkdownRecord | ScanIssue]
@@ -110,10 +110,10 @@ portable.read_bundle_fd(fd: int) -> PortableSnapshot
 portable.write_bundle_fd(snapshot: PortableSnapshot, fd: int) -> None
 ```
 
-## 启动
+## Startup
 
-`hearth-core serve --mode <single-user|separated> --data-dir <data> --runtime-dir <runtime>` 在前台运行，收到 SIGTERM 后正常停止，两个套接字都开始监听后才向 stderr 写一行 `hearth-core: ready`。
+`hearth-core serve --mode <single-user|separated> --data-dir <data> --runtime-dir <runtime>` runs in the foreground and stops normally on SIGTERM. Only when both sockets are listening does it write the one line `hearth-core: ready` to stderr.
 
-分离部署用 `--agent-gid`、`--owner-gid` 指定通道的组，用可重复的 `--agent-uid`、`--owner-uid` 指定允许的对端 uid，所有者通道默认只允许核心自己的 uid。这些只能在启动核心时配置，此时目录须事先建好。
+A separated deployment gives the groups of the channels with `--agent-gid` and `--owner-gid`, and the permitted peer uids with `--agent-uid` and `--owner-uid`, which can be repeated. By default the owner channel allows only the core's own uid. These can be configured only when starting the core, and the directories must then have been created beforehand.
 
-`hearth-mcp` 只接受 `HEARTH_AGENT_SOCKET`，`hearth-owner` 只接受 `HEARTH_OWNER_SOCKET`，两者都可用 `HEARTH_CORE_UID` 指定核心的 uid，凭据的输入方式不变，都不接受数据目录。`hearth-mcp` 不能启动时向 stderr 写一行原因，并用同一原因答复客户端的首个请求，见 [MCP](MCP.md#if-it-does-not-work)。初始化和迁移只在核心或需要同一把锁的离线管理命令中执行。
+`hearth-mcp` accepts only `HEARTH_AGENT_SOCKET` and `hearth-owner` only `HEARTH_OWNER_SOCKET`. Both can be given the uid of the core with `HEARTH_CORE_UID`. How credentials are entered has not changed, and neither accepts a data directory. If `hearth-mcp` cannot start, it writes one line with the reason to stderr and answers the client's first request with the same reason, see [MCP](MCP.md#if-it-does-not-work). Initialization and migration run only in the core, or in offline administration commands that need the same lock.

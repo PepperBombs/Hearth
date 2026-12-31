@@ -4,6 +4,7 @@ import { check, finish, fixture, hold, launch, layoutFaults, open, section, sett
 
 const browser = await launch();
 const id = (kind, n) => `${kind}_${String(n).padStart(32, '0')}`;
+// CHINESE is a proposal in Chinese. The searches below say “backup”, “morning” and “meeting”.
 const [BACKUP, PLAN, STALE, RIVAL, CHINESE, DONE, REFUSED] = [1, 2, 3, 4, 5, 6, 7].map((n) => id('prp', n));
 const text = (page, q) => page.locator(q).innerText();
 const doc = (page) => text(page, '.doc');
@@ -112,12 +113,12 @@ await section('correcting', async () => {
   check(/your own text, confirmed by you\. What editor wrote is kept/.test(await doc(page)), 'it says whose text it becomes');
   await page.getByRole('button', { name: 'Next: check and approve' }).click(); await says(page, /haven’t changed anything/);
   check(!decisions(t).length, 'without a change there is nothing to correct');
-  await page.locator('.doc').getByLabel('Text', { exact: true }).fill('Backups run at three. 我的更正'); await page.locator('.doc').getByLabel('Source (optional)').fill('');
+  await page.locator('.doc').getByLabel('Text', { exact: true }).fill('Backups run at three. My correction.'); await page.locator('.doc').getByLabel('Source (optional)').fill('');
   await next(page); const s = await sheet(page);
-  check(/The text is then yours/.test(s) && /Your text/.test(s) && /Text, changed by you/.test(s) && /我的更正/.test(s) && /shared with nobody/.test(s), 'the last look shows the corrected text', s);
-  await inSheet(page, 'Not now'); check(await page.locator('.doc').getByLabel('Text', { exact: true }).inputValue() === 'Backups run at three. 我的更正', 'going back keeps it');
+  check(/The text is then yours/.test(s) && /Your text/.test(s) && /Text, changed by you/.test(s) && /My correction./.test(s) && /shared with nobody/.test(s), 'the last look shows the corrected text', s);
+  await inSheet(page, 'Not now'); check(await page.locator('.doc').getByLabel('Text', { exact: true }).inputValue() === 'Backups run at three. My correction.', 'going back keeps it');
   await next(page); await inSheet(page, 'Approve'); await said(page, /It is a memory now/);
-  same(JSON.parse(decisions(t)[0].body).correction, { body: 'Backups run at three. 我的更正', evidence: null }, 'only what changed is sent');
+  same(JSON.parse(decisions(t)[0].body).correction, { body: 'Backups run at three. My correction.', evidence: null }, 'only what changed is sent');
   await inSheet(page, 'Open the memory'); await says(page, /Came from/);
   check(/Author\s+You/.test(await doc(page)) && /A proposal by editor, with your changes/.test(await doc(page)), 'the memory is the owner’s own');
   await page.locator('.doc').getByText('Open the proposal').click(); await says(page, /with your own changes/);
@@ -203,7 +204,7 @@ await section('when the list is read', async () => {
   await reads('choosing the link again', () => page.locator('.side .waits').click());
   await api(page, 'POST', `/proposals/${BACKUP}/reject`, {});
   await reads('Reload on the list', async () => { await page.getByRole('button', { name: 'Reload' }).click(); await waits(4); });
-  await page.locator('.row', { hasText: '备份' }).or(page.locator(`.row[data-row="${CHINESE}"]`)).first().click(); await says(page, /上午/);
+  await page.locator('.row', { hasText: '\u5907\u4efd' }).or(page.locator(`.row[data-row="${CHINESE}"]`)).first().click(); await says(page, /\u4e0a\u5348/);
   await reads('a decision', async () => { await act(page, 'Reject'); await inSheet(page, 'Reject'); await waits(3); });
   const answer = await hold(page, 'POST', /\/reject$/, { times: 1 }); await at(page, RIVAL); await says(page, /Written by|Proposed by/); await act(page, 'Reject'); await inSheet(page, 'Reject'); const held = await answer.next();
   const before = looks(); await page.evaluate(() => { location.hash = '#/chat'; }); await page.waitForSelector('#chat-input'); await held.send(); await waits(2); same(looks() - before, 1, 'a decision answered on another page reads it once');
@@ -229,7 +230,7 @@ await section('an older approval ends meanwhile', async () => {
 await section('loaded again after a change', async () => {
   const t = await start(BACKUP); const { page } = t; await api(page, 'POST', '/memories', { scope: 'project:demo', kind: 'fact', title: 'Backup time', body: 'Mine' });
   await page.getByRole('button', { name: 'Reload' }).click(); await says(page, /changed since you opened it/); check(/already have a memory with this title/.test(await doc(page)), 'a reload that shows something new says so');
-  await at(page, CHINESE); await says(page, /上午/); check(!(await page.locator('#note').count()), 'and only there'); await clean(t, 'reload'); await t.end();
+  await at(page, CHINESE); await says(page, /\u4e0a\u5348/); check(!(await page.locator('#note').count()), 'and only there'); await clean(t, 'reload'); await t.end();
 });
 
 await section('no answer to an approval', async () => {
@@ -278,7 +279,7 @@ await section('late answers', async () => {
   await page.locator('.row', { hasText: 'Backup time' }).click(); await says(page, /every night/); const sent = await hold(page, 'POST', /\/approve$/, { times: 1 }); await approve(page); await inSheet(page, 'Approve'); const answer = await sent.next();
   await page.evaluate(() => history.back()); await says(page, /cloud database/); await answer.send(); await says(page, /was approved/, '.toast');
   check(!(await page.locator('#sheet[open]').count()) && /^terminal wants to add/.test(await doc(page)) && !(await page.locator('#note').count()), 'an approval that is answered late opens nothing over another proposal');
-  await page.locator('.row', { hasText: '会议' }).click(); await says(page, /上午/); const second = await hold(page, 'POST', /\/approve$/, { times: 1, ask: false }); await approve(page); await inSheet(page, 'Approve'); const lost = await second.next();
+  await page.locator('.row', { hasText: '\u4f1a\u8bae' }).click(); await says(page, /\u4e0a\u5348/); const second = await hold(page, 'POST', /\/approve$/, { times: 1, ask: false }); await approve(page); await inSheet(page, 'Approve'); const lost = await second.next();
   await page.evaluate(() => history.back()); await says(page, /cloud database/); await lost.send(409, 'conflict'); await says(page, /may not have been approved/, '.toast');
   check(/^terminal wants to add/.test(await doc(page)) && !(await page.locator('#note').count()), 'nor does a late refusal');
   const list = await hold(page, 'GET', /\/proposals\?/, { times: 1 }); await page.getByRole('button', { name: 'Reload' }).click(); const rows = await list.next(); await page.locator('.tab', { hasText: 'Agents' }).click(); await page.waitForSelector('.row >> text=Ember'); await rows.send();
@@ -313,7 +314,7 @@ await section('text that is not to be trusted', async () => {
 
 await section('keyboard and names', async () => {
   const t = await start('proposals'); const { page } = t; const focused = () => page.evaluate(() => document.activeElement.innerText || document.activeElement.value);
-  await page.locator('.row').first().focus(); await page.keyboard.press('End'); await says(page, /wants to change a memory/); await page.keyboard.press('Home'); await says(page, /上午/);
+  await page.locator('.row').first().focus(); await page.keyboard.press('End'); await says(page, /wants to change a memory/); await page.keyboard.press('Home'); await says(page, /\u4e0a\u5348/);
   check(await page.evaluate(() => document.activeElement.getAttribute('aria-current')) === 'true', 'the arrows walk the list');
   await at(page, PLAN); await says(page, /cloud database/); await page.locator('.detail').getByRole('button', { name: 'Approve', exact: true }).focus(); await page.keyboard.press('Enter'); await page.waitForSelector('#sheet.official[open]');
   check(await focused() === 'Approve this as it is proposed?', 'the question gets the focus'); await page.keyboard.press('Tab'); await page.keyboard.press('Space');

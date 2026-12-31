@@ -1,184 +1,184 @@
-# 本机演示 · 启动、停止与查看
+# Local demo · start, stop and look around
 
-2026-12-30 · 使用说明。只含合成数据，禁止放入真实个人数据，见[决策 010](DECISIONS.md)。
+2026-12-30 · User guide. It contains synthetic data only. Do not put real personal data in it, see [decision 010](DECISIONS.md).
 
-## 准备
+## Preparation
 
-需要 Python 3.11，以及[隔离环境](ISOLATION_ENV.md)所列的非特权用户命名空间条件。演示的版本就是当前检出的提交，用 `git log -1 --oneline` 查看。首次在仓库根目录执行：
+You need Python 3.11 and the conditions for an unprivileged user namespace listed in [isolation environment](ISOLATION_ENV.md). The version of the demo is the commit that is checked out; see it with `git log -1 --oneline`. The first time, run this in the root of the repository:
 
 ```sh
 python3.11 -m venv .venv && .venv/bin/pip install -e .
 ```
 
-聊天需要本地模型，另行安装一次，约 3 GB，需要联网：
+Chat needs a local model, which is installed once, separately. It is about 3 GB and needs a network connection:
 
 ```sh
 .venv/bin/hearth-ember setup --model-dir ~/.local/share/hearth-ember/model
 ```
 
-启动器从不下载。没有模型时其余功能照常，它会给出这条命令，见[确认能否聊天](#确认能否聊天)。装好模型后须停止并重新启动。
+The launcher never downloads anything. Without a model everything else works as usual, and the launcher prints this command, see [check whether you can chat](#check-whether-you-can-chat). After installing the model, stop the demo and start it again.
 
-### 目录须能被隔离进程进入
+### The isolated processes must be able to enter the directories
 
-各服务以别的 uid 运行，数据目录和模型目录的**每一级上级目录**都要允许其他用户进入（`x` 权限），用 `namei -l <目录>` 逐级查看。默认的两个目录都在家目录下，家目录为 700 时，数据目录会使启动报错 `is not searchable by other users`，模型目录会使模型显示为 `missing`，即使已经装好。
+The services run under other uids, so **every parent directory** of the data directory and of the model directory must let other users enter it (the `x` permission). Check level by level with `namei -l <directory>`. Both default directories are below your home directory. If that has mode 700, the data directory makes the start fail with `is not searchable by other users`, and the model directory makes the model show as `missing` even though it is installed.
 
-**不要为此放宽家目录的权限。** 在家目录和仓库之外选一个自己可写、其他用户可进入的专用目录，数据和模型都放在它下面：
+**Do not loosen the permissions of your home directory for this.** Outside your home directory and the repository, choose a dedicated directory that you can write to and other users can enter, and put both the data and the model below it:
 
 ```sh
-BASE=<专用目录的绝对路径>                    # 每一级都有 x 权限
+BASE=<absolute path of the dedicated directory>     # every level has the x permission
 .venv/bin/hearth-ember setup --model-dir "$BASE/model"
 ./hearth-demo --home "$BASE/demo" start --model-dir "$BASE/model"
 ```
 
-`--home` 指向尚不存在的目录，由启动器创建，预先建好的空目录会被拒绝。安装和启动用同一个模型目录。`/tmp` 符合权限要求，但其中的内容可能在重启后被清除，不宜存放模型。
+`--home` names a directory that does not exist yet; the launcher creates it, and refuses an empty directory made beforehand. Use the same model directory for installing and starting. `/tmp` meets the permission requirements, but its contents may be cleared after a reboot, so it is not suitable for the model.
 
-## 命令
+## Commands
 
-| 命令 | 作用 |
+| Command | Effect |
 | --- | --- |
-| `./hearth-demo start` | 在后台启动全部服务，就绪后打印地址和登录码 |
-| `./hearth-demo status` | 逐个询问各服务。全部正常时退出码为 0，部分不可用为 1，未运行为 3。`--json` 供程序读取 |
-| `./hearth-demo login-code` | 签发新登录码（页面上的 “Sign-in code”），用于新标签页，不影响已登录的标签页 |
-| `./hearth-demo stop` | 停止全部服务，确认没有遗留进程。数据保留 |
-| `./hearth-demo reset --yes` | 删除演示数据，下次启动重新生成 |
+| `./hearth-demo start` | Starts all services in the background and, once they are ready, prints the address and a sign-in code |
+| `./hearth-demo status` | Asks each service. The exit code is 0 if all are fine, 1 if some are unavailable and 3 if the demo is not running. `--json` is for programs |
+| `./hearth-demo login-code` | Issues a new sign-in code (“Sign-in code” on the page) for a new tab. Tabs already signed in are not affected |
+| `./hearth-demo stop` | Stops all services and confirms that no process is left. The data stays |
+| `./hearth-demo reset --yes` | Deletes the demo data; the next start creates it again |
 
-连接自己的 MCP 客户端用另外几个命令，步骤见 [MCP](MCP.md)：
+To connect your own MCP client there are a few more commands; the steps are in [MCP](MCP.md):
 
-| 命令 | 作用 |
+| Command | Effect |
 | --- | --- |
-| `./hearth-demo connect <名称> --provider <接收方> --purpose <用途>` | 登记一个客户端，此时它读不到任何内容。最多两个，示例 Agent 占一个 |
-| `./hearth-demo client-config <名称> --client <种类>` | 打印客户端的配置，不含凭据 |
-| `./hearth-demo disconnect <名称>` | 永久终止它的访问并删除凭据，腾出位置 |
-| `./hearth-demo owner <命令>` | 所有者命令 `hearth-owner`，例如 `owner proposals` |
+| `./hearth-demo connect <name> --provider <recipient> --purpose <purpose>` | Registers a client, which cannot read anything at this point. At most two; the sample agent takes one place |
+| `./hearth-demo client-config <name> --client <kind>` | Prints the configuration for the client, without the credential |
+| `./hearth-demo disconnect <name>` | Ends its access for good, deletes the credential and frees the place |
+| `./hearth-demo owner <command>` | The owner command `hearth-owner`, for example `owner proposals` |
 
-选项：`--home <目录>` 写在命令名**之前**，指定数据目录，用绝对路径。`start` 另有 `--port`、`--web-dir` 和 `--model-dir`，写在 `start` 之后。
+Options: `--home <directory>` goes **before** the command name and sets the data directory; use an absolute path. `start` also has `--port`, `--web-dir` and `--model-dir`, which go after `start`.
 
-**用了自己的 `--home`，之后的 `start`、`status`、`login-code`、`stop` 和 `reset` 都要带同一个。** 漏写时命令作用于默认实例：`stop` 会停止默认实例，它没有运行时说 “The demo is not running.”，而自己的那个仍在运行；`reset --yes` 则会删除默认实例的数据。启动选项不会保存，重新启动时 `--port`、`--web-dir` 和 `--model-dir` 也要重复。下文没有写 `--home` 的命令都指默认实例，自定义时照此补上。
+**If you use your own `--home`, every later `start`, `status`, `login-code`, `stop` and `reset` needs the same one.** If you leave it out, the command applies to the default instance: `stop` stops the default instance, or says “The demo is not running.” if that is not running, while your own is still running; `reset --yes` would delete the data of the default instance. Startup options are not saved, so repeat `--port`, `--web-dir` and `--model-dir` when you start again. Commands below without `--home` all refer to the default instance; add yours if you have one.
 
-默认端口是 8790，不用常见的 8787，它可能已被其他程序占用。
+The default port is 8790. The common 8787 is not used, because another program may already have taken it.
 
-第一次启动约 15 秒，机器繁忙时更久。登录码只能用一次，10 分钟内有效。刷新页面不用重新登录，新标签页要用 `login-code` 另取一个。
+The first start takes about 15 seconds, longer on a busy machine. A sign-in code works only once and is valid for 10 minutes. Reloading the page needs no new sign-in; for a new tab, get another code with `login-code`.
 
-### 确认能否聊天
+### Check whether you can chat
 
-**登录码只说明能登录，不说明能聊天。** 对同一个 `--home` 执行 `status`，再看页面左下角和 “Chat” 页。模型在 `status` 中的名称是 `inference`：
+**A sign-in code only means that you can sign in, not that you can chat.** Run `status` with the same `--home`, then look at the bottom left of the page and at the “Chat” page. In `status` the model is called `inference`:
 
-| 情形 | `status` | 左下角 | “Chat” 页 |
+| Situation | `status` | Bottom left | “Chat” page |
 | --- | --- | --- | --- |
-| 可以聊天 | 四项都是 `ok`，退出码 0 | “Everything works” | 输入框提示 “Ask Ember” |
-| 没有模型，或模型目录不可进入 | `inference missing` 和原因，其余 `ok`，退出码 1 | “Model unavailable” | “There is no model file yet, so you can’t ask anything. You can still read earlier chats.”，输入框提示 “You can’t ask right now” |
-| 模型已安装但没有运行 | `inference unavailable`，退出码 1 | “Model unavailable” | “The model on this computer isn’t available, so you can’t ask anything. You can still read earlier chats.” |
-| 模型正在载入 | `inference loading`，退出码 1 | “Model is loading” | “The model is loading, so the first answer will take longer.” |
+| You can chat | All four are `ok`, exit code 0 | “Everything works” | The input field says “Ask Ember” |
+| No model, or the model directory cannot be entered | `inference missing` with the reason, the others `ok`, exit code 1 | “Model unavailable” | “There is no model file yet, so you can’t ask anything. You can still read earlier chats.”, and the input field says “You can’t ask right now” |
+| The model is installed but not running | `inference unavailable`, exit code 1 | “Model unavailable” | “The model on this computer isn’t available, so you can’t ask anything. You can still read earlier chats.” |
+| The model is loading | `inference loading`, exit code 1 | “Model is loading” | “The model is loading, so the first answer will take longer.” |
 
-没有模型时，“My Data” 和分享仍可使用。七个步骤、生成期间撤销和核心挂起的演练都需要模型。
+Without a model, “My Data” and sharing still work. The seven steps, withdrawing during generation and the exercise with a hanging core all need the model.
 
-## 从自己的电脑打开
+## Open it from your own computer
 
-服务只在主机的 127.0.0.1 上，不开放公网端口。所有者用已有的 SSH 登录方式转发：
+The services are only on 127.0.0.1 of the host and open no public port. The owner forwards the port over the SSH access that already exists:
 
-1. 登录主机，在仓库目录执行 `./hearth-demo start`，记下登录码。
-2. 在**自己的电脑**上另开一个终端，执行下面的命令并让它一直开着。`<用户>` 和 `<主机>` 换成平时登录用的值：
+1. Sign in to the host, run `./hearth-demo start` in the repository directory, and note the sign-in code.
+2. On **your own computer**, open another terminal, run the command below and leave it running. Replace `<user>` and `<host>` with what you normally use to sign in:
 
    ```sh
-   ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8790:127.0.0.1:8790 <用户>@<主机>
+   ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8790:127.0.0.1:8790 <user>@<host>
    ```
 
-   端口已被占用时，这条命令会报错并退出。**转发没有成功就不要输入登录码**，此时该端口上的页面可能属于别的程序。
+   If the port is already taken, this command reports an error and exits. **If forwarding did not succeed, do not enter the sign-in code**: the page on that port may belong to another program.
 
-3. 在自己电脑的浏览器打开 `http://127.0.0.1:8790`，在 “Sign-in code” 中输入登录码，点 “Sign in”。
-4. 看完后在页面的 “Settings” 中点 “Sign out”，在第 2 步的终端按 Ctrl-C，再在主机上执行 `./hearth-demo stop`。
+3. In the browser on your own computer, open `http://127.0.0.1:8790`, enter the sign-in code under “Sign-in code” and click “Sign in”.
+4. When you are done, click “Sign out” in “Settings” on the page, press Ctrl-C in the terminal of step 2, then run `./hearth-demo stop` on the host.
 
-`start --port`、`-L` 的两端和浏览器地址必须是**同一个端口**，否则网关按 Host 检查拒绝。若 8790 在任一端已被占用，选一个两端都空闲的端口，先停止自己的演示，再用 `start --port <端口>` 启动，另外三处同时改。登录码等同于所有者权限，不要转发给别人或写进文档。
+`start --port`, both ends of `-L` and the address in the browser must have **the same port**, otherwise the gateway refuses because of its Host check. If 8790 is taken at either end, choose a port that is free at both, stop your own demo first, start it with `start --port <port>`, and change the other three places as well. A sign-in code gives the owner's permissions; do not pass it on or write it into documents.
 
-## 在页面上走一遍七个步骤
+## Go through the seven steps on the page
 
-按[路线](ROADMAP.md)的七步，使用预置的合成数据。界面是英文，下面引用页面上的原文。模型的措辞每次不同，**加粗**的结果必须成立。先[确认能聊天](#确认能否聊天)。要得到同样的起点，用一个新的 `--home`，或先 `reset --yes`（会永久删除该 `--home` 的演示数据）。
+These are the seven steps of the [roadmap](ROADMAP.md) with the synthetic sample data. The interface is in English, and the texts of the page are quoted below. The model words things differently every time; the results in **bold** must hold. First [check that you can chat](#check-whether-you-can-chat). For the same starting point, use a new `--home`, or run `reset --yes` first (which permanently deletes the demo data of that `--home`).
 
-1. 登录后停在 “My Data”，能看到八条合成记忆。“Storage plan” 是示例 Agent `notes-agent` 写的，标为 “Said by an agent”。“Spare key” 是所有者自己的。
-2. 打开 “Chat”，问 `What did the project decide about storage?`。**回答不含 “local storage”，也没有来源。**
-3. 回到 “My Data”，打开 “Storage plan”，点 “Share”，再点 “Next: preview”。两项预览都写明内容、接收者、用途和到期时间，各点一次 “Approve”。
-4. 回到 “Chat” 再问一次。等待时有进度和秒数，**回答整段出现，下方 “Based on 1 memory” 列出 “Storage plan”，Version 1**。它还没有经所有者确认，**回答最后一段是 “At least one source is unconfirmed.”**，由服务加上，模型自己也可能提到。
-5. 点 “New chat”，问 `Where is the spare key?`。**回答不含 “blue box” 或 “bookcase”，也不透露有这条记忆。** 来源可能列出已分享的其他记忆，因为搜索按词匹配，但不会有 “Spare key”。此时末尾也会有未经确认的说明，它指的是列出的来源。
-6. 在 “Storage plan” 页点 “Stop sharing” 并确认，回到第一个对话。**原来的回答变成 “This answer was withdrawn”**。在旧对话和新对话中再问，**都不含内容和来源**。
-7. 执行 `./hearth-demo stop`，再执行 `./hearth-demo start`（重复原来的选项），用新登录码登录。**“Storage plan” 仍在，“Sharing” 中的授权仍为 “Stopped”，旧回答仍是收回状态**。“Activity” 中有批准、读取、停止分享和被拒绝的读取。
+1. After signing in you are in “My Data” and see eight synthetic memories. “Storage plan” was written by the sample agent `notes-agent` and is marked “Said by an agent”. “Spare key” is the owner's own.
+2. Open “Chat” and ask `What did the project decide about storage?`. **The answer does not contain “local storage” and has no sources.**
+3. Go back to “My Data”, open “Storage plan”, click “Share”, then “Next: preview”. Both previews state the content, the recipient, the purpose and the expiry; click “Approve” once for each.
+4. Go back to “Chat” and ask again. While waiting there is progress with seconds. **The answer appears all at once, and “Based on 1 memory” below it lists “Storage plan”, Version 1.** The owner has not confirmed it yet, so **the last paragraph of the answer is “At least one source is unconfirmed.”**, added by the service; the model may mention it too.
+5. Click “New chat” and ask `Where is the spare key?`. **The answer contains neither “blue box” nor “bookcase”, and does not reveal that this memory exists.** The sources may list other memories that are shared, because the search matches by words, but never “Spare key”. The statement about an unconfirmed source may then be at the end as well; it refers to the sources listed.
+6. On the page of “Storage plan”, click “Stop sharing” and confirm, then go back to the first conversation. **The earlier answer has become “This answer was withdrawn”.** Ask again in the old conversation and in a new one: **neither contains the content or a source**.
+7. Run `./hearth-demo stop`, then `./hearth-demo start` (repeat the original options) and sign in with the new code. **“Storage plan” is still there, its grants in “Sharing” are still “Stopped”, and the old answer is still withdrawn.** “Activity” shows the approvals, reads, the end of sharing and the refused reads.
 
-### 生成期间撤销
+### Withdraw during generation
 
-1. 重新分享 “Storage plan”。新建对话，问 `Search for the storage plan, then write a detailed introduction of about 200 words.`
-2. 出现 “An answer based on memories appears all at once.” 时，点 “My Data”，对 “Storage plan” 点 “Stop sharing”。这一轮在后台继续。
-3. 回到 “Chat”。**显示 “This answer was withdrawn”**。在浏览器开发者工具的网络面板中查看这次 `messages` 请求：**没有 `delta`、没有 `sources`，也没有标题和正文**，最后的 `done` 只有 `"withheld": true`。
+1. Share “Storage plan” again. Start a new conversation and ask `Search for the storage plan, then write a detailed introduction of about 200 words.`
+2. When “An answer based on memories appears all at once.” appears, click “My Data” and click “Stop sharing” for “Storage plan”. The turn continues in the background.
+3. Go back to “Chat”. **It shows “This answer was withdrawn”.** Look at this `messages` request in the network panel of the browser's developer tools: **there is no `delta`, no `sources`, and no title or text either**, and the final `done` has only `"withheld": true`.
 
-等待期间点 “Stop”，这一轮应在几秒内结束，显示 “You stopped it here.”，不留下文字。
+If you click “Stop” while waiting, the turn should end within a few seconds, show “You stopped it here.” and leave no text.
 
-### 核心挂起时
+### When the core hangs
 
-冻结只针对自己启动的演示。先设 `DEMO` 为它的数据目录，再查出进程：
+Freeze only the demo you started yourself. First set `DEMO` to its data directory, then find the process:
 
 ```sh
-DEMO=<start 时 --home 的绝对路径>
+DEMO=<absolute path given to --home at start>
 pgrep -f -- "^[^ ]+ -IB $DEMO/site/app/bin/hearth-core serve"
-ps -ww -o pid,stat,args -p <上面的 PID>
+ps -ww -o pid,stat,args -p <the PID above>
 ```
 
-**发送信号前逐项核对**：第一条命令恰好输出一个 PID；第二条显示的程序路径与 `$DEMO/site/app/bin/hearth-core` 完全一致。`pgrep` 把路径当作正则表达式，可能匹配到相近的路径。没有输出、多于一个或路径不同，都不要继续。然后用核对过的 PID：
+**Check each point before sending a signal**: the first command prints exactly one PID, and the program path shown by the second is exactly `$DEMO/site/app/bin/hearth-core`. `pgrep` treats the path as a regular expression and may match a similar path. If there is no output, more than one PID or a different path, do not continue. Then use the PID you checked:
 
 ```sh
-kill -STOP <PID>                            # 冻结，stat 变为 T
-kill -CONT <PID>                            # 恢复
+kill -STOP <PID>                            # freeze; stat becomes T
+kill -CONT <PID>                            # resume
 ```
 
-1. 分享 “Storage plan” 并得到一个回答。在 “Sharing” 中打开这项授权，然后冻结核心。
-2. 立即点 “Stop sharing” 并确认。**显示 “Sharing may not have stopped”，不声称成功**。状态更新后（最迟 15 秒）写操作的按钮会停用，此时点不到，属正常。
-3. 点 “Reload”，再点列表上方的 “Reload”。**约 3 秒后显示 “The data service isn’t responding” 和 “Try again”**，左下角为 “Data service isn’t responding”。
-4. 打开 “Chat”。旧回答为 “This answer can’t be shown right now”，没有内容和来源。提问立即被拒绝，文字留在输入框。
-5. 恢复核心，点 “Try again” 和 “Reload”。**同一页面恢复正常，不需要登录码**，旧回答重新出现，授权仍为 “Active”，因为第 2 步的请求没有发给挂起的核心。
-6. 按上文“生成期间撤销”提长问题，出现 “Writing, then checking permissions” 后冻结核心。**约 15 秒内结束，没有正文**。核心正常时，写作超过半分钟也不会被中断，页面不提数据服务。
-7. 冻结时执行 `./hearth-demo --home "$DEMO" stop`，约半分钟内结束，不留进程。
+1. Share “Storage plan” and get an answer. Open this grant in “Sharing”, then freeze the core.
+2. Immediately click “Stop sharing” and confirm. **It shows “Sharing may not have stopped” and does not claim success.** Once the status is updated (after 15 seconds at most), the buttons for writing are disabled and can no longer be clicked; this is normal.
+3. Click “Reload”, then “Reload” above the list. **After about 3 seconds it shows “The data service isn’t responding” and “Try again”**, and the bottom left says “Data service isn’t responding”.
+4. Open “Chat”. The old answer is “This answer can’t be shown right now”, without content or sources. A question is refused immediately, and the text stays in the input field.
+5. Resume the core, then click “Try again” and “Reload”. **The same page works again without a sign-in code.** The old answer reappears, and the grant is still “Active”, because the request of step 2 was not sent to the hanging core.
+6. Ask a long question as in “Withdraw during generation” above, and freeze the core when “Writing, then checking permissions” appears. **It ends within about 15 seconds, without any text.** While the core works normally, writing is not interrupted even after more than half a minute, and the page does not mention the data service.
+7. While it is frozen, run `./hearth-demo --home "$DEMO" stop`. It ends within about half a minute and leaves no processes.
 
-自动化版本是 `tests/test_core_hang.py` 和 `tests/test_core_hang_page.py`，用真实核心和测试专用的替身模型。
+The automated versions are `tests/test_core_hang.py` and `tests/test_core_hang_page.py`, with the real core and a stand-in model that exists only for tests.
 
-### 历史不会回来
+### The history does not come back
 
-撤销之后刷新页面、重新登录、重启，或重新分享同一条记忆，**旧回答都不会恢复**。只有重新提问才会得到新回答。
+After a withdrawal, reloading the page, signing in again, restarting or sharing the same memory again **never restores the old answers**. Only asking again gives a new answer.
 
-### 中文与英文
+### Chinese and English
 
-Ember 用提问的语言回答，记忆可以是另一种语言。预置数据以英文为主，“借书”和“备份频率”两条是中文。分享 “备份频率” 后，可以分别问 `How often are backups made?` 和“备份频率是多少？”。用中文问 “Storage plan” 也能找到。限制见[决策 025](DECISIONS.md)。
+Ember answers in the language of the question, and the memory may be in another language. The sample data is in English. After sharing “Backup frequency”, you can ask `How often are backups made?` and then the same question in Chinese, which is answered in Chinese. Asking about “Storage plan” in Chinese finds it too. For the limits see [decision 025](DECISIONS.md).
 
-以上步骤的自动化版本是 `tests/test_demo_page.py`，使用真实页面、浏览器、网关、核心和模型。`tests/test_demo_real.py` 不经页面，另含两种语言的提问：
+The automated version of the steps above is `tests/test_demo_page.py`, with the real page, browser, gateway, core and model. `tests/test_demo_real.py` does not go through the page, and also asks questions in both languages, about memories in both:
 
 ```sh
 HEARTH_EMBER_MODEL_DIR=~/.local/share/hearth-ember/model .venv/bin/pytest tests/test_demo_page.py tests/test_demo_real.py
 ```
 
-## 从另一份只读副本运行
+## Run from a separate read-only copy
 
-验证者可以用自己的数据目录和端口，不影响他人的演示。程序目录可以只读，启动器不在其中写入：
+Someone verifying the demo can use their own data directory and port without affecting anyone else's. The program directory may be read-only; the launcher writes nothing in it:
 
 ```sh
-git worktree add --detach <副本> <交付的提交>
-cd <副本> && git log -1 --oneline          # 核对版本
-export HEARTH_PYTHON=<已安装依赖的环境>/bin/python
-DEMO=<尚不存在的数据目录>; PORT=<空闲端口>; MODEL=<模型目录>     # 都用绝对路径
+git worktree add --detach <copy> <delivered commit>
+cd <copy> && git log -1 --oneline          # check the version
+export HEARTH_PYTHON=<environment with the dependencies installed>/bin/python
+DEMO=<data directory that does not exist yet>; PORT=<free port>; MODEL=<model directory>     # all absolute paths
 ./hearth-demo --home "$DEMO" start --port "$PORT" --model-dir "$MODEL"
 ./hearth-demo --home "$DEMO" status
 ./hearth-demo --home "$DEMO" login-code
 ./hearth-demo --home "$DEMO" stop
-./hearth-demo --home "$DEMO" reset --yes      # 永久删除 $DEMO 中的演示数据
+./hearth-demo --home "$DEMO" reset --yes      # permanently deletes the demo data in $DEMO
 ```
 
-`HEARTH_PYTHON` 只提供依赖，程序总是来自副本本身。不设置时使用副本中的 `.venv`。数据目录须在仓库外，权限要求见[上文](#目录须能被隔离进程进入)。同一台机器上只宜运行一个模型，两个同时运行会慢数倍。
+`HEARTH_PYTHON` only provides the dependencies; the program always comes from the copy itself. Without it, the `.venv` of the copy is used. The data directory must be outside the repository; for the permissions it needs see [above](#the-isolated-processes-must-be-able-to-enter-the-directories). Run only one model on a machine; two at the same time are several times slower.
 
-## 运行方式
+## How it runs
 
-一个监督进程管理四个服务，各用自己的 uid：核心、网页网关（所有者身份）、Ember 和推理服务。它们都不监听 127.0.0.1 以外的地址，只有网关使用 TCP。
+One supervisor process manages four services, each under its own uid: the core, the web gateway (as the owner), Ember and the inference service. None of them listens on an address other than 127.0.0.1, and only the gateway uses TCP.
 
-- 数据在 `~/.local/share/hearth-demo`，可用 `--home` 更改。`logs/` 中每个服务一个日志，每次启动重写，不含记忆内容。
-- 第一次启动写入少量标明 “Synthetic sample” 的记忆、一个示例 Agent 的说法和它的一项访问申请。Ember 开始时没有任何授权，须由你在页面上分享。写入没有完成就中断时，下次启动从头再来。
-- **已有的演示数据从不改写、翻译或补充。** 旧版本生成的中文样本会原样保留。要得到新的英文样本，用一个新的 `--home` 目录，或对该目录执行 `reset --yes` 后再启动。`reset` 会**永久删除**该目录中的全部记忆、授权、对话和访问记录。
-- 每次启动都安装仓库中当前的程序和 `web/`，数据不变。
-- 核心或网关退出时，全部停止。Ember 或推理服务退出时其余继续，`status` 和页面会显示，不自动重启。
-- 监督进程被强行杀死时，内核随即结束它的全部服务。
-- 停止或重启后，所有网页会话失效，须用新登录码。
+- The data is in `~/.local/share/hearth-demo`, which `--home` changes. `logs/` has one log for each service, rewritten at every start, without the content of memories.
+- The first start writes a few memories marked “Synthetic sample”, the claims of a sample agent, and one request for access by it. Ember starts without any grants; you have to share with it on the page. If writing is interrupted before it is complete, the next start begins again from scratch.
+- **Existing demo data is never rewritten, translated or added to.** Chinese samples created by an older version stay as they are. To get the new English samples, use a new `--home` directory, or run `reset --yes` on that directory and start again. `reset` **permanently deletes** all memories, grants, conversations and access records in that directory.
+- Every start installs the current program and `web/` from the repository. The data does not change.
+- If the core or the gateway exits, everything stops. If Ember or the inference service exits, the rest continues; `status` and the page show it, and it is not restarted automatically.
+- If the supervisor is killed, the kernel then ends all its services.
+- After stopping or restarting, all web sessions are invalid and a new sign-in code is needed.
 
-默认约需 5 GB 可用内存。首次提问在 CPU 上约需半分钟，之后多为 8 至 40 秒，视长度而定。
+By default about 5 GB of free memory is needed. The first question takes about half a minute on the CPU; later ones mostly 8 to 40 seconds, depending on the length.

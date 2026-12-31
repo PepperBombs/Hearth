@@ -27,8 +27,9 @@ def _snapshot(tables: dict[str, list[dict[str, object]]] | None = None, version:
             "records": [
                 {
                     "id": "rec-1",
-                    "title": "中文标题",
-                    "body": "第一行\n第二行",
+                    # "Chinese title", "First line", "Second line"
+                    "title": "\u4e2d\u6587\u6807\u9898",
+                    "body": "\u7b2c\u4e00\u884c\n\u7b2c\u4e8c\u884c",
                     "unknown_field": {"nested": [1, 2.5, True, None, "✓"]},
                 },
                 {"id": "rec-2", "meta": {"emoji": "🦊"}},
@@ -149,7 +150,8 @@ class PortableBundleTests(unittest.TestCase):
 
     def test_roundtrip_preserves_tables_rows_unknown_fields_and_unicode(self) -> None:
         snapshot = _snapshot()
-        snapshot.tables["笔记"] = [{"内容": "中文", "nested": {"a": [None, True, 1, 2.5]}}]
+        # A table "notes" with "content": "Chinese"
+        snapshot.tables["\u7b14\u8bb0"] = [{"\u5185\u5bb9": "\u4e2d\u6587", "nested": {"a": [None, True, 1, 2.5]}}]
         dest = self.dir / "export.hearth.zip"
         write_bundle(snapshot, dest)
 

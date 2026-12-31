@@ -74,14 +74,14 @@ def test_reading_keeps_to_the_schemas(browser: c.Browser) -> None:
 
 def test_editing_and_deciding(browser: c.Browser) -> None:
     path = f"/memories/{MEMORY}"
-    edited = browser.do("PATCH", path, {"expected_version": 1, "title": "新标题"}, c.MEMORY)
+    edited = browser.do("PATCH", path, {"expected_version": 1, "title": "New title"}, c.MEMORY)
     assert (edited["version"], edited["status"]) == (2, "user_confirmed")
-    assert browser.refused("PATCH", path, {"expected_version": 1, "title": "旧"}) == (
+    assert browser.refused("PATCH", path, {"expected_version": 1, "title": "Old"}) == (
         "version_conflict"
     )
     assert browser.do("POST", f"{path}/dispute", {"version": 1}, c.MEMORY)["status"] == "disputed"
     assert browser.do("POST", f"{path}/confirm", {"version": 2}, c.MEMORY)
-    new = {"scope": "project:demo", "kind": "fact", "title": "标题", "body": "正文"}
+    new = {"scope": "project:demo", "kind": "fact", "title": "Title", "body": "Text"}
     made = browser.do("POST", "/memories", new, c.MEMORY, 201)
     assert browser.send("DELETE", f"/api/v1/memories/{made['memory_id']}").status == 204
 
@@ -180,7 +180,7 @@ def test_owner_shares_a_memory_with_ember(browser: c.Browser) -> None:
 def test_chat_events_are_marked_and_end_once(browser: c.Browser) -> None:
     conversation = browser.do("POST", "/ember/conversations", {}, c.CONVERSATION, 201)
     known = conversation["conversation_id"]
-    events = list(browser.stream(known, "你好"))
+    events = list(browser.stream(known, "Hello"))
     assert [name for name, _ in events].count("done") == 1 and events[-1][0] == "done"
     assert events[-1][1]["message"]["text"].startswith(fixture.MARK)
     # As Ember does it: held back as a whole, and the sources come right before the end.

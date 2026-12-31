@@ -21,7 +21,7 @@ from hearth.ember.server import EmberServer
 from tests.ember_site import EmberSite
 from tests.web_harness import Entry
 
-QUESTION = "代号是什么？"
+QUESTION = "What is the codename?"
 # Longer than any wait for a frozen core (3 seconds, or 6 if it stops during a call), with
 # room for a busy machine. Before the limits existed each of these took 60 or more.
 SOON = 15.0

@@ -142,7 +142,7 @@ def test_the_demo_without_a_model_and_across_a_restart(place: Demo) -> None:
 
     talk = browser.do("POST", "/ember/conversations", {}, c.CONVERSATION, 201)
     path = f"/ember/conversations/{talk['conversation_id']}"
-    assert browser.send("POST", f"/api/v1{path}/messages", {"text": "在吗"}).code == (
+    assert browser.send("POST", f"/api/v1{path}/messages", {"text": "Are you there?"}).code == (
         "model_unavailable"
     )
 
@@ -158,7 +158,12 @@ def test_the_demo_without_a_model_and_across_a_restart(place: Demo) -> None:
     tab = place.login()
     assert titles(tab) == titles(browser) == sample
 
-    new = {"scope": "personal", "kind": "fact", "title": "新的合成记录", "body": "合成"}
+    new = {
+        "scope": "personal",
+        "kind": "fact",
+        "title": "New synthetic record",
+        "body": "Synthetic",
+    }
     browser.do("POST", "/memories", new, c.MEMORY, 201)
     assert len(place.processes()) > 4  # the control for the count of none
     before = time.monotonic()
@@ -170,11 +175,11 @@ def test_the_demo_without_a_model_and_across_a_restart(place: Demo) -> None:
     old = browser
     browser = place.started()
     assert "sample data" not in place.output
-    assert titles(browser) == sample | {"新的合成记录"}
+    assert titles(browser) == sample | {"New synthetic record"}
     assert browser.get(path, c.TRANSCRIPT)["conversation_id"] == talk["conversation_id"]
     assert old.refused("GET", "/memories") == "unauthenticated"
 
-    secret = [browser.csrf or "-", "新的合成记录", demo_data.OWNED[0][3]]
+    secret = [browser.csrf or "-", "New synthetic record", demo_data.OWNED[0][3]]
     logs = "".join(file.read_text() for file in (place.home / "logs").iterdir())
     assert not any(text in logs for text in secret)
     assert (place.home / "logs").stat().st_mode & 0o777 == 0o700
@@ -285,14 +290,15 @@ def test_a_client_of_your_own(place: Demo) -> None:
         async with Client(place.client("laptop")) as client:
             tools = [tool.name for tool in (await client.list_tools()).tools]
             assert "memory_propose" in tools and "access_request" not in tools
-            wish = {"scope": "project:demo", "kind": "decision", "title": "发布日", "body": "周四"}
+            wish = {"scope": "project:demo", "kind": "decision", "title": "Release day",
+                    "body": "Thursday"}  # fmt: skip
             assert not (await client.call_tool("memory_propose", wish)).is_error
-            found = await client.call_tool("memory_search", {"query": "发布日"})
+            found = await client.call_tool("memory_search", {"query": "Release day"})
             assert (found.structured_content or {})["items"] == []
 
     anyio.run(use)
     (row,) = browser.all("/proposals", c.PROPOSALS)
-    assert (row["agent_name"], row["title"]) == ("laptop", "发布日")
+    assert (row["agent_name"], row["title"]) == ("laptop", "Release day")
 
     # Room for the second one, which gets its own identity and credential.
     assert place.run("disconnect", demo_data.AGENT).returncode == 0, place.output

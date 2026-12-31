@@ -1,66 +1,66 @@
-# 安全边界 · 设计与验证要求
+# Security boundaries · design and verification requirements
 
-Phase 1 与 1.5 已实现下列策略的一部分，见末节。核心已是独立进程，操作系统隔离只在用户命名空间内验证过。开发只用合成数据。
+Phase 1 and 1.5 implement part of the policies below; see the last section. The core is already a separate process. Isolation by the operating system has been verified only within a user namespace. Development uses only synthetic data.
 
-**同权 Agent 不受隔离。** 以同一操作系统用户运行或能使用 sudo 的 Agent，可以绕过全部接口直接读取和修改数据库文件、凭据文件与备份，也能冒用所有者命令。接口权限只约束经由 MCP 的访问，不能隔离恶意的本地 Agent。
+**Agents with the same privileges are not isolated.** An agent that runs as the same operating-system user or can use sudo can bypass all interfaces, read and change the database file, the credential files and the backups directly, and also impersonate the owner by using the owner commands. Interface permissions only constrain access through MCP and cannot isolate a malicious local agent.
 
-真实数据前必须实测独立服务账户、文件和进程权限、受限 IPC 以及独立所有者确认通道。与服务同权或有宿主高权限的 Agent 可直接读取库、备份和进程内容。无法隔离时禁止接入真实数据。宿主管理员失陷超出应用层保护范围。
+Before real data, separate service accounts, file and process permissions, restricted IPC and a separate confirmation channel for the owner must be tested in practice. An agent with the same privileges as the service, or with high privileges on the host, can read the database, backups and process contents directly. Where isolation is not possible, connecting real data is forbidden. A compromised host administrator is beyond what the application layer can protect against.
 
-## 默认拒绝
+## Deny by default
 
-1. 从可信连接确定主体、会话和所有者。每个 Agent、Space、自动化和模型服务单独登记。模型输出、Markdown 和工具返回均无权改变策略。Agent 不得自批、代表用户确认或自行转授。
-2. 授权绑定主体、动作、对象版本、字段、范围、目的、接收方和起止时间。读取、披露、导出、写入和管理分开判断。确认事实与允许分享是两次独立决定。披露给 B 及 B 背后的模型商分别核准，接收链不明时拒绝。目的绑定到受控工作流，无法保证接收方交付后的行为。
-3. 先求当前允许集合，再做匹配、排序、计数、摘要和分页。禁止泄露未授权记录的存在、标题、片段、全局词频和命中数量。无权与缺失返回一致。查询缓存按主体、目的、接收方及授权代次隔离。时延侧漏需另测。
-4. 衍生物默认取全部来源权限交集，继承最严敏感级和最早到期时间。来源撤权、删除或版本变化立即停用相关结果，异步清理不能延长可见期。依赖不完整则拒绝。
-5. 以同一串行关口协调撤权和最终交付。撤权持久化并递增授权代次，发送前在关口内复核最新状态和有效期，拒绝旧队列及旧缓存。首版限制单次交付大小，流式扩展需逐段复核。已交给接收方或传输层的内容无法追回。
-6. 审计记录主体、请求、对象版本标识、动作、目的、接收方、时间、结果和原因码。禁止正文、原始查询和凭据。区分允许、尝试与实际交付，崩溃后不假定交付成功。策略或审计不可用时拒绝交付。
+1. Determine the principal, the session and the owner from the trusted connection. Every agent, Space, automation and model service is registered separately. Model output, Markdown and tool results have no right to change policy. An agent must not approve for itself, confirm on behalf of the user or pass permissions on by itself.
+2. A grant is bound to the principal, the action, the version of the object, the fields, the scope, the purpose, the recipient, and the start and end time. Reading, disclosing, exporting, writing and administering are decided separately. Confirming a fact and allowing it to be shared are two independent decisions. Disclosure to B and to the model provider behind B are approved separately, and an unclear chain of recipients is refused. A purpose is bound to a controlled workflow; what the recipient does after delivery cannot be guaranteed.
+3. Work out the currently permitted set first, then match, sort, count, summarize and page. Revealing the existence, titles, snippets, global term frequencies or hit counts of unauthorized records is forbidden. No permission and not existing give the same response. Query caches are separated by principal, purpose, recipient and authorization generation. Leaks through timing have to be tested separately.
+4. By default, derived data takes the intersection of the permissions of all its sources, and inherits the strictest sensitivity level and the earliest expiry. When a source is withdrawn, deleted or changes version, the results concerned are disabled immediately; asynchronous cleanup must not extend how long they are visible. If the dependencies are incomplete, refuse.
+5. Coordinate withdrawal and final delivery through the same serial gate. A withdrawal is made persistent and increments the authorization generation. Before sending, the latest state and validity are checked again within the gate, and old queues and old caches are refused. The first version limits the size of a single delivery; an extension to streaming needs a check for each piece. Content already handed to the recipient or the transport layer cannot be taken back.
+6. The audit log records the principal, the request, the identifier and version of the object, the action, the purpose, the recipient, the time, the result and a reason code. Text, original queries and credentials are forbidden in it. It distinguishes permission, attempt and actual delivery, and after a crash does not assume that a delivery succeeded. If policy or audit is unavailable, delivery is refused.
 
-## 存储与运行
+## Storage and operation
 
-- 导入限定用户选定根目录，拒绝路径越界、符号链接逃逸和非常规文件，限制大小。Spaces 使用独立存储、受控运行时和资源配额，默认禁网络、宿主文件和任意命令。
-- 删除使正文、历史、衍生、缓存、索引和受管导出立即不可访问，再清理并验证。防止同步重新导入已删除项。外部副本无法保证删除。说明备份轮换和物理残留，不能承诺即时擦除。
-- 恢复默认禁用所有旧授权、连接和待发送任务，核对最新删除记录、重建索引并由所有者重新批准。缺少可信删除记录时隔离恢复集，禁止自动上线。
-- 仍需决定静态加密、密钥恢复、审计保留期限和隔离实现。发现问题时停止相关交付，保留脱敏审计并私下通知所有者，避免公开样本。
+- An import is limited to the root directory the user chose. It refuses paths outside it, escapes through symbolic links and irregular files, and limits sizes. Spaces use separate storage, a controlled runtime and resource quotas; network, host files and arbitrary commands are forbidden by default.
+- Deletion makes text, history, derived data, caches, indexes and managed exports inaccessible immediately, then cleans up and verifies. It prevents sync from importing deleted items again. Deletion of external copies cannot be guaranteed. Explain backup rotation and physical remains; immediate erasure cannot be promised.
+- By default a recovery disables all old grants, connections and jobs waiting to be sent, checks the latest deletion records, rebuilds the indexes, and has the owner approve again. If trusted deletion records are missing, the recovered set is quarantined and must not go online automatically.
+- Encryption at rest, key recovery, the retention period of the audit log and the implementation of isolation still have to be decided. When a problem is found, stop the deliveries concerned, keep a redacted audit log, and notify the owner privately; avoid publishing samples.
 
-## Phase 1 与 1.5 实现状态
+## Implementation status of Phase 1 and 1.5
 
-**已实现并有自动测试**
+**Implemented, with automated tests**
 
-- 身份只来自凭据，库中只存 SHA-256。Agent 与所有者凭据不能互换通道。批准只在所有者命令中进行，先展示接收方、接收链、版本、内容、目的和有效期，批准内容与展示内容绑定。MCP 无批准类工具，也不使用 elicitation。
-- 默认拒绝，每次读取都复核。Agent 不能写入记忆，只能提案，批准提案也不授予提案者读取权。拒绝与不存在返回相同错误。数据、授权、代次和审计在同一事务提交，策略或审计不可用时拒绝。
-- 撤权、过期、版本更新、目的、字段、接收方和模型商变化均使旧授权失效。交付关口在写锁内复核。
-- 删除清除正文、历史和来源，并停用授权，只留标识与摘要。相同来源路径、相同文件内容和旧包都不能带回。
-- 来源目录须由所有者批准。所有者命令逐级打开目录并传入描述符，核心核对它当前的路径等于批准的路径。扫描以描述符逐级进行，中途替换为链接也不能越出根目录。导入规则见[决策 009](DECISIONS.md)。
+- Identity comes only from the credential, and the database stores only its SHA-256. Agent and owner credentials cannot be used on each other's channel. Approval happens only in the owner command, which first shows the recipient, the chain of recipients, the version, the content, the purpose and the validity period; what is approved is bound to what was shown. MCP has no approval tools and does not use elicitation.
+- Denied by default, and checked again on every read. Agents cannot write memories, only propose; approving a proposal does not give the proposer permission to read it either. Refusal and non-existence return the same error. Data, grants, generation and audit are committed in one transaction. If policy or audit is unavailable, the request is refused.
+- Withdrawal, expiry, a version update, and a change of purpose, fields, recipient or model provider all invalidate an old grant. The delivery gate checks again under the write lock.
+- Deletion clears the text, history and sources and disables the grants, leaving only identifiers and digests. The same source path, the same file content or an old bundle cannot bring it back.
+- A source directory must be approved by the owner. The owner command opens the directory level by level and passes in the descriptor, and the core checks that its current path equals the approved path. The scan proceeds level by level through descriptors, so replacing something with a link in the middle cannot lead outside the root directory either. For the import rules see [decision 009](DECISIONS.md).
 
-- 只有核心进程打开数据库。客户端不导入存储模块，不接受数据库路径，核心停止时只报告不可用。同一数据目录或运行目录只能有一个核心。
-- 两个套接字各有方法允许清单，凭据或方法用错通道都会拒绝并审计。凭据、Agent 状态和授权在每个请求重新核对。
-- 分离模式中，Agent 的凭据只在所有者为它登记的 uid 上有效，握手、每个请求和交付复核都核对。登记变化立即使已打开的会话失效。拿到他人凭据的 Agent 会被拒绝，审计记下真实 uid，不把凭据的主人当作行为人。启动参数不一致时核心拒绝启动，不降级。
-- 交付复核、审计和写出响应在同一次持有关口期间完成，撤销返回后不再写出旧授权的内容。所有者优先，撤销最多等待一个正在处理的请求及其 1 秒写出时限。
-- 畸形、超长、迟到的帧和多余的描述符只影响自身连接。响应丢失的写操作报告 `outcome_unknown`，不自动重试。
-- 核心挂起时按不可用处理：每次等待都有上限，不放行文字、标题和来源，不擦除已存的回答，恢复后重新核对。迟到的答复随连接一起丢弃。已发出的写请求可能在核心恢复后才执行，所以结果不明的撤销**不能当作已经停止分享**，须重新读取授权状态。上限见[决策 026](DECISIONS.md)。
-- 核心拒绝不安全的目录属主、模式、链接，以及可被其他用户改动的上级目录。只清理自己留下的套接字。
+- Only the core process opens the database. Clients do not import the storage module and accept no database path; when the core is stopped they only report that it is unavailable. A data directory or runtime directory can have only one core.
+- Each of the two sockets has its own allowlist of methods. A credential or method used on the wrong channel is refused and audited. The credential, the agent's state and the grants are checked again on every request.
+- In separated mode, an agent's credential is valid only under the uid the owner registered for it. This is checked at the handshake, on every request and at the delivery check. A change of the registration immediately invalidates sessions already open. An agent that obtained someone else's credential is refused; the audit log records the real uid and does not treat the owner of the credential as the actor. If the startup arguments are inconsistent, the core refuses to start and does not downgrade.
+- The delivery check, the audit record and writing out the response are completed while holding the gate once. After a withdrawal returns, content under the old grant is no longer written out. The owner goes first; a withdrawal waits at most for one request in progress and its 1-second limit for writing out.
+- Malformed, oversized or late frames and extra descriptors affect only their own connection. A write whose response was lost reports `outcome_unknown` and is not retried automatically.
+- A hanging core is treated as unavailable: every wait has a limit, no text, titles or sources are released, stored answers are not erased, and everything is checked again after recovery. Late replies are discarded together with the connection. A write request already sent may be carried out only after the core recovers, so a withdrawal whose outcome is unknown **must not be taken to mean that sharing has stopped**; the state of the grant has to be read again. For the limits see [decision 026](DECISIONS.md).
+- The core refuses directories with an unsafe owner, mode or link, and parent directories that other users can change. It only cleans up sockets it left behind itself.
 
-**本机网页入口（Phase 2，已实现并有自动测试）**
+**Local web entry (Phase 2, implemented, with automated tests)**
 
-- 只绑定 127.0.0.1，核对 `Host`、`Origin` 和 Fetch-Metadata，没有 CORS。登录码一次性、10 分钟有效、只经 POST 提交，网关只保存其摘要。会话只在内存中。
-- 读写都需要两个秘密：Cookie 和标签页令牌，缺一即 401。Cookie 会被浏览器发给 127.0.0.1 的所有端口，所以单凭它得不到数据，也换不到令牌，见[决策 016](DECISIONS.md)。
-- 浏览器得不到核心凭据、套接字路径或令牌。网关只调用所有者通道的现有方法，不自行判断权限。日志只有错误种类，没有路径、查询和内容。
+- Binds only to 127.0.0.1, checks `Host`, `Origin` and Fetch-Metadata, and has no CORS. A sign-in code works once, is valid for 10 minutes and is submitted only by POST; the gateway stores only its digest. Sessions exist only in memory.
+- Both reading and writing need two secrets: the cookie and the tab token. If either is missing, the answer is 401. The browser sends the cookie to every port of 127.0.0.1, so the cookie alone gives neither data nor the token, see [decision 016](DECISIONS.md).
+- The browser does not get core credentials, socket paths or tokens. The gateway only calls existing methods of the owner channel and makes no permission decisions itself. Logs contain only the kind of error, without paths, queries or content.
 
-**Ember（Phase 2）已实现并有自动测试**
+**Ember (Phase 2), implemented, with automated tests**
 
-- Ember 与推理服务各有自己的 uid。Ember 只经 Agent 通道读取，没有所有者通道的代码。内容到达模型须同时有对 Ember 的读取授权和对本地模型的披露授权。
-- 推理服务只监听一个组受限的 Unix 套接字，运行时离线，不写提示日志。网关只能传入用户输入和对话标识。
-- 不保存检索到的记忆，只存引用。历史、上下文和推理缓存在使用前都重新核对，发现撤回即擦除依赖它的回答，见[决策 022、023](DECISIONS.md)。核心不可用时不回答，也不显示有来源的历史。
-- 记忆文字作为不可信资料交给模型。模型只有搜索工具，不能写入、批准或扩大授权。
+- Ember and the inference service each have their own uid. Ember reads only through the agent channel and has no code for the owner channel. For content to reach the model, both a read grant for Ember and a disclosure grant for the local model are required.
+- The inference service listens only on one Unix socket restricted to a group, runs offline and writes no prompt log. The gateway can only pass in user input and conversation identifiers.
+- Memories that were retrieved are not stored, only references. History, context and the inference cache are checked again before use, and when a withdrawal is found, the answers that depend on it are erased, see [decisions 022 and 023](DECISIONS.md). When the core is unavailable, Ember neither answers nor shows history that has sources.
+- The text of memories is given to the model as untrusted material. The model only has a search tool and cannot write, approve or widen permissions.
 
-**Ember 的界限**
+**Limits of Ember**
 
-- **已交付**与**新放行**是两回事。已交付指已写入网关套接字的内容，无法追回，页面只能清除显示。新放行指撤销提交之后才写出的内容，不应发生。依赖记忆的回答因此整体扣住，写完后逐个核对来源，再一次放行，见[决策 024](DECISIONS.md)。
-- **剩余竞争**：核心答复最后一次核对与 Ember 写入套接字之间没有共同的锁。来源逐个核对，所以窗口从第一个来源的答复算起，实测 1 个来源约 0.4 毫秒，4 个约 26 毫秒（最大 37）。读取旧对话的一页也是如此，80 个不同来源时约 1.2 秒。在此期间提交的撤销可能赶不上这一次放行。写出后还有网关和浏览器中的在途时间，未测量。
-- 擦除在核对时发生。经网页撤销、编辑和删除后立即核对，到期、经 `hearth-owner` 撤销或 Ember 当时不可用时，等下一次核对。用户自己输入的文字不受影响。
-- 小模型会出错：可能不搜索、误读、把一件事物的内容说成另一件的，也可能复述记忆中的恶意文字。来源列表说明它读到了什么，不证明回答正确。来源未经确认时，说明由服务加上，不依靠模型。
-- 推理进程的内存和主机的交换空间可能残留旧提示。同一 uid 的进程和宿主管理员不受限制。
-- 一轮中的每次核对都会写入读取审计，因此审计中 Ember 的读取次数多于用户的提问次数。这些行的 `released` 表示核心把记忆放行给 Ember，**不表示**回答已放行或交付给用户：核对之后回答仍可能被扣留。
+- **Delivered** and **newly released** are two different things. Delivered means content already written to the gateway's socket; it cannot be taken back, and the page can only clear it from view. Newly released means content written out only after a withdrawal was committed, which must not happen. Answers that depend on memories are therefore held back as a whole, their sources are checked one by one once they are written, and then they are released at once, see [decision 024](DECISIONS.md).
+- **Remaining race**: the core's reply to the last check and Ember's write to the socket share no lock. Sources are checked one by one, so the window starts at the reply for the first source: measured at about 0.4 milliseconds for 1 source and about 26 milliseconds for 4 (37 at most). The same holds for reading a page of an old conversation, about 1.2 seconds with 80 different sources. A withdrawal committed during this time may be too late for this release. After that there is the time in transit in the gateway and the browser, which was not measured.
+- Erasure happens at a check. After withdrawing, editing or deleting through the web page, the check follows immediately; on expiry, after a withdrawal through `hearth-owner`, or if Ember was unavailable at the time, it waits for the next check. Text the user typed is not affected.
+- A small model makes mistakes: it may not search, may misread, may attribute what is said about one thing to another, and may repeat malicious text from a memory. The list of sources says what it read; it does not prove that the answer is correct. When a source is unconfirmed, the service adds the statement and does not rely on the model.
+- Old prompts may remain in the memory of the inference process and in the host's swap space. Processes with the same uid and the host administrator are not restricted.
+- Every check within a turn writes read audit records, so the audit log contains more reads by Ember than questions by the user. `released` in these rows means that the core released the memory to Ember. It does **not** mean that the answer was released or delivered to the user: after the check the answer may still be withheld.
 
 **Outside MCP clients (Phase 3)**
 
@@ -73,26 +73,26 @@ Phase 1 与 1.5 已实现下列策略的一部分，见末节。核心已是独�
   of a server process and against credentials that lie around, **not** against a hostile client under that account.
 - Withdrawal ends what the core gives out. What a client, its history or its provider already has stays there.
 
-**已知限制**
+**Known limitations**
 
-- 网页会话能做所有者能做的事。能读取浏览器进程、浏览器配置或该页面脚本环境的程序（包括浏览器扩展）可以取得两个秘密。
-- 本机其他用户能连接网关端口并占满连接，使页面变慢或不可用，但得不到数据。
-- 网关重启后所有会话失效，须用新登录码登录。
-- 单用户模式不提供 Agent 之间的隔离，也不核对 uid，`hearth-owner status` 会说明。每个 Agent 须有自己的 uid 才谈得上隔离。共用 uid 的 Agent 属于同一信任域，可以互读凭据和进程内存。
-- 审计中的 `released` 表示已放行给传输层，不表示对方收到。撤销返回前已写入套接字的内容无法追回，Agent 侧的桥可能稍后才转交。
-- 目的由 Agent 自报，读取后的转发也无法阻止，`memory_disclose` 只记录和核准主动申请的披露。
-- 删除记录含文件路径和内容的 SHA-256，能读库的人可以验证猜测。改动过内容又换了路径的副本会被当作新文件。
-- 已导出的包和迁移前自动备份不受删除影响，须由所有者自行清理。备份可能含后来撤销的授权，不能直接放回使用。
-- 客户端发送凭据前核对对端 uid 是否为配置的核心用户。同一 uid 下的冒充者无法识别。
-- 每个 uid 未完成握手的 Agent 连接有上限，但持有多个凭据或 uid 的一方仍可占满 Agent 套接字。能连上它的进程也可以反复占用关口至多 1 秒，使其他 Agent 变慢或不可用。它不能占用所有者的连接。被拒绝的握手和请求写审计，日志会因此增长。因连接已满或该 uid 未认证连接过多而关闭的连接**不写审计**，否则未认证的一方可以借此灌满审计并占用写锁，完整清单见 [IPC 契约](IPC.md)。
-- 核对来源目录依赖 Linux 的 `/proc/self/fd`。核心与所有者看到的路径不同时会拒绝导入。分离部署中核心账户还须能读取目录内的文件，仅传入目录描述符不能绕过文件权限。
-- uid 登记只对核心所在的用户命名空间和主机有意义。更换环境后旧登记可能指向别的用户，须由所有者重新登记。uid 被系统重新分配给他人时同样如此。
-- 连接建立后把套接字交给其他进程的 Agent，等于主动转交自己的会话，核心无法察觉。
-- 依赖系统时钟判断过期，时钟回拨会延长授权。所有者凭据丢失后无恢复手段，也不能轮换。
+- A web session can do whatever the owner can do. A program that can read the browser process, the browser profile or the script environment of the page (browser extensions included) can obtain both secrets.
+- Other users on this machine can connect to the gateway's port and use up its connections, making the page slow or unavailable, but they get no data.
+- After the gateway restarts, all sessions are invalid and signing in needs a new sign-in code.
+- Single-user mode provides no isolation between agents and does not check uids; `hearth-owner status` says so. Isolation is out of the question unless every agent has its own uid. Agents that share a uid are in the same trust domain and can read each other's credentials and process memory.
+- `released` in the audit log means released to the transport layer, not that the other side received it. Content written to the socket before a withdrawal returned cannot be taken back; the bridge on the agent side may pass it on only later.
+- The agent states its purpose itself, and passing content on after reading it cannot be prevented either. `memory_disclose` only records and approves disclosures that are requested voluntarily.
+- Deletion records contain the file path and the SHA-256 of the content, so someone who can read the database can verify guesses. A copy whose content was changed and whose path is different is treated as a new file.
+- Deletion does not affect bundles already exported or the automatic backups made before migrations; the owner has to clean those up. A backup may contain grants that were withdrawn later and must not simply be put back into use.
+- Before sending a credential, clients check that the uid of the peer is the configured core user. An impostor under the same uid cannot be recognized.
+- The number of agent connections that have not completed the handshake is limited per uid, but a party with several credentials or uids can still fill up the agent socket. A process that can connect to it can also occupy the gate repeatedly, for at most 1 second each time, making other agents slow or unavailable. It cannot take the owner's connections. Refused handshakes and requests are audited, so the log grows because of them. Connections closed because the channel is full, or because the uid has too many unauthenticated connections, are **not audited**; otherwise an unauthenticated party could flood the audit log and occupy the write lock in this way. The full list is in the [IPC contract](IPC.md).
+- Checking a source directory depends on `/proc/self/fd` of Linux. If the core and the owner see different paths, the import is refused. In a separated deployment the core account must also be able to read the files in the directory; passing in only the directory descriptor does not get around file permissions.
+- A uid registration has meaning only for the user namespace the core is in and for this host. In a different environment an old registration may point to another user, so the owner has to register again. The same applies when the system reassigns a uid to someone else.
+- An agent that hands its socket to another process after connecting is voluntarily passing on its own session; the core cannot notice this.
+- Expiry relies on the system clock, and setting the clock back extends grants. A lost owner credential cannot be recovered, and it cannot be rotated either.
 
-**未实现或未验证**
+**Not implemented or not verified**
 
-- **真实数据的前置条件**：独立核心进程和受限 IPC 已实现。操作系统权限隔离与 Agent 读不到数据库和所有者凭据的测试，只在本机非特权用户命名空间内以合成数据通过，**真实宿主账户和实际 Agent 产品未验证**。外层账户拥有命名空间，仍可绕过。启动器设置的 `NoNewPrivs`、描述符清理和进程树终止也只在该环境中验证，宿主部署须由服务管理器另行提供。全部满足前禁止接入任何真实数据，见[决策 010](DECISIONS.md)。
-- 静态加密、时延侧漏测量。核心没有流式交付，Ember 只流式输出不依赖记忆的文字，其余核对后整体放行。
-- 后台任务与自动重试、查询缓存都不存在，衍生内容只有 Ember 的回答，对应的撤权要求未经验证。
-- 完整备份恢复，以及缺少可信删除记录时的隔离区。目前导入空库只保证不带来权限，不会发现包生成后发生的删除。
+- **Preconditions for real data**: a separate core process and restricted IPC are implemented. Isolation by operating-system permissions, and the tests that agents cannot read the database and the owner credential, have passed only with synthetic data in an unprivileged user namespace on this machine. **Real host accounts and actual agent products are not verified.** The outer account owns the namespace and can still bypass this. `NoNewPrivs`, the clearing of descriptors and the termination of the process tree, which the launcher provides, were also verified only in that environment; a host deployment needs its service manager to provide them separately. Until all of this is met, connecting any real data is forbidden, see [decision 010](DECISIONS.md).
+- Encryption at rest, and measurement of leaks through timing. The core has no streaming delivery. Ember streams only text that does not depend on memories; everything else is released as a whole after a check.
+- Background jobs, automatic retries and query caches do not exist. The only derived content is Ember's answers. The corresponding requirements for withdrawal are not verified.
+- Full recovery from a backup, and quarantine when trusted deletion records are missing. At present an import into an empty database only guarantees that it brings no permissions; it does not discover deletions made after the bundle was created.

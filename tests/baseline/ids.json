@@ -98,8 +98,8 @@
    "scope": "project:hearth",
    "current_version": 1,
    "content": {
-    "title": "存储方案",
-    "body": "项目决定采用本地存储"
+    "title": "Storage plan",
+    "body": "Project decision: use local storage"
    },
    "recipient_chain": [
     {
@@ -111,7 +111,7 @@
      "covered_by": "existing_grant"
     }
    ],
-   "digest": "addbfa0ef07d5badf468b76293590d37c093afcf3fda486a47f870adf61b4ad0"
+   "digest": "5f2d3a35e5aac0534ca767a01b37436882656ec24e6145e505c48c1342f9001c"
   },
   {
    "proposal": {
@@ -133,8 +133,8 @@
    "scope": "project:hearth",
    "current_version": 1,
    "content": {
-    "title": "存储方案",
-    "body": "项目决定采用本地存储"
+    "title": "Storage plan",
+    "body": "Project decision: use local storage"
    },
    "recipient_chain": [
     {
@@ -142,7 +142,7 @@
      "covered_by": "this_approval"
     }
    ],
-   "digest": "9308c4d68c6ff0353151b45ea90a46f28d776e1cfd75c3d83982dc3509394706"
+   "digest": "5018b1ea6949edf154ee051958335a31815ff2d266ff809236f9972032383073"
   },
   {
    "proposal": {

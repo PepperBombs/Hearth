@@ -16,12 +16,12 @@ await section('a conversation', async () => {
   await page.locator('.ref').first().click(); await page.waitForSelector('.doc');
   check(/#\/data\/mem_0+1\/1$/.test(page.url()) && /Storage plan/.test(await page.locator('.doc').innerText()), 'a source opens the memory at that version', page.url());
   await page.goBack(); await page.waitForSelector('#chat-input'); await wait(page, 400);
-  await say(page, 'First 第一问 <b>bold</b>'); await page.waitForSelector('.chat-progress');
+  await say(page, 'First question <b>bold</b>'); await page.waitForSelector('.chat-progress');
   check(/Stop/.test(await dock(page)), 'progress and a stop button show while waiting');
   await idle(page); await wait(page, 300);
-  await say(page, '第二个问题'); await wait(page, 400); await idle(page); await wait(page, 400);
+  await say(page, 'A second question'); await wait(page, 400); await idle(page); await wait(page, 400);
   const text = await log(page);
-  check(text.includes('First 第一问 <b>bold</b>') && text.includes('第二个问题') && (text.match(/第二个问题/g) || []).length === 1, 'several turns, each shown once');
+  check(text.includes('First question <b>bold</b>') && text.includes('A second question') && (text.match(/A second question/g) || []).length === 1, 'several turns, each shown once');
   check(await page.locator('.ref').count() >= 3 && !(await page.locator('#log b').filter({ hasText: 'bold' }).count()), 'sources are listed and markup is text');
   await t.shot('chat-desktop');
   await say(page, 'Secret /withheld'); await idle(page); await wait(page, 400);
@@ -68,7 +68,7 @@ await section('STUB: an answer held until permissions are checked', async () => 
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
       res.write(': alive\r\n\r\n'); res.write(sse('status', { status: 'searching' })); res.write(sse('tool_call', { call_id: 'c1', tool: 'memory_search', state: 'finished', result_count: null, error: null })); res.write(sse('status', { status: 'generating' }));
       await pause(1200); res.write(sse('status', { status: 'checking' })); await pause(1200);
-      kept = [{ message_id: 'u', role: 'user', created_at: '', withheld: false, text: '问 question' }, message(9, { text: 'An answer that came whole', sources: [src] })];
+      kept = [{ message_id: 'u', role: 'user', created_at: '', withheld: false, text: 'A question' }, message(9, { text: 'An answer that came whole', sources: [src] })];
       res.write(sse('sources', { sources: [src] })); const done = Buffer.from(sse('done', { message: kept[1] })); // split inside a character
       res.write(done.subarray(0, 95)); await pause(50); res.end(done.subarray(95)); return true;
     }
@@ -84,7 +84,7 @@ await section('STUB: an answer held until permissions are checked', async () => 
   await page.getByRole('button', { name: 'Show earlier messages' }).click(); await wait(page, 300);
   const text = await log(page);
   check(text.indexOf('Message 1') >= 0 && text.indexOf('Message 1') < text.indexOf('Message 3') && !(await page.getByRole('button', { name: 'Show earlier messages' }).count()), 'earlier messages go in front');
-  await say(page, '问 question'); await page.waitForFunction(() => /then checking permissions/.test(document.querySelector('.chat-dock').innerText));
+  await say(page, 'A question'); await page.waitForFunction(() => /then checking permissions/.test(document.querySelector('.chat-dock').innerText));
   check(/appears all at once/.test(await dock(page)) && !/nothing|not found|no memories/i.test(await dock(page)), 'waiting without text says what is happening'); await t.shot('chat-held-desktop');
   await page.waitForFunction(() => /^Checking permissions/.test(document.querySelector('.chat-dock').innerText)); await idle(page); await wait(page, 300);
   check(/An answer that came whole/.test(await log(page)) && /its title isn’t shared with Ember/.test(await log(page)), 'an answer without any delta appears whole, a hidden title says so');
@@ -105,7 +105,7 @@ await section('STUB: a wait of more than 30 seconds', async () => {
     res.end(sse('done', { message: message(7, { text: '', stop_reason: 'cancelled' }) })); return true;
   });
   const t = await start(s.url, { size: [320, 568] }); const { page } = t;
-  await say(page, 'A long one 要等很久的问题'); await wait(page, 31000);
+  await say(page, 'A long one that takes a while'); await wait(page, 31000);
   const text = await dock(page);
   check(/\b3\d s\b/.test(text) && /then checking permissions/.test(text) && /appears all at once/.test(text) && await page.locator('.chat-progress .chat-tool').count() === 1, 'after 30 s the wait is still explained, with the time', text);
   const bad = await layoutFaults(page); check(!bad.length, 'and fits the smallest phone', bad.join(' | ')); await t.shot('chat-long-wait-320x568');
@@ -134,7 +134,7 @@ await section('states', async () => {
   for (const [args, words, name] of [[['--ember', 'down'], /Ember isn’t running/, 'ember-down'], [['--model', 'missing'], /There is no model file yet/, 'model-missing'], [['--model', 'loading'], /The model is loading/, 'model-loading']]) {
     const f = await fixture(...args); const t = await start(f.url); const { page } = t;
     check(words.test(await page.locator('.view').innerText()), `${name} is explained`); await t.shot(name);
-    if (name !== 'model-loading') { await page.fill('#chat-input', '问 question').catch(() => {}); check(await page.locator('.send').isDisabled(), `${name}: asking is off`); }
+    if (name !== 'model-loading') { await page.fill('#chat-input', 'A question').catch(() => {}); check(await page.locator('.send').isDisabled(), `${name}: asking is off`); }
     await page.locator('.side a', { hasText: 'My Data' }).click(); await page.waitForSelector('.row'); check(true, `${name}: my data still works`);
     await t.context.close(); await f.stop();
   }
@@ -144,7 +144,7 @@ for (const size of [[1440, 900], [390, 844], [360, 640], [320, 568]]) {
   await section(`size ${size.join('x')}`, async () => {
     const f = await fixture();
     const t = await start(f.url, { size }); const { page } = t; const name = size.join('x');
-    await say(page, 'A question from a phone 手机上的问题'); await wait(page, 500); await t.shot(`chat-wait-${name}`); const early = await layoutFaults(page); check(!early.length, `${name} fits while waiting`, early.join(' | ')); await idle(page); await page.evaluate(() => document.activeElement.blur()); await wait(page, 400); await t.shot(`chat-${name}`);
+    await say(page, 'A question from a phone'); await wait(page, 500); await t.shot(`chat-wait-${name}`); const early = await layoutFaults(page); check(!early.length, `${name} fits while waiting`, early.join(' | ')); await idle(page); await page.evaluate(() => document.activeElement.blur()); await wait(page, 400); await t.shot(`chat-${name}`);
     const bad = await layoutFaults(page);
     check(!bad.length, `${name} fits`, bad.join(' | '));
     if (size[0] > 760) { await clean(t, name); await t.context.close(); await f.stop(); return; }

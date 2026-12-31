@@ -29,7 +29,7 @@ from tests.hung_site import SOON, Stack
 
 def look_up(_: Call) -> list[Message]:
     """The model's first step: one search."""
-    return [search("代号")]
+    return [search("codename")]
 
 
 @pytest.fixture
@@ -311,7 +311,7 @@ def grant_states(stack: Stack) -> dict[str, str]:
 
 def test_a_write_that_was_not_sent_is_not_unknown(stack: Stack) -> None:
     memory, grant = stack.site.fact, stack.grants[0]
-    new = {"scope": "personal", "kind": "fact", "title": "合成", "body": "合成"}
+    new = {"scope": "personal", "kind": "fact", "title": "Synthetic", "body": "Synthetic"}
     with stack.frozen():
         for method, path, body in (
             ("POST", f"/grants/{grant}/revoke", {}),
@@ -323,7 +323,8 @@ def test_a_write_that_was_not_sent_is_not_unknown(stack: Stack) -> None:
             assert (reply.status, reply.code) == (503, "core_unavailable")
     time.sleep(0.5)  # a request left in a socket would be carried out now
     assert grant_states(stack)[grant] == "active"
-    assert [row["title"] for row in stack.ask("GET", "/memories").json["items"]].count("合成") == 0
+    titles = [row["title"] for row in stack.ask("GET", "/memories").json["items"]]
+    assert titles.count("Synthetic") == 0
     assert stack.ask("GET", f"/memories/{memory}").json["current_version"] == 1
 
 
@@ -369,9 +370,9 @@ def test_history_is_withheld_and_not_erased(stack: Stack) -> None:
         reply = stack.ask("GET", talk)
         question, answer = reply.json["messages"]
         assert question["withheld"] is False and withheld(answer)
-        assert SECRET not in str(reply.json) and "青藤代号" not in str(reply.json)
+        assert SECRET not in str(reply.json) and "Ivy codename" not in str(reply.json)
     shown = stack.ask("GET", talk).json["messages"][-1]
-    assert shown["text"] == ANSWER and shown["sources"][0]["title"] == "青藤代号"
+    assert shown["text"] == ANSWER and shown["sources"][0]["title"] == "Ivy codename"
 
 
 @pytest.mark.parametrize("moment", ["search", "writing", "last check"])
@@ -381,7 +382,7 @@ def test_an_answer_ends_without_its_text(stack: Stack, moment: str) -> None:
     def look(_):
         if moment == "search":
             stack.freeze()
-        return [search("代号")]
+        return [search("codename")]
 
     def write(call):
         if moment == "writing":
@@ -402,7 +403,7 @@ def test_an_answer_ends_without_its_text(stack: Stack, moment: str) -> None:
         else:
             assert name == "done" and withheld(data["message"])
         text = str(reply.events)
-        assert SECRET not in text and "青藤代号" not in text and "sources" not in text
+        assert SECRET not in text and "Ivy codename" not in text and "sources" not in text
         # The model is free again, and so is the conversation.
         assert not stack.site.ember._model.locked() and not stack.site.ember._turns
     after = stack.ask("GET", talk).json["messages"][-1]
@@ -414,7 +415,7 @@ def test_an_answer_ends_without_its_text(stack: Stack, moment: str) -> None:
 def test_stopping_works_while_the_core_is_silent(stack: Stack) -> None:
     def look(_):
         stack.freeze()
-        return [search("代号")]
+        return [search("codename")]
 
     talk = stack.conversation()
     with stack.frozen(), ThreadPoolExecutor(1) as pool:
@@ -444,7 +445,7 @@ def test_a_slow_model_is_not_a_silent_core(stack: Stack) -> None:
     reply = stack.say(talk, look_up, write, seconds=60)
     assert reply.seconds > seconds and ": still working" in reply.text
     message = reply.events[-1][1]["message"]
-    assert message["text"] == ANSWER and message["sources"][0]["title"] == "青藤代号"
+    assert message["text"] == ANSWER and message["sources"][0]["title"] == "Ivy codename"
 
 
 def test_silence_is_not_a_decision(stack: Stack) -> None:

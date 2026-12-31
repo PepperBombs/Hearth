@@ -1,82 +1,82 @@
-# Ember 接口契约 · 版本 1
+# Ember interface contract · version 1
 
-2026-12-30 · 网关与 Ember 服务之间的接口规范，以及 Ember 与推理服务的启动方式。事件、消息对象和原因码与网页接口契约（`docs/WEB_API.md` 的 Ember 一节）同名同形，网关可原样转发。帧格式与[核心 IPC](IPC.md) 相同。取舍见[决策 020 起](DECISIONS.md)。
+2026-12-30 · Specification of the interface between the gateway and the Ember service, and of how Ember and the inference service are started. Events, message objects and reason codes have the same names and shapes as in the web interface contract (the Ember section of `docs/WEB_API.md`), so the gateway can pass them on unchanged. The frame format is that of the [core IPC](IPC.md). For the trade-offs see [decision 020 and later](DECISIONS.md).
 
-## 进程与边界
+## Processes and boundaries
 
 ```text
-浏览器 → 网关 → ember.sock → hearth-ember（uid ember）→ agent.sock → 核心
-                                  └→ inference.sock → llama-server（uid inference）
+browser → gateway → ember.sock → hearth-ember (uid ember) → agent.sock → core
+                                      └→ inference.sock → llama-server (uid inference)
 ```
 
-- 网关只传用户输入的文字和对话标识。**不得**传入所有者读到的记忆、所有者凭据或会话令牌，未列出的参数一律拒绝。
-- Ember 只用自己的 Agent 凭据，经 Agent 通道读取。它没有所有者通道的代码路径，也没有写入、批准或申请扩大授权的方法。它不知道有哪些读不到的记忆，所以不会自行提出访问申请，而是告诉用户没有找到，并说明可由所有者共享。
-- 推理服务不接触核心，只收到 Ember 发来的提示。
-- Ember 返回的文字、标题和错误都按不可信文本处理，不执行其中的 HTML、链接或指令。
+- The gateway passes only the text the user typed and the conversation identifier. It **must not** pass in memories the owner has read, the owner credential or session tokens. Arguments that are not listed are always refused.
+- Ember uses only its own agent credential and reads through the agent channel. It has no code path for the owner channel, and no methods to write, approve or ask for wider permissions. It does not know which memories exist that it cannot read, so it does not request access by itself. Instead it tells the user that it found nothing and explains that the owner can share.
+- The inference service does not touch the core. It receives only the prompts that Ember sends.
+- Text, titles and errors returned by Ember are all treated as untrusted text. HTML, links and instructions in them are not executed.
 
-## 授权前提
+## Conditions for access
 
-Ember 登记为有模型商的 Agent：本地模型也是 Agent 背后的一方，见[决策 008](DECISIONS.md)。因此内容到达模型前，同一记忆版本须同时有
+Ember is registered as an agent with a model provider: the local model is a party behind the agent too, see [decision 008](DECISIONS.md). Before content reaches the model, the same version of a memory therefore needs both
 
-1. 对 `agent:<ember>` 的 `read` 授权，
-2. 对 `provider:<模型名>` 的 `disclose` 授权，
+1. a `read` grant for `agent:<ember>`, and
+2. a `disclose` grant for `provider:<model name>`.
 
-两者目的都为固定字符串 **`ember chat`**（须先由所有者登记，代码常量 `hearth.ember.PURPOSE`）。只有其中一个时，核心对 Ember 表现为没有这条记忆。
+The purpose of both is the fixed string **`ember chat`** (which the owner has to register first; the constant in the code is `hearth.ember.PURPOSE`). With only one of them, the core behaves towards Ember as if the memory did not exist.
 
-可读字段是两个授权字段的交集。建议授予 `title`、`body`、`assertion_status`。没有 `body` 时模型只看到标题，没有 `assertion_status` 时来源的 `status` 为 `null`，并对模型标为状态未知。模型商名称见 `hearth.ember.PROVIDER`。
+The readable fields are the intersection of the fields of both grants. Granting `title`, `body` and `assertion_status` is recommended. Without `body` the model sees only the title. Without `assertion_status` the `status` of the source is `null`, and the model is told that the status is unknown. For the name of the model provider see `hearth.ember.PROVIDER`.
 
-## 套接字与对端核对
+## Sockets and checking the peer
 
-全部是 Unix 流套接字，没有 TCP 监听。
+All are Unix stream sockets; nothing listens on TCP.
 
-| 套接字 | 监听者 | 分离部署的目录 | 套接字模式 |
+| Socket | Listener | Directory in a separated deployment | Socket mode |
 | --- | --- | --- | --- |
-| `ember.sock` | ember | `ember:<网关与 ember 的组>`，`2750` 或 `2710` | 0660 |
-| `inference.sock` | inference | `inference:<ember 与 inference 的组>`，`2750` 或 `2710` | 0660 |
+| `ember.sock` | ember | `ember:<group of the gateway and ember>`, `2750` or `2710` | 0660 |
+| `inference.sock` | inference | `inference:<group of ember and inference>`, `2750` or `2710` | 0660 |
 
-套接字的属组由 setgid 目录继承，监听者不必加入该组。单用户开发时目录为 0700，套接字为 0600。
+The group of a socket is inherited from the setgid directory, so the listener does not have to be a member of it. In single-user development the directories are 0700 and the sockets 0600.
 
-`ember.sock` 两端都用 `SO_PEERCRED` 核对 uid，不符即关闭，没有凭据。Ember 连接 `inference.sock` 和核心时也核对对端 uid。llama-server 自己不核对来者，只靠目录与套接字的组权限，因此 `inference` 的组只能有 `ember` 一个成员。
+On `ember.sock` both ends check the uid with `SO_PEERCRED` and close the connection if it does not match; there is no credential. Ember also checks the peer uid when connecting to `inference.sock` and to the core. llama-server itself does not check who connects and relies only on the group permissions of the directory and the socket, so `ember` must be the only member of the group of `inference`.
 
-## 启动、就绪、健康与停止
+## Start, readiness, health and stop
 
-下载和构建是单独的明确步骤，运行时没有外部网络需求：
+Downloading and building is a separate, explicit step. Nothing needs an external network at run time:
 
 ```sh
-hearth-ember setup --model-dir <模型目录>
+hearth-ember setup --model-dir <model directory>
 ```
 
-固定版本与 SHA-256，不符即失败，可重复执行。`<模型目录>` 须在仓库外，完成后对其他用户只读，推理 uid 须能进入。
+The versions and SHA-256 values are pinned; a mismatch is a failure, and the command can be repeated. `<model directory>` must be outside the repository. Once complete it is read-only for other users, and the inference uid must be able to enter it.
 
-先启动推理服务，再启动 Ember。两者都在前台运行，互不依赖启动顺序：推理服务没有就绪时 Ember 仍可读取旧对话。
+Start the inference service first, then Ember. Both run in the foreground, and neither depends on the order: while the inference service is not ready, Ember can still read earlier conversations.
 
 ```sh
 # uid inference
-hearth-inference serve --model-dir <模型目录> --socket <runtime>/inference/inference.sock --shared
+hearth-inference serve --model-dir <model directory> --socket <runtime>/inference/inference.sock --shared
 
 # uid ember
 hearth-ember serve \
-  --socket <runtime>/ember/ember.sock --shared --gateway-uid <网关 uid> \
-  --core-socket <runtime>/agent/agent.sock --core-uid <核心 uid> \
-  --credential-file <ember 的 0600 凭据文件> \
-  --inference-socket <runtime>/inference/inference.sock --inference-uid <推理 uid> \
-  --state-dir <ember 私有的 0700 目录>
+  --socket <runtime>/ember/ember.sock --shared --gateway-uid <gateway uid> \
+  --core-socket <runtime>/agent/agent.sock --core-uid <core uid> \
+  --credential-file <0600 credential file of ember> \
+  --inference-socket <runtime>/inference/inference.sock --inference-uid <inference uid> \
+  --state-dir <0700 directory private to ember>
 ```
 
-| 项 | 说明 |
+| Item | Explanation |
 | --- | --- |
-| `--shared` | 分离部署使用。目录须为 `2750` 或 `2710`，套接字为 0660。不给时目录须为 0700，套接字为 0600 |
-| `--gateway-uid`、`--core-uid`、`--inference-uid` | 省略时为自己的 uid，只适合单用户开发 |
-| `--core-socket`、`--core-uid`、`--credential-file` | 可改用环境变量 `HEARTH_AGENT_SOCKET`、`HEARTH_CORE_UID`、`HEARTH_AGENT_CREDENTIAL_FILE`，与 `run-role` 给 Agent 的相同 |
-| `--state-dir` | 对话库 `ember.db`，不含记忆正文 |
+| `--shared` | For separated deployments. The directory must be `2750` or `2710`, and the socket is 0660. Without it the directory must be 0700, and the socket is 0600 |
+| `--gateway-uid`, `--core-uid`, `--inference-uid` | If omitted, its own uid; suitable only for single-user development |
+| `--core-socket`, `--core-uid`, `--credential-file` | The environment variables `HEARTH_AGENT_SOCKET`, `HEARTH_CORE_UID` and `HEARTH_AGENT_CREDENTIAL_FILE` can be used instead; they are the same as `run-role` gives to agents |
+| `--state-dir` | The conversation database `ember.db`, without the text of memories |
 
-就绪信号各为 stderr 的一行：`hearth-inference: ready`（模型已载入）与 `hearth-ember: ready`（套接字已监听）。启动失败时退出码非零，并在 stderr 写一行原因。
+Each signals readiness with one line on stderr: `hearth-inference: ready` (the model is loaded) and `hearth-ember: ready` (the socket is listening). If the start fails, the exit code is not zero and one line with the reason is written to stderr.
 
-健康检查：`hearth-ember health --socket <ember.sock> --ember-uid <uid>` 以网关的 uid 运行，输出下文 `health` 的 JSON，`status` 为 `ok` 时退出码 0，否则 1。停止：向进程发送 SIGTERM，进行中的一轮记为中断，两者都正常退出且不留子进程。
+Health check: `hearth-ember health --socket <ember.sock> --ember-uid <uid>`, run under the gateway's uid, prints the JSON of `health` below. The exit code is 0 if `status` is `ok`, otherwise 1. Stop: send SIGTERM to the process. A turn in progress is recorded as interrupted, and both exit normally without leaving child processes.
 
-## 帧与握手
+## Frames and handshake
 
-4 字节无符号大端长度，后接一个 UTF-8 JSON 对象，上限 1 MiB。首帧 `{"protocol": 1}`，成功响应 `{"id": "", "ok": true, "result": {"protocol": 1}}`。
+A 4-byte unsigned big-endian length, followed by one UTF-8 JSON object, at most 1 MiB. The first frame is `{"protocol": 1}`, and the response on success is `{"id": "", "ok": true, "result": {"protocol": 1}}`.
 
 ```text
 {"id": "...", "method": "...", "params": {...}}
@@ -84,120 +84,120 @@ hearth-ember serve \
 {"id": "...", "ok": false, "error": {"code": "...", "message": "...", "request_id": null}}
 ```
 
-每个连接同时只有一个请求，`send` 占用连接直到结束，`cancel` 须用另一个连接。最多 16 个连接。网关可直接使用 `hearth.ember.client.EmberClient(path, ember_uid)`：`call(method, params)` 返回结果，`send(conversation_id, text)` 逐个产生 `(event, data)`，失败时抛出 `HearthError`。
+A connection has only one request at a time. `send` occupies the connection until it ends, so `cancel` needs another one. There are at most 16 connections. The gateway can use `hearth.ember.client.EmberClient(path, ember_uid)` directly: `call(method, params)` returns the result, `send(conversation_id, text)` yields `(event, data)` one by one, and `HearthError` is raised on failure.
 
-## 方法
+## Methods
 
-| 方法 | 参数 | 结果 |
+| Method | Arguments | Result |
 | --- | --- | --- |
-| `health` | 无 | 见下 |
-| `conversation_list` | `cursor?`，`limit?`（至多 100，默认 50） | `{"items": [对话], "next_cursor": …}`，最近更新的在前 |
-| `conversation_create` | 无 | 对话 |
-| `conversation_get` | `conversation_id`，`before?` | 对话，另加 `messages`（旧的在前）和 `before` |
-| `conversation_delete` | `conversation_id` | `{}`。先取消进行中的一轮 |
-| `send` | `conversation_id`，`text`（1 至 4000 字） | 事件流 |
-| `recheck` | 无 | `{}`。向核心核对全部未撤回回答的来源，被拒绝的立即擦除。网关在撤销、编辑和删除成功后调用，不说明改了什么 |
-| `cancel` | `conversation_id` | `{"cancelled": true 或 false}` |
+| `health` | None | See below |
+| `conversation_list` | `cursor?`, `limit?` (at most 100, 50 by default) | `{"items": [conversation], "next_cursor": …}`, most recently updated first |
+| `conversation_create` | None | Conversation |
+| `conversation_get` | `conversation_id`, `before?` | Conversation, plus `messages` (oldest first) and `before` |
+| `conversation_delete` | `conversation_id` | `{}`. Cancels a turn in progress first |
+| `send` | `conversation_id`, `text` (1 to 4000 characters) | Event stream |
+| `recheck` | None | `{}`. Checks the sources of all answers not yet withdrawn with the core, and immediately erases those that are refused. The gateway calls it after a successful withdrawal, edit or deletion, without saying what changed |
+| `cancel` | `conversation_id` | `{"cancelled": true or false}` |
 
-`conversation_get` 每页最近 20 问答。结果的 `before` 不为 `null` 时，作为参数取更早的一页，放在前面。
+`conversation_get` gives the latest 20 questions and answers per page. If `before` in the result is not `null`, pass it as an argument to get the earlier page, and put that in front.
 
-`health`：
+`health`:
 
 ```json
 {"status": "ok", "model": {"state": "ok", "name": "…"}, "core": {"state": "ok"}}
 ```
 
-`model.state` 为 `ok`、`loading` 或 `unavailable`。没有模型文件时推理服务不会启动，此处为 `unavailable`，由启动器区分 `missing`。`core.state` 为 `ok`、`unavailable` 或 `unauthenticated`，每次都实际询问，最多 3 秒。`status` 在两者都为 `ok` 时是 `ok`，否则为 `degraded`。
+`model.state` is `ok`, `loading` or `unavailable`. Without a model file the inference service does not start, and the value here is `unavailable`; the launcher is what distinguishes `missing`. `core.state` is `ok`, `unavailable` or `unauthenticated`; it really asks every time, for at most 3 seconds. `status` is `ok` if both are `ok`, otherwise `degraded`.
 
-对话：`{"conversation_id": "conv_…", "title": "…", "created_at": "…", "updated_at": "…", "busy": false}`。标题取自用户在该对话的第一句话，不由模型生成，未发言时为空串。
+Conversation: `{"conversation_id": "conv_…", "title": "…", "created_at": "…", "updated_at": "…", "busy": false}`. The title is the user's first sentence in the conversation, not generated by the model, and an empty string before anything was said.
 
-## 消息
+## Messages
 
 ```text
 {"message_id": "msg_…", "role": "user", "created_at": "…", "withheld": false, "text": "…"}
 {"message_id": "msg_…", "role": "assistant", "created_at": "…", "withheld": false,
- "text": "…", "stop_reason": "complete", "sources": [来源]}
+ "text": "…", "stop_reason": "complete", "sources": [source]}
 {"message_id": "msg_…", "role": "assistant", "created_at": "…", "withheld": true, "reason": "…"}
 ```
 
-`stop_reason` 为 `complete`、`length`、`cancelled` 或 `error`（出错或服务中断，文字可能为空）。
+`stop_reason` is `complete`, `length`, `cancelled` or `error` (an error or an interruption of the service; the text may be empty).
 
-助手消息的 `text` 是模型的原文，必要时由服务在末尾另起段落加上固定说明，段落之间空一行：
+The `text` of an assistant message is the model's original text. Where necessary, the service adds fixed statements at the end as paragraphs of their own, separated by an empty line. The Chinese texts are written here as `\u` escapes; they say the same as the English ones:
 
-| 条件 | 中文提问 | 其他提问 |
+| Condition | Question in Chinese | Other questions |
 | --- | --- | --- |
-| 任一来源的 `status` 不是 `user_confirmed`，包括 `null` 和未知值 | `至少一条来源未经确认。` | `At least one source is unconfirmed.` |
-| 任一来源的 `status` 是 `disputed`，加在上一条之后 | `至少一条来源有争议。` | `At least one source is disputed.` |
+| The `status` of any source is not `user_confirmed`, including `null` and unknown values | `\u81f3\u5c11\u4e00\u6761\u6765\u6e90\u672a\u7ecf\u786e\u8ba4\u3002` | `At least one source is unconfirmed.` |
+| The `status` of any source is `disputed`; added after the previous one | `\u81f3\u5c11\u4e00\u6761\u6765\u6e90\u6709\u4e89\u8bae\u3002` | `At least one source is disputed.` |
 
-- 按这一次读取时核对到的状态决定，所以所有者确认或标错之后，再读同一回答时说明随之变化。语言取该回答所对应的提问，与分页无关。
-- 说明**不存储，也不交给模型**。模型的原文不改动，只有末尾已有完全相同的一段时才不重复。
-- 没有来源、文字为空或已取消时不加。`withheld` 的消息没有 `text`，也就没有说明。
+- It depends on the statuses checked for this particular read. After the owner confirms something or marks it as wrong, the statement therefore changes when the same answer is read again. The language is that of the question the answer belongs to, regardless of paging.
+- The statement is **neither stored nor given to the model**. The model's original text is not changed. Only if exactly the same paragraph is already at the end is it not repeated.
+- Nothing is added if there are no sources, the text is empty or the turn was cancelled. A `withheld` message has no `text`, and so no statement either.
 
-| `reason` | 含义 | 存储的文字 |
+| `reason` | Meaning | Stored text |
 | --- | --- | --- |
-| `sources_withdrawn` | 某个来源已撤权、过期、删除，或 Ember 已可读到它的新版本 | **已擦除**，重新授权也不恢复 |
-| `core_unavailable` | 暂时无法向核心核对 | 保留，恢复后可再读 |
+| `sources_withdrawn` | A source was withdrawn, expired or deleted, or Ember can already read a new version of it | **Erased**; granting permission again does not restore it |
+| `core_unavailable` | It cannot be checked with the core at the moment | Kept; can be read again after recovery |
 
-来源：`{"memory_id": "mem_…", "title": …, "version": 1, "status": …, "scope": null}`。
+Source: `{"memory_id": "mem_…", "title": …, "version": 1, "status": …, "scope": null}`.
 
-- 来源是交给模型的全部记忆，不只是回答用到的。搜索会带出只有部分相关的记忆，所以“没有找到”的回答也可能有来源和上述说明。
-- 来源是本轮的工具结果，加上上下文中较早回答所依据的来源，由服务记录，不从模型文字解析。
-- `title` 和 `status` 不存储，每次读取时向核心重新获取，未获授权时为 `null`。
-- `scope` 恒为 `null`，因为 Agent 通道不返回范围。网关可用 `memory_id` 经所有者通道补上。
+- The sources are all memories given to the model, not only those used in the answer. A search can bring up memories that are only partly relevant, so an answer that says “nothing found” may also have sources and the statements above.
+- The sources are the tool results of this turn plus the sources of the earlier answers in the context. The service records them; they are not parsed from the model's text.
+- `title` and `status` are not stored. They are fetched from the core again at every read, and are `null` if not authorized.
+- `scope` is always `null`, because the agent channel does not return the scope. The gateway can fill it in through the owner channel, using `memory_id`.
 
-## 事件流
+## Event stream
 
-每个事件一帧：`{"id": "...", "event": "<名称>", "data": {...}}`。
+One frame per event: `{"id": "...", "event": "<name>", "data": {...}}`.
 
-| 事件 | `data` |
+| Event | `data` |
 | --- | --- |
-| `status` | `{"status": "queued" \| "loading_model" \| "searching" \| "generating" \| "checking"}`。`checking`：回答已写完，正在核对来源仍获准 |
-| `tool_call` | `{"call_id": "c1", "tool": "memory_search", "state": "started" \| "finished" \| "failed", "result_count": null, "error": null 或原因码}` |
-| `sources` | `{"sources": [来源]}`，完整列表，紧接在 `done` 之前，与 `done.message.sources` 相同。没有来源或回答被扣留时不发 |
-| `delta` | `{"text": "…"}`，只用于不依赖任何记忆的文字 |
-| `done` | `{"message": 助手消息}` |
+| `status` | `{"status": "queued" \| "loading_model" \| "searching" \| "generating" \| "checking"}`. `checking`: the answer is written, and it is being checked that its sources are still permitted |
+| `tool_call` | `{"call_id": "c1", "tool": "memory_search", "state": "started" \| "finished" \| "failed", "result_count": null, "error": null or reason code}` |
+| `sources` | `{"sources": [source]}`, the complete list, right before `done` and equal to `done.message.sources`. Not sent if there are no sources or the answer is withheld |
+| `delta` | `{"text": "…"}`, only for text that does not depend on any memory |
+| `done` | `{"message": assistant message}` |
 | `error` | `{"code": "…", "message": "…"}` |
 
-`done` 与 `error` 恰好出现一个并结束该请求。开始前的拒绝是普通失败响应，不是事件。取消以 `done` 结束，`stop_reason` 为 `cancelled`。网关断开连接等于取消。
+Exactly one of `done` and `error` appears and ends the request. A refusal before the start is an ordinary failure response, not an event. A cancellation ends with `done`, with `stop_reason` `cancelled`. If the gateway closes the connection, that is the same as cancelling.
 
-`done.message` **替换**已显示的增量。它可能为 `withheld`，此时须清除已显示的文字。网关不缓存、不重放事件。来源没有变化时，随后 `conversation_get` 返回同样的消息。
+`done.message` **replaces** the increments already shown. It may be `withheld`, and then the text already shown must be cleared. The gateway does not cache or replay events. If the sources have not changed, `conversation_get` afterwards returns the same message.
 
-### 依赖记忆的回答整体放行
+### Answers that depend on memories are released as a whole
 
-一轮只要依赖任何记忆，无论是自己的搜索结果还是上下文中较早回答的来源，就整体扣住：
+As soon as a turn depends on any memory, whether through its own search results or through the sources of an earlier answer in the context, it is held back as a whole:
 
-1. 生成期间只有 `status` 和 `tool_call` 事件，没有 `delta`、`sources`、标题或找到的条数。`result_count` 因此恒为 `null`，字段保留以兼容，条数以 `sources` 为准。
-2. 写完后发出 `checking`，经 Agent 通道逐个重新读取全部来源。
-3. 全部获准才发出 `sources` 和含全文的 `done`。任何一个被拒绝时，`done` 只含 `sources_withdrawn` 标记。核心无法判断时只含 `core_unavailable` 标记，已写完的文字留在 Ember 的私有库中，之后读取对话时重新核对，通过才显示。
-4. 生成期间仍定期核对，被拒绝或核心不可用时提前结束，结果同上。
+1. During generation there are only `status` and `tool_call` events, without `delta`, `sources`, titles or the number of results. `result_count` is therefore always `null`; the field is kept for compatibility, and `sources` is authoritative for the number.
+2. When the answer is written, `checking` is sent, and all sources are read again one by one through the agent channel.
+3. Only if all are permitted are `sources` and `done` with the full text sent. If any is refused, `done` contains only the marker `sources_withdrawn`. If the core cannot decide, it contains only the marker `core_unavailable`; the finished text stays in Ember's private database, is checked again when the conversation is read later, and is shown only if it passes.
+4. There are still regular checks during generation. If something is refused or the core is unavailable, the turn ends early with the same results as above.
 
-取消依赖记忆的一轮时，未放行的文字直接丢弃，`text` 为空串，`stop_reason` 为 `cancelled`，其来源标题同样先核对。`error` 事件只含固定的代码和消息。
+When a turn that depends on memories is cancelled, text not yet released is simply discarded: `text` is an empty string and `stop_reason` is `cancelled`. The titles of its sources are checked first in the same way. An `error` event contains only a fixed code and message.
 
-不依赖记忆的一轮照常逐段发出 `delta`。模型可能先写几个字再搜索，这些字写成时提示中没有任何记忆：来源在内容进入提示之前登记，所以每次生成开始时依赖集合已经完整。搜索有结果后，后续文字全部扣住。
+A turn that does not depend on memories sends `delta` piece by piece as usual. The model may write a few words before it searches. When these were written there was no memory in the prompt: sources are registered before content enters the prompt, so the set of dependencies is already complete whenever generation starts. Once a search has results, all text after it is held back.
 
-页面因此看不到依赖记忆的回答逐字出现，应显示状态和已用时间，并允许取消。实测等待时间见[决策 024](DECISIONS.md)。
+The page therefore does not see an answer that depends on memories appear word by word. It should show the state and the time elapsed, and allow cancelling. For measured waiting times see [decision 024](DECISIONS.md).
 
-不同对话的请求排队使用同一个模型，等待时状态为 `queued`，最多 4 个。
+Requests of different conversations queue for the same model, with the state `queued` while they wait, at most 4 of them.
 
-## 核心挂起时
+## When the core hangs
 
-每一步的全部核心调用合计最多 25 秒，核心没有运行时约 3 至 6 秒即放弃，见[决策 026](DECISIONS.md)。
+All core calls of one step may take at most 25 seconds together. If the core is not running, Ember gives up after about 3 to 6 seconds, see [decision 026](DECISIONS.md).
 
-- `send` 在存入消息之前检查核心，不应答时直接以 `core_unavailable` 拒绝。
-- 搜索时放弃，以 `error` 结束。已经依赖记忆的一轮以 `core_unavailable` 扣留标记结束。模型随即空出，对话不再是 `busy`。
-- 沉默不是拒绝，**不擦除任何已存的回答**，恢复后重新核对。
-- 模型写作的时间不计入，只受每轮 300 秒限制。
-- 网关须等得更久：一般调用 30 秒，`health` 10 秒，`send` 的第一帧 20 秒。`recheck` 没有人等待，逐批核对，核心不应答时停止。
+- `send` checks the core before storing the message, and refuses directly with `core_unavailable` if it does not answer.
+- If it gives up during a search, the turn ends with `error`. A turn that already depends on memories ends with the `core_unavailable` marker that the answer is withheld. The model is free right away, and the conversation is no longer `busy`.
+- Silence is not a refusal. **No stored answer is erased**; they are checked again after recovery.
+- The time the model spends writing does not count; only the limit of 300 seconds per turn applies to it.
+- The gateway has to wait longer: 30 seconds for ordinary calls, 10 seconds for `health`, and 20 seconds for the first frame of `send`. Nobody waits for `recheck`; it checks in batches and stops if the core does not answer.
 
-## 错误码
+## Error codes
 
-除核心已有的 `invalid_request`、`not_found`、`limit_exceeded`、`unavailable` 和 `internal_error` 外：
+In addition to `invalid_request`, `not_found`, `limit_exceeded`, `unavailable` and `internal_error`, which the core already has:
 
-| 代码 | 含义 |
+| Code | Meaning |
 | --- | --- |
-| `conversation_busy` | 该对话有一轮正在进行 |
-| `core_unavailable` | 无法向核心核对，已拒绝。不会在没有核心时继续回答。已依赖记忆的一轮改以 `done` 的扣留标记结束 |
-| `model_unavailable` | 推理服务不可用 |
-| `timeout` | 超过一轮的时间上限 |
+| `conversation_busy` | A turn is in progress in this conversation |
+| `core_unavailable` | It cannot be checked with the core, so it was refused. Ember does not go on answering without the core. A turn that already depends on memories ends with the withheld marker in `done` instead |
+| `model_unavailable` | The inference service is unavailable |
+| `timeout` | The time limit of a turn was exceeded |
 
-`EmberClient` 连不上 Ember 时抛出 `unavailable`，网关对应为 `ember_unavailable`。错误消息按代码固定，不含用户文字、记忆内容或模型输出。
+`EmberClient` raises `unavailable` when it cannot reach Ember, which the gateway maps to `ember_unavailable`. Error messages are fixed for each code and contain no user text, memory content or model output.

@@ -61,8 +61,8 @@ def gets(client: CoreClient) -> dict[str, Any]:
         "memory_get": READ,
         "memory_get named": {**READ, "fields": ["body"]},
         "memory_disclose": {**READ, "fields": ["body"], "recipient": "provider:x"},
-        "memory_search": {**purpose, "query": "存储"},
-        "memory_search part": {**purpose, "query": "存储 nothing", "match": "any"},
+        "memory_search": {**purpose, "query": "storage"},
+        "memory_search part": {**purpose, "query": "storage nothing", "match": "any"},
         "memory_list": purpose,
     }
     found = {}

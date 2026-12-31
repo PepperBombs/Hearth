@@ -1,21 +1,21 @@
-# 产品需求 · 设计目标
+# Product requirements · design goals
 
-面向个人所有者。首版核心用单所有者验证权限闭环，多人共管和跨设备实时同步留待评估。
+For an individual owner. The first version of the core uses a single owner to prove the full permission cycle. Shared administration by several people and real-time sync between devices are left for later evaluation.
 
-## 从对话开始
+## Start from a conversation
 
-默认打开与 Ember 的持续 Chat。先支持文字与文件，后续扩展语音及多模态。重要决策和敏感操作展示目的、接收方、字段预览、版本、有效期及拒绝入口。聊天可展示请求，确认动作须走独立可信通道。用户能查阅授权记录并撤销。
+The default view is a continuing chat with Ember. Text and files come first; voice and other modalities follow later. Important decisions and sensitive operations show the purpose, the recipient, a preview of the fields, the version, the period of validity and a way to refuse. The chat may show a request, but the confirmation must go through a separate trusted channel. Users can look up what they have approved and withdraw it.
 
-移动优先，响应式布局，留白、克制配色和轻动效。默认橙色毛绒小狐狸，额前火焰形毛发，可替换。主导航只加用户固定的空间。仪表盘可由用户创建，首页不堆系统状态、管理面板或 KPI。
+Mobile first, with a responsive layout, white space, restrained colors and light motion. The default figure is a fluffy orange fox with flame-shaped fur on its forehead; it can be replaced. The main navigation holds only the spaces the user has pinned. Users can create dashboards themselves. The home page does not pile up system status, admin panels or KPIs.
 
-## 记忆与控制
+## Memory and control
 
-从授权 Markdown 起步，再按需扩至日历、邮件、浏览、聊天、文件、照片、代码平台和设备。每条记忆可查看证据、时间、版本、可信度及可见范围，可纠正、限制、遗忘、删除、导出和迁移。推断需明确确认才能成为已确认内容。冲突并列展示，允许选择、保留异议或暂缓。高敏感数据默认留在本地。
+Start from authorized Markdown, then extend as needed to calendars, mail, browsing, chats, files, photos, code platforms and devices. For every memory the user can see the evidence, time, version, confidence and visibility, and can correct, restrict, forget, delete, export and migrate it. An inference becomes confirmed content only after explicit confirmation. Conflicts are shown side by side; the user can choose one, keep the disagreement, or put it off. Highly sensitive data stays local by default.
 
-例如约时间时仅提供授权的空闲时段，不带日程标题。代码助手仅收到指定项目决定。切换到云端模型时，重新检查该供应商可见的字段。
+For example, arranging a meeting provides only the free times that were approved, without the titles of calendar entries. A coding assistant receives only the specified project decisions. When switching to a cloud model, the fields that provider may see are checked again.
 
-## 创建与演进 Spaces
+## Create and develop Spaces
 
-用户说“建一个阅读空间”，再要求“按每本书未解的问题复习”。系统应能生成新数据结构、交互和迁移，保留旧记录，失败可回滚。以未预设的需求验收，关键词路由和固定模板不计成功。
+The user says “make a reading space”, then asks to “review by the open questions of each book”. The system should be able to generate new data structures, interactions and migrations, keep the old records, and roll back on failure. Acceptance uses requests that were not anticipated; keyword routing and fixed templates do not count as success.
 
-支持再次打开、固定、隐藏、分享、导出和删除。隐藏只影响导航。共享应用定义与共享内容分开批准。后台更新、数据源访问与自动化各自受限，可暂停并可审计。
+Spaces can be reopened, pinned, hidden, shared, exported and deleted. Hiding affects only the navigation. Sharing the definition of an application and sharing its content are approved separately. Background updates, access to data sources and automations are each restricted, can be paused and can be audited.

@@ -21,7 +21,10 @@ from tests.conftest import error_code
 from tests.harness import SRC, Site, wait_until
 from tests.web_harness import PROVIDER, PURPOSE, Entry, empty_site, share, sockets
 
-NEW = {"scope": "project:demo", "kind": "fact", "title": "标题", "body": "合成正文 Searchable"}
+NEW = {
+    "scope": "project:demo", "kind": "fact", "title": "Title",
+    "body": "Synthetic text Searchable \u51b3\u5b9a",  # "decide" in Chinese
+}  # fmt: skip
 CHAT = f"/ember/conversations/{stub_ember.CONVERSATION}"
 
 
@@ -266,11 +269,12 @@ def test_memories_are_listed_edited_and_deleted(entry: Entry, browser: c.Browser
     rows = browser.all("/memories?limit=1", c.MEMORIES)
     assert [row["memory_id"] for row in rows] == [site.p, site.d]
     assert rows[1]["status"] == "agent_claim" and rows[1]["author"]["name"] == "agent-a"
-    assert "合成的秘密内容" in rows[0]["snippet"]
+    assert "Synthetic secret content" in rows[0]["snippet"]
     made = browser.do("POST", "/memories", NEW, c.MEMORY, 201)
     assert (made["status"], made["version"], made["evidence"]) == ("user_confirmed", 1, None)
     path = f"/memories/{made['memory_id']}"
-    for query, count in (("q=searchable", 1), ("q=%E5%86%B3%E5%AE%9A", 2), ("q=none", 0),
+    for query, count in (("q=searchable", 1), ("q=decision", 2), ("q=none", 0),
+                         ("q=%E5%86%B3%E5%AE%9A", 1),  # the Chinese word
                          ("status=agent_claim", 1), ("scope=project:demo", 1),
                          ("kind=decision&status=user_confirmed", 1)):  # fmt: skip
         assert len(browser.all(f"/memories?{query}", c.MEMORIES)) == count, query
@@ -279,10 +283,11 @@ def test_memories_are_listed_edited_and_deleted(entry: Entry, browser: c.Browser
     }  # fmt: skip
 
     change = {
-        "expected_version": 1, "evidence": "合成出处", "occurred_at": "2026-12-30T10:00+08:00",
+        "expected_version": 1, "evidence": "Synthetic origin",
+        "occurred_at": "2026-12-30T10:00+08:00",
     }  # fmt: skip
     edited = browser.do("PATCH", path, change, c.MEMORY)
-    assert (edited["version"], edited["title"], edited["body"]) == (2, "标题", NEW["body"])
+    assert (edited["version"], edited["title"], edited["body"]) == (2, "Title", NEW["body"])
     assert browser.refused("PATCH", path, change) == "version_conflict"
     cleared = browser.do("PATCH", path, {"expected_version": 2, "evidence": None}, c.MEMORY)
     assert cleared["evidence"] is None and cleared["occurred_at"] == change["occurred_at"]
@@ -302,7 +307,7 @@ def test_memories_are_listed_edited_and_deleted(entry: Entry, browser: c.Browser
 
 def test_claims_are_confirmed_by_version(entry: Entry, browser: c.Browser) -> None:
     site, path = entry.site, f"/memories/{entry.site.d}"
-    site.claim(site.d, title="新说法", body="合成的新说法")
+    site.claim(site.d, title="New claim", body="Synthetic new claim")
     assert browser.do("POST", f"{path}/confirm", {"version": 1}, c.MEMORY)["status"] == (
         "user_confirmed"
     )
@@ -331,7 +336,7 @@ def test_requests_are_previewed_then_decided(entry: Entry, browser: c.Browser) -
 
     path = f"/grant-requests/{first}"
     preview = browser.get(path, c.REQUEST)["preview"]
-    assert preview["content"] == {"title": "存储方案", "body": site.BODY}
+    assert preview["content"] == {"title": "Storage plan", "body": site.BODY}
     assert preview["recipient_chain"][0]["recipient_name"] == "agent-b"
     body = {name: preview[name] for name in ("proposal", "digest")}
     widened = {**preview["proposal"], "fields": ["title", "body", "evidence"]}
@@ -357,7 +362,8 @@ def test_requests_are_previewed_then_decided(entry: Entry, browser: c.Browser) -
 
     shown = {row["grant_id"]: row for row in browser.all("/grants", c.GRANTS)}
     assert shown.keys() == {grant, disclosed}
-    assert (shown[grant]["effective_state"], shown[grant]["memory_title"]) == ("active", "存储方案")
+    assert shown[grant]["effective_state"] == "active"
+    assert shown[grant]["memory_title"] == "Storage plan"
     assert all(row["gives_access"] for row in shown.values())
     revoked = browser.do("POST", f"/grants/{grant}/revoke", {}, c.GRANT)
     assert revoked["effective_state"] == "revoked" and revoked["revoked_at"]
@@ -368,11 +374,12 @@ def test_requests_are_previewed_then_decided(entry: Entry, browser: c.Browser) -
 
 def test_proposals_are_reviewed_corrected_and_rejected(entry: Entry, browser: c.Browser) -> None:
     site = entry.site
-    site.a.call("memory_propose", site.memory(body="改用云数据库"))  # the title of D
-    site.a.call("memory_propose", site.memory(title="会议时间", body="会议排在上午"))
-    site.a.call("memory_propose", site.memory(title="闲聊", body="今天天气不错"))
+    site.a.call("memory_propose", site.memory(body="Use a cloud database"))  # the title of D
+    morning, at_ten = "Meetings are in the morning", "Meetings are at ten in the morning"
+    site.a.call("memory_propose", site.memory(title="Meeting time", body=morning))
+    site.a.call("memory_propose", site.memory(title="Small talk", body="The weather is nice today"))
     rows = browser.all("/proposals?state=pending&limit=2", c.PROPOSALS)
-    assert [row["title"] for row in rows] == ["闲聊", "会议时间", "存储方案"]
+    assert [row["title"] for row in rows] == ["Small talk", "Meeting time", "Storage plan"]
     assert [row["conflicts"] for row in rows] == [[], [], ["same_title"]]
     small, meeting, storage = (f"/proposals/{row['proposal_id']}" for row in rows)
     assert browser.all(f"/proposals?agent_id={site.b_id}", c.PROPOSALS) == []
@@ -388,7 +395,7 @@ def test_proposals_are_reviewed_corrected_and_rejected(entry: Entry, browser: c.
 
     # Corrected: the owner's words, with where they came from.
     shown = browser.get(meeting, c.PROPOSAL)
-    assert (shown["body"], shown["conflicts"], shown["current"]) == ("会议排在上午", [], None)
+    assert (shown["body"], shown["conflicts"], shown["current"]) == (morning, [], None)
     for wrong in ({}, {"digest": shown["digest"]}, {**decide, "extra": 1},
                   {**decide, "digest": shown["digest"], "correction": {}},
                   {**decide, "digest": shown["digest"], "correction": {"scope": "x"}},
@@ -396,18 +403,18 @@ def test_proposals_are_reviewed_corrected_and_rejected(entry: Entry, browser: c.
         assert browser.refused("POST", f"{meeting}/approve", wrong) == "invalid_request", wrong
     decide = {
         "digest": shown["digest"], "revoke_older_grants": False,
-        "correction": {"body": "会议排在上午十点", "evidence": None},
+        "correction": {"body": at_ten, "evidence": None},
     }  # fmt: skip
     saved = browser.do("POST", f"{meeting}/approve", decide, c.SAVED)
     assert (saved["state"], saved["version"]) == ("corrected", 1)
     made = browser.get(f"/memories/{saved['memory_id']}", c.MEMORY)
-    assert (made["body"], made["status"]) == ("会议排在上午十点", "user_confirmed")
+    assert (made["body"], made["status"]) == (at_ten, "user_confirmed")
     assert made["author"]["kind"] == "owner"
     assert made["origin"] == {
         "proposal_id": meeting.removeprefix("/proposals/"), "agent_id": site.a_id,
         "agent_name": "agent-a", "corrected": True,
     }  # fmt: skip
-    assert browser.get(meeting, c.PROPOSAL)["body"] == "会议排在上午"  # kept as proposed
+    assert browser.get(meeting, c.PROPOSAL)["body"] == morning  # kept as proposed
 
     # Saved as the next version of the memory it conflicts with; the old grants are stopped.
     grants = {site.grant(), *(row["grant_id"] for row in browser.all("/grants", c.GRANTS))}
@@ -439,7 +446,7 @@ def test_proposals_are_reviewed_corrected_and_rejected(entry: Entry, browser: c.
 
 def test_agents_are_allowed_to_propose_and_disabled(entry: Entry, browser: c.Browser) -> None:
     site = entry.site
-    path, new = f"/agents/{site.b_id}", site.memory(title="新")
+    path, new = f"/agents/{site.b_id}", site.memory(title="New")
     assert error_code(site.b.call, "memory_propose", new) == "forbidden"
     change = {"scope": site.SCOPE, "allowed": True}
     assert browser.do("POST", f"{path}/proposing", change, c.AGENT)["propose_scopes"] == [
@@ -505,7 +512,7 @@ def test_a_change_after_the_preview_stops_the_approval(entry: Entry, browser: c.
         "purpose": site.PURPOSE, "action": "read", "duration_seconds": 60,
     }  # fmt: skip
     shown = browser.do("POST", "/grants/preview", terms, c.PREVIEW)
-    browser.do("PATCH", f"/memories/{site.p}", {"expected_version": 1, "body": "改过"}, c.MEMORY)
+    browser.do("PATCH", f"/memories/{site.p}", {"expected_version": 1, "body": "Changed"}, c.MEMORY)
     body = {name: shown[name] for name in ("proposal", "digest")}
     assert browser.refused("POST", "/grants", body) == "conflict"
     for change in ({"purpose": "never registered"}, {"version": 9}):
@@ -533,7 +540,7 @@ def test_owner_shares_with_an_agent_that_has_a_model(entry: Entry, browser: c.Br
     assert made["token"] not in str(browser.all("/agents", c.AGENTS))
 
     def found() -> int:
-        answer = agent.call("memory_search", {"query": "存储", "purpose": PURPOSE})
+        answer = agent.call("memory_search", {"query": "storage", "purpose": PURPOSE})
         return len(answer["items"])
 
     read, disclose = share(browser, made["agent_id"], site.d)
@@ -580,7 +587,8 @@ def test_audit_is_newest_first_and_free_of_content(entry: Entry, browser: c.Brow
     denied = browser.all("/audit?actor=agent&result=denied&limit=1", c.AUDIT)
     assert [row["memory_id"] for row in denied] == [site.p]
     text = json.dumps(browser.all("/audit?limit=200", c.AUDIT), ensure_ascii=False)
-    for secret in (site.BODY, "合成的秘密内容", "存储方案", site.owner_file.read_text().strip()):
+    token = site.owner_file.read_text().strip()
+    for secret in (site.BODY, "Synthetic secret content", "Storage plan", token):
         assert secret not in text
     assert "peer_uid" not in text
     newest = browser.get("/audit?limit=1", c.AUDIT)["items"][0]
@@ -639,7 +647,7 @@ def test_nothing_secret_reaches_the_browser_or_the_log(entry: Entry, browser: c.
 def test_only_words_and_ids_go_to_ember(
     entry: Entry, browser: c.Browser, stub: stub_ember.StubEmber
 ) -> None:
-    source = {"memory_id": entry.site.d, "title": "存储方案", "version": 1,
+    source = {"memory_id": entry.site.d, "title": "Storage plan", "version": 1,
               "status": "agent_claim", "scope": None}  # fmt: skip
     call = {"call_id": "c1", "tool": "memory_search", "error": None}
     stub.script = [
@@ -651,7 +659,8 @@ def test_only_words_and_ids_go_to_ember(
         ("delta", {"text": "<b>x</b>\n\nevent: done"}),
         ("done", {"message": stub_ember.message(1, sources=[source], extra="x")}),
     ]
-    events = list(browser.stream(stub_ember.CONVERSATION, "存储方案？"))
+    asked = "\u5b58\u50a8\u65b9\u6848\uff1f"  # in Chinese: "The storage plan?"
+    events = list(browser.stream(stub_ember.CONVERSATION, asked))
     assert [name for name, _ in events] == [
         "status", "tool_call", "tool_call", "sources", "delta", "done",
     ]  # fmt: skip
@@ -659,7 +668,7 @@ def test_only_words_and_ids_go_to_ember(
     assert events[4][1]["text"] == "<b>x</b>\n\nevent: done"  # it cannot forge an event
     stub.messages = [
         {"message_id": f"msg_{2:032x}", "role": "user", "created_at": stub_ember.NOW,
-         "withheld": False, "text": "问"},
+         "withheld": False, "text": "A question"},
         stub_ember.message(1, sources=[source]),
         stub_ember.withheld(3, text="must not pass", sources=[source]),
     ]  # fmt: skip
@@ -674,7 +683,7 @@ def test_only_words_and_ids_go_to_ember(
     sent = {frame["method"]: frame["params"] for frame in stub.requests if "method" in frame}
     known = {"conversation_id": stub_ember.CONVERSATION}
     assert sent == {
-        "send": {**known, "text": "存储方案？"}, "conversation_get": known,
+        "send": {**known, "text": asked}, "conversation_get": known,
         "conversation_create": {}, "conversation_list": {"limit": 50}, "cancel": known,
         "conversation_delete": known, "health": {},
     }  # fmt: skip

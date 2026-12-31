@@ -188,11 +188,11 @@ def test_granted_fields_and_version_only(world):
 def test_new_version_is_not_covered_and_not_hinted(world):
     world.grant(fields=["body", "assertion_status"])
     before = world.read(fields=["body", "assertion_status"])["fields"]
-    world.claim(world.d, body="v2 决定")
+    world.claim(world.d, body="v2 decision")
     assert error_code(world.read, version=2) == "not_found"
     assert world.last_audit()["reason"] == "version_not_granted"
     assert world.read(fields=["body", "assertion_status"])["fields"] == before
-    items = world.b.search_memories(query="决定", purpose=PURPOSE)["items"]
+    items = world.b.search_memories(query="decision", purpose=PURPOSE)["items"]
     assert [item["version"] for item in items] == [1]
 
 
@@ -315,7 +315,7 @@ def test_model_provider_behind_the_agent_needs_its_own_approval(world):
     world.owner.set_model_provider(world.b_id, "provider:acme")
     assert error_code(world.read) == "not_found"
     assert world.last_audit()["reason"] == "approved_for_earlier_recipient"
-    assert world.b.search_memories(query="决定", purpose=PURPOSE)["total"] == 0
+    assert world.b.search_memories(query="decision", purpose=PURPOSE)["total"] == 0
     world.grant_one(action="disclose", recipient="provider:acme", fields=["body"])
     assert error_code(world.read) == "not_found"  # the read grant was for the earlier one
     world.grant_one()
@@ -403,40 +403,64 @@ def test_read_grant_must_name_the_agent_as_recipient(world):
 
 
 def test_chinese_short_queries(world):
-    world.grant()
-    for query in ("决定", "存", "本地存储", "项目 存储", "采用"):
+    # "Storage plan", "The project decided to use local storage"; and one that is not shared:
+    # "Private decision", "Private decision: synthetic secret content".
+    shared = world.claim(
+        title="\u5b58\u50a8\u65b9\u6848",
+        body="\u9879\u76ee\u51b3\u5b9a\u91c7\u7528\u672c\u5730\u5b58\u50a8",
+    )
+    world.owner.add_memory(
+        scope=SCOPE, kind="decision", title="\u79c1\u4eba\u51b3\u5b9a",
+        body="\u79c1\u4eba\u51b3\u5b9a\uff1a\u5408\u6210\u7684\u79d8\u5bc6\u5185\u5bb9",
+    )  # fmt: skip
+    world.grant(shared)
+    # "decide", "store" (one sign), "local storage", "project storage", "use"
+    for query in (
+        "\u51b3\u5b9a", "\u5b58", "\u672c\u5730\u5b58\u50a8", "\u9879\u76ee \u5b58\u50a8",
+        "\u91c7\u7528",
+    ):  # fmt: skip
         result = world.b.search_memories(query=query, purpose=PURPOSE)
-        assert [item["memory_id"] for item in result["items"]] == [world.d], query
-        assert "秘密" not in str(result)
-    for query in ("秘密", "私", "不存在"):
+        assert [item["memory_id"] for item in result["items"]] == [shared], query
+        assert "\u79d8\u5bc6" not in str(result)
+    # "secret", "private" (one sign), "does not exist"
+    for query in ("\u79d8\u5bc6", "\u79c1", "\u4e0d\u5b58\u5728"):
         assert world.b.search_memories(query=query, purpose=PURPOSE)["total"] == 0
+    # In part: "local" is there, "cloud" is not.
+    result = world.b.search_memories(
+        query="\u672c\u5730 \u4e91\u7aef", purpose=PURPOSE, match="any"
+    )
+    assert [(item["memory_id"], item["lacks"]) for item in result["items"]] == [
+        (shared, ["\u4e91\u7aef"])
+    ]
 
 
 def test_normalization_and_snippets():
-    assert search.match_score(search.query_terms("ＡＰＩ"), None, "the api key") == 0
-    assert search.match_score(search.query_terms("Api"), "ＡＰＩ", None) == 1
-    body = "前" * 100 + "决定" + "后" * 100
-    assert search.snippet(["决定"], body) == "…" + "前" * 40 + "决定" + "后" * 40 + "…"
-    assert search.snippet([], "短") == "短"
+    # Full-width letters; then Chinese, counted in signs: "before", "decide", "after", "short".
+    assert search.match_score(search.query_terms("\uff21\uff30\uff29"), None, "the api key") == 0
+    assert search.match_score(search.query_terms("Api"), "\uff21\uff30\uff29", None) == 1
+    before, word, after = "\u524d", "\u51b3\u5b9a", "\u540e"
+    body = before * 100 + word + after * 100
+    assert search.snippet([word], body) == "…" + before * 40 + word + after * 40 + "…"
+    assert search.snippet([], "\u77ed") == "\u77ed"
 
 
 def test_search_does_not_match_fields_that_were_not_granted(world):
     world.grant(fields=["title"])
-    assert world.b.search_memories(query="本地", purpose=PURPOSE)["total"] == 0
-    item = world.b.search_memories(query="存储", purpose=PURPOSE)["items"][0]
+    assert world.b.search_memories(query="local", purpose=PURPOSE)["total"] == 0
+    item = world.b.search_memories(query="storage", purpose=PURPOSE)["items"][0]
     assert item["fields"] == {"title": D_TITLE}
 
 
 def test_private_record_changes_nothing_b_can_see(world):
     for number in range(4):
-        world.grant(world.claim(title=f"决定 {number}"))
+        world.grant(world.claim(title=f"Decision {number}"))
         world.clock.advance(1)
 
     def observe() -> list:
         seen = []
         for call, extra in (
-            (world.b.search_memories, {"query": "决定"}),
-            (world.b.search_memories, {"query": "秘密"}),
+            (world.b.search_memories, {"query": "decision"}),
+            (world.b.search_memories, {"query": "secret"}),
             (world.b.list_memories, {}),
         ):
             cursor = None
@@ -460,18 +484,18 @@ def test_cursor_is_bound_to_query_and_result_set(world):
     grants = []
     for _ in range(3):
         grants.append(world.grant(world.claim()))
-    cursor = world.b.search_memories(query="决定", purpose=PURPOSE, limit=1)["next_cursor"]
+    cursor = world.b.search_memories(query="decision", purpose=PURPOSE, limit=1)["next_cursor"]
     assert (
-        error_code(world.b.search_memories, query="本地", purpose=PURPOSE, cursor=cursor)
+        error_code(world.b.search_memories, query="local", purpose=PURPOSE, cursor=cursor)
         == "invalid_request"
     )
     world.owner.revoke_grant(grants[0])
     assert (
-        error_code(world.b.search_memories, query="决定", purpose=PURPOSE, cursor=cursor)
+        error_code(world.b.search_memories, query="decision", purpose=PURPOSE, cursor=cursor)
         == "invalid_request"
     )
     assert (
-        error_code(world.b.search_memories, query="决定", purpose=PURPOSE, cursor="!")
+        error_code(world.b.search_memories, query="decision", purpose=PURPOSE, cursor="!")
         == "invalid_request"
     )
 
@@ -482,12 +506,14 @@ def test_cursor_is_bound_to_query_and_result_set(world):
 def test_audit_never_holds_content_queries_or_credentials(world):
     world.grant()
     world.read()
-    world.b.search_memories(query="项目决定", purpose=PURPOSE)
-    error_code(world.b.search_memories, query="秘密内容", purpose="秘密 purpose")
+    world.b.search_memories(query="Project decision", purpose=PURPOSE)
+    # A purpose has to be ASCII. The Chinese says "secret".
+    error_code(world.b.search_memories, query="secret content", purpose="\u79d8\u5bc6 purpose")
     assert world.b.search_memories(query="x", purpose="leaked words")["total"] == 0
-    error_code(world.read, memory_id="秘密内容")
+    error_code(world.read, memory_id="secret content")
     dump = str(world.sql("SELECT * FROM audit_events"))
-    for text in (D_BODY, D_TITLE, P_BODY, "项目决定", "秘密", "leaked words"):
+    words = ("Project decision", "secret", "\u79d8\u5bc6", "leaked words")
+    for text in (D_BODY, D_TITLE, P_BODY, *words):
         assert text not in dump
     for token in (world.owner_token, world.a_token, world.b_token):
         assert token not in dump
@@ -503,7 +529,7 @@ def test_reads_fail_closed_without_policy_or_audit(world, table):
     world.sql(f"ALTER TABLE {table} RENAME TO broken")
     assert error_code(world.b.deliver, prepared) == "unavailable"
     assert error_code(world.read) == "unavailable"
-    assert error_code(world.b.search_memories, query="决定", purpose=PURPOSE) == "unavailable"
+    assert error_code(world.b.search_memories, query="decision", purpose=PURPOSE) == "unavailable"
 
 
 def test_domain_change_rolls_back_when_audit_fails(world):
@@ -523,7 +549,7 @@ def test_domain_change_rolls_back_when_audit_fails(world):
 
 
 def test_delete_removes_content_history_and_access(world):
-    world.claim(world.d, body="第二版独特文本")
+    world.claim(world.d, body="A second version, unique text")
     world.grant()
     prepared = world.b.prepare_read(memory_id=world.d, version=1, fields=["body"], purpose=PURPOSE)
     world.owner.delete_memory(world.d)
@@ -532,5 +558,5 @@ def test_delete_removes_content_history_and_access(world):
     assert world.b.list_memories(purpose=PURPOSE)["total"] == 0
     assert error_code(world.owner.get_memory, world.d) == "not_found"
     raw = world.path.read_bytes()
-    assert D_BODY.encode() not in raw and "第二版独特文本".encode() not in raw
+    assert D_BODY.encode() not in raw and b"A second version, unique text" not in raw
     assert world.sql("SELECT kind, value FROM tombstones") == [("memory", world.d)]

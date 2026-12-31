@@ -10,7 +10,7 @@ import pytest
 from hearth.adapters import markdown, portable
 from hearth.contracts import BundleError, MarkdownRecord, PortableSnapshot, ScanIssue
 
-SNAPSHOT = PortableSnapshot(1, "2027-01-01T00:00:00Z", {"t": [{"a": "甲"}], "u": []})
+SNAPSHOT = PortableSnapshot(1, "2027-01-01T00:00:00Z", {"t": [{"a": "one"}], "u": []})
 
 
 def bundle_error(call, *args) -> str:
@@ -24,8 +24,8 @@ def tree(tmp_path: Path) -> Path:
     root = tmp_path / "root"
     (root / "sub").mkdir(parents=True)
     (tmp_path / "outside.md").write_text("OUTSIDE")
-    (root / "a.md").write_text("# 甲\n正文")
-    (root / "sub" / "b.md").write_text("内容")
+    (root / "a.md").write_text("# One\nText")
+    (root / "sub" / "b.md").write_text("Content")
     (root / "bad.md").write_bytes(b"\xff")
     (root / "out.md").symlink_to(tmp_path / "outside.md")
     (root / "up.md").symlink_to("../outside.md")

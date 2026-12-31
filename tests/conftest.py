@@ -17,9 +17,9 @@ from tests.history import old_claim
 
 PURPOSE = "project handover"
 SCOPE = "project:hearth"
-D_TITLE = "存储方案"
-D_BODY = "项目决定采用本地存储"
-P_BODY = "私人决定：合成的秘密内容"
+D_TITLE = "Storage plan"
+D_BODY = "Project decision: use local storage"
+P_BODY = "Private decision: synthetic secret content"
 PROVIDER = "provider:lab"  # declared behind both agents
 
 
@@ -135,7 +135,10 @@ def world(tmp_path: Path) -> World:
     a = owner.register_agent(name="agent-a", model_provider=PROVIDER, propose_scopes=[SCOPE])
     b = owner.register_agent(name="agent-b", model_provider=PROVIDER)
     d = old_claim(path, a["agent_id"], scope=SCOPE, now=clock.now, **decision())
-    p = owner.add_memory(scope=SCOPE, kind="decision", title="私人决定", body=P_BODY)["memory_id"]
+    private = owner.add_memory(
+        scope=SCOPE, kind="decision", title="Private decision", body=P_BODY
+    )
+    p = private["memory_id"]
     assert isinstance(d, str) and isinstance(p, str)
     return World(
         path, clock, token, owner, a["agent_id"], a["token"], b["agent_id"], b["token"], d, p

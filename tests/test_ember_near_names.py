@@ -87,20 +87,31 @@ def test_other_words_that_look_alike(asked: str, known: str):
     assert lacking([known], f"The {asked} of Elm.") == [known]
 
 
+# Chinese words of the cases below
+PROJECT, CODENAME, CONTRACT = "\u9879\u76ee", "\u4ee3\u53f7", "\u5408\u540c"
+OF, IS, STOP = "\u7684", "\u662f", "\u3002"
+A_YEAR = "\uff0c\u6bcf\u5e74 120 \u6b27\u5143\u3002"  # ", 120 euros a year."
+BIRTHDAY = "\u6797\u4e54\u7684\u751f\u65e5\u662f 3 \u6708 14 \u65e5\u3002"
+
+
 @pytest.mark.parametrize(
     ("query", "text", "missing"),
     [
         # A name in Latin script within Chinese text, with or without a space
-        ("Harbor项目代号", "Harbor 项目的代号是 7。", []),
-        ("Harbor 项目 代号", "Harbor项目的代号是7。", []),
-        ("Harbor项目代号", "Harmony项目的代号是7。", ["Harbor"]),
-        ("Martin 合同", "Martha 合同，每年 120 欧元。", ["Martin"]),
-        ("Martin的合同", "Martin 的合同，每年 120 欧元。", []),
-        ("3月14日", "林乔的生日是 3 月 14 日。", []),
-        ("3月1日", "林乔的生日是 3 月 14 日。", ["1"]),
+        # "Harbor project codename", "The codename of the Harbor (or Harmony) project is 7."
+        (f"Harbor{PROJECT}{CODENAME}", f"Harbor {PROJECT}{OF}{CODENAME}{IS} 7{STOP}", []),
+        (f"Harbor {PROJECT} {CODENAME}", f"Harbor{PROJECT}{OF}{CODENAME}{IS}7{STOP}", []),
+        (f"Harbor{PROJECT}{CODENAME}", f"Harmony{PROJECT}{OF}{CODENAME}{IS}7{STOP}", ["Harbor"]),
+        # "Martin contract", "Martha contract, 120 euros a year."
+        (f"Martin {CONTRACT}", f"Martha {CONTRACT}{A_YEAR}", ["Martin"]),
+        (f"Martin{OF}{CONTRACT}", f"Martin {OF}{CONTRACT}{A_YEAR}", []),
+        # "March 14" and "March 1", "Lin Qiao's birthday is March 14."
+        ("3\u670814\u65e5", BIRTHDAY, []),
+        ("3\u67081\u65e5", BIRTHDAY, ["1"]),
         # Chinese alone is compared as before
-        ("谷雨的口味", "小满的口味", ["谷雨"]),
-        ("小满的口味", "小满喜欢的口味", []),
+        # "Guyu's taste", "Xiaoman's taste", "the taste that Xiaoman likes"
+        ("\u8c37\u96e8\u7684\u53e3\u5473", "\u5c0f\u6ee1\u7684\u53e3\u5473", ["\u8c37\u96e8"]),
+        ("\u5c0f\u6ee1\u7684\u53e3\u5473", "\u5c0f\u6ee1\u559c\u6b22\u7684\u53e3\u5473", []),
     ],
 )
 def test_two_scripts_in_one_word(query: str, text: str, missing: list[str]):
@@ -111,12 +122,12 @@ def test_two_scripts_in_one_word(query: str, text: str, missing: list[str]):
 def test_the_model_is_told_and_nothing_unshared_shows(tmp_path: Path, asked: str, shared: str):
     site = EmberSite(tmp_path)
     site.allow(site.remember(f"{shared} contract", f"The {shared} contract costs 120 euros."))
-    before = result(site, f"{asked} 合同", f"{asked} contract")
+    before = result(site, f"{asked} {CONTRACT}", f"{asked} contract")
     assert [(row["title"], row["lacks"]) for row in before["memories"]] == [
         (f"{shared} contract", [asked])
     ]
     assert "lacks" in before["note"]
     site.remember(f"{asked} contract", f"The {asked} contract costs 240 euros.")
-    assert result(site, f"{asked} 合同", f"{asked} contract") == before
-    exact = result(site, f"{shared} 合同", f"{shared} contract")
+    assert result(site, f"{asked} {CONTRACT}", f"{asked} contract") == before
+    exact = result(site, f"{shared} {CONTRACT}", f"{shared} contract")
     assert "note" not in exact and all("lacks" not in row for row in exact["memories"])

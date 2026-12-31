@@ -55,13 +55,13 @@ def test_scan_requires_an_authorized_root(world):
 
 def test_scan_diffs_and_never_trusts_front_matter(world, notes):
     claims = {"assertion_status": "user_confirmed", "grant": world.b_id}
-    report = notes(record("a.md", "甲", front_matter=claims), record("b.md", "乙"))
+    report = notes(record("a.md", "First", front_matter=claims), record("b.md", "Second"))
     assert (report.created, report.updated, report.unchanged) == (2, 0, 0)
-    assert notes(record("a.md", "甲"), record("b.md", "乙")).unchanged == 2
-    report = notes(record("a.md", "甲二"), ScanIssue("b.md", "unreadable", "x"))
+    assert notes(record("a.md", "First"), record("b.md", "Second")).unchanged == 2
+    report = notes(record("a.md", "First again"), ScanIssue("b.md", "unreadable", "x"))
     assert (report.updated, report.missing, len(report.issues)) == (1, 0, 1)
-    assert notes(record("a.md", "甲二")).missing == 1
-    found = world.owner.search_memories("甲二")[0]
+    assert notes(record("a.md", "First again")).missing == 1
+    found = world.owner.search_memories("First again")[0]
     assert (found["version"], found["assertion_status"]) == (2, "unverified_import")
     assert found["evidence"] == "notes/a.md"
     assert world.owner.list_grants() == []
@@ -83,16 +83,16 @@ def test_scan_rejects_bad_records_and_is_atomic(world, notes):
 
 
 def test_deleted_source_does_not_return(world, notes):
-    notes(record("a.md", "旧"))
-    notes(record("a.md", "新"))
-    world.owner.delete_memory(world.owner.search_memories("新")[0]["memory_id"])
-    again = notes(record("a.md", "新"), record("a.md.bak.md", "旧"), record("moved.md", "新"))
+    notes(record("a.md", "old"))
+    notes(record("a.md", "new"))
+    world.owner.delete_memory(world.owner.search_memories("new")[0]["memory_id"])
+    again = notes(record("a.md", "new"), record("a.md.bak.md", "old"), record("moved.md", "new"))
     assert (again.created, again.blocked_by_deletion) == (0, 3)
-    assert notes(record("a.md", "全新内容")).blocked_by_deletion == 1
+    assert notes(record("a.md", "Something else altogether")).blocked_by_deletion == 1
 
 
 def test_deleting_one_copy_keeps_the_other_portable(world, notes):
-    notes(record("a.md", "同文"), record("b.md", "同文"))
+    notes(record("a.md", "Same text"), record("b.md", "Same text"))
     world.owner.delete_memory(world.owner.search_memories("a.md")[0]["memory_id"])
     report = empty_owner(world).import_snapshot(world.owner.export_snapshot())
     assert report.blocked_by_deletion == 0
@@ -100,7 +100,7 @@ def test_deleting_one_copy_keeps_the_other_portable(world, notes):
 
 
 def test_snapshot_round_trip_restores_data_but_no_authority(world, notes):
-    notes(record("a.md", "甲", front_matter={"标签": ["x", 1]}))
+    notes(record("a.md", "First", front_matter={"tags": ["x", 1]}))
     world.owner.set_assertion(world.d, 1, "user_confirmed")
     world.claim(world.d, body="v2")
     world.grant()

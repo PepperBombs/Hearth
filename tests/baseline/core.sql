@@ -541,9 +541,9 @@ CREATE TABLE memory_versions (
     created_at TEXT NOT NULL,
     PRIMARY KEY (memory_id, version)
 );
-INSERT INTO "memory_versions" VALUES('mem_88d443b52eb519edd77b4af53ad4e4ae',1,'decision','存储方案','项目决定采用本地存储',NULL,NULL,'agent','agt_2c0d83fd1737f0cf41551454d5fae404','agent_claim',NULL,'2026-12-31T19:13:00.651809Z');
-INSERT INTO "memory_versions" VALUES('mem_4907ca39535fdbfd03c39051a8a46877',1,'decision','私人决定','合成的秘密内容',NULL,NULL,'owner','own_f8083e904fa33bc1273f2e2089afc0b6','user_confirmed',NULL,'2026-12-31T19:13:00.656597Z');
-INSERT INTO "memory_versions" VALUES('mem_ad96b9fb540d7c373226b44e68e2d283',1,'decision','青藤代号','青藤项目的内部代号是鹿角蕨七十三',NULL,NULL,'owner','own_f8083e904fa33bc1273f2e2089afc0b6','user_confirmed',NULL,'2026-12-31T19:13:00.674309Z');
+INSERT INTO "memory_versions" VALUES('mem_88d443b52eb519edd77b4af53ad4e4ae',1,'decision','Storage plan','Project decision: use local storage',NULL,NULL,'agent','agt_2c0d83fd1737f0cf41551454d5fae404','agent_claim',NULL,'2026-12-31T19:13:00.651809Z');
+INSERT INTO "memory_versions" VALUES('mem_4907ca39535fdbfd03c39051a8a46877',1,'decision','Private decision','Synthetic secret content',NULL,NULL,'owner','own_f8083e904fa33bc1273f2e2089afc0b6','user_confirmed',NULL,'2026-12-31T19:13:00.656597Z');
+INSERT INTO "memory_versions" VALUES('mem_ad96b9fb540d7c373226b44e68e2d283',1,'decision','Ivy codename','The internal codename of the Ivy project is staghorn fern 73',NULL,NULL,'owner','own_f8083e904fa33bc1273f2e2089afc0b6','user_confirmed',NULL,'2026-12-31T19:13:00.674309Z');
 INSERT INTO "memory_versions" VALUES('mem_242a0755ee43db5344af483ebb541983',1,'decision','TITLE_S','LOOKUPS SRC_S',NULL,NULL,'owner','own_f8083e904fa33bc1273f2e2089afc0b6','user_confirmed',NULL,'2026-12-31T19:13:00.683219Z');
 INSERT INTO "memory_versions" VALUES('mem_5da43e18d8d82ea1de51a688d9849ed5',1,'decision','TITLE_P','LOOKUPP SRC_P',NULL,NULL,'owner','own_f8083e904fa33bc1273f2e2089afc0b6','user_confirmed',NULL,'2026-12-31T19:13:00.687840Z');
 INSERT INTO "memory_versions" VALUES('mem_90acafc36186975371e44b0152e6b372',1,'decision','TITLE_Q','LOOKUPQ SRC_Q',NULL,NULL,'owner','own_f8083e904fa33bc1273f2e2089afc0b6','user_confirmed',NULL,'2026-12-31T19:13:00.691980Z');

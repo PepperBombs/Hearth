@@ -2,9 +2,9 @@
 
 *A home for your digital self.*
 
-Hearth 是由个人拥有、可自托管的本地优先个人服务器项目。用户可以更换模型和 Agent，保留自己的数据、记忆、身份和应用。
+Hearth is a local-first personal server project that one person owns and can host themselves. You can change models and agents and still keep your own data, memories, identity and applications.
 
-**当前为 Phase 3 开发版，仅限合成数据**。独立核心进程独占数据库，MCP 服务、所有者命令和本机网页入口经两个受限 Unix 套接字访问它。[本机演示](docs/DEMO.md)用一个命令启动。核心与 Agent 用同一系统用户运行时，[Agent 仍可直接读取数据库](docs/SECURITY.md)。未收到 Hearth-Spaces.html。开源是目标，许可证待选。
+**This is the Phase 3 development version, for synthetic data only.** A separate core process is the only one that opens the database. The MCP service, the owner commands and the local web entry reach it through two restricted Unix sockets. The [local demo](docs/DEMO.md) starts with one command. When the core and an agent run as the same system user, [the agent can still read the database directly](docs/SECURITY.md). Hearth-Spaces.html was not received. Open source is the goal; the license is still to be chosen.
 
 ## Phase 3: two agents, one memory
 
@@ -24,26 +24,25 @@ Then follow [Connect your own MCP client](docs/MCP.md). If you have used Hearth 
 approval has to be given once more. What was tested is in the [roadmap](docs/ROADMAP.md#phase-3--outside-mcp-clients).
 With a real model that is one small model in one client and a few questions. Other models and clients are still open.
 
-## 阅读顺序
+## Reading order
 
-- [愿景](docs/VISION.md) 与 [产品需求](docs/PRD.md) 定义体验和边界。
-- [路线与验收](docs/ROADMAP.md) 列出下一步可复现的测试场景。
-- [架构](docs/ARCHITECTURE.md) 与 [安全](docs/SECURITY.md) 描述预期数据流和信任边界。
-- [IPC 契约](docs/IPC.md) 规定核心与客户端之间的接口。
-- [Ember 接口](docs/EMBER_IPC.md) 规定网关与 Ember 之间的接口，以及本地模型的安装和启动。
-- [隔离环境](docs/ISOLATION_ENV.md) 说明如何在用户命名空间中以不同 uid 运行核心、所有者命令和 Agent。
-- [网页接口](docs/WEB_API.md) 规定浏览器与本机网关之间的接口，供前端开发。
-- [数据适配器](docs/DATA_ADAPTERS.md) 说明 Markdown 扫描规则和包格式。
-- [决策](docs/DECISIONS.md) 区分约束、技术建议和实验结果，[调研](docs/RESEARCH.md) 提供依据。
-- [Phase 1.5 isolation environment](docs/ISOLATION_ENV.md) documents the unprivileged synthetic verification layout, socket contract assumptions, and permission-separation checks.
-- [本机演示](docs/DEMO.md) 说明如何启动、停止和查看。
+- [Vision](docs/VISION.md) and [product requirements](docs/PRD.md) define the experience and its boundaries.
+- [Roadmap and acceptance](docs/ROADMAP.md) lists the next test scenarios that can be reproduced.
+- [Architecture](docs/ARCHITECTURE.md) and [security](docs/SECURITY.md) describe the intended data flows and trust boundaries.
+- [IPC contract](docs/IPC.md) defines the interface between the core and its clients.
+- [Ember interface](docs/EMBER_IPC.md) defines the interface between the gateway and Ember, and how to install and start the local model.
+- [Phase 1.5 isolation environment](docs/ISOLATION_ENV.md) explains how to run the core, the owner commands and the agents under different uids in a user namespace, and documents the unprivileged synthetic verification layout, socket contract assumptions, and permission-separation checks.
+- [Web interface](docs/WEB_API.md) defines the interface between the browser and the local gateway, for front-end development.
+- [Data adapters](docs/DATA_ADAPTERS.md) explains the Markdown scan rules and the bundle format.
+- [Decisions](docs/DECISIONS.md) tells constraints, technical proposals and experimental results apart. The [research](docs/RESEARCH.md) gives the evidence.
+- [Local demo](docs/DEMO.md) explains how to start, stop and look around.
 - [Connect your own MCP client](docs/MCP.md): register an agent, configure a client, share, withdraw, troubleshoot.
 - [Upgrade to Phase 3](docs/UPGRADE.md): every approval has to be given once more.
 - [MCP design](docs/MCP_DESIGN.md): who receives what, and the limits.
 
-## 安装与测试
+## Install and test
 
-需要 Python 3.11。在仓库根目录运行。
+Python 3.11 is required. Run this in the root of the repository.
 
 ```sh
 python3.11 -m venv .venv
@@ -53,17 +52,17 @@ python3.11 -m venv .venv
 .venv/bin/ruff check src tests isolation tools
 ```
 
-## 只试用核心
+## Try the core alone
 
-要在浏览器中聊天和管理记忆，按[本机演示](docs/DEMO.md)操作。**本节的命令只启动核心**，没有网页、登录码和模型，数据目录也与演示无关。
+To chat and manage memories in the browser, follow the [local demo](docs/DEMO.md). **The commands in this section start only the core**: no web page, no sign-in code and no model. The data directory has nothing to do with the demo either.
 
-每个终端都先进入仓库根目录并启用环境，新开的终端不会继承：
+In every terminal, first change to the root of the repository and activate the environment. A new terminal does not inherit it:
 
 ```sh
 . .venv/bin/activate
 ```
 
-数据库、套接字和凭据放在仓库外，数据目录与运行目录不能互相包含，两者的上级目录不能被其他用户写入。凭据只写入新建的 0600 文件，不在终端显示。
+The database, the sockets and the credentials live outside the repository. The data directory and the runtime directory must not contain each other, and no other user may be able to write to the parent directory of either. Credentials are written only to newly created 0600 files and never shown in the terminal.
 
 ```sh
 mkdir -m 700 ~/hearth-demo
@@ -71,7 +70,7 @@ hearth-core init --data-dir ~/hearth-demo/data --credential-out ~/hearth-demo/ow
 hearth-core serve --mode single-user --data-dir ~/hearth-demo/data --runtime-dir ~/hearth-demo/run
 ```
 
-`serve` 在前台运行，出现 `hearth-core: ready` 后可用，按 Ctrl-C 或发送 SIGTERM 停止。在另一个终端同样启用环境后操作：
+`serve` runs in the foreground and is usable once `hearth-core: ready` appears. Stop it with Ctrl-C or SIGTERM. In another terminal, activate the environment in the same way, then:
 
 ```sh
 export HEARTH_OWNER_SOCKET=~/hearth-demo/run/owner/owner.sock
@@ -81,10 +80,10 @@ hearth-owner agent-add --name agent-a --provider none \
   --propose-scope project:demo --credential-out ~/hearth-demo/agent-a.credential
 ```
 
-`--mode single-user` 不隔离 Agent，`hearth-owner status` 会显示当前模式及其含义。各 Agent 使用不同系统用户时用 `--mode separated`，并由所有者登记每个 Agent 的 uid，见 [IPC 契约](docs/IPC.md)。
+`--mode single-user` does not isolate agents. `hearth-owner status` shows the current mode and what it means. When each agent has its own system user, use `--mode separated`; the owner then registers the uid of every agent. See the [IPC contract](docs/IPC.md).
 
-`none` 表示没有声明接收方，这个 Agent 只能提案，读不到任何内容。用 `hearth-mcp config` 打印客户端的配置，步骤见 [MCP](docs/MCP.md)。每个 Agent 用自己的凭据文件，不要把所有者凭据交给 Agent。
+`none` means that no recipient is declared: this agent can only propose, and cannot read anything. Print the configuration for a client with `hearth-mcp config`; the steps are in [MCP](docs/MCP.md). Each agent uses its own credential file. Never give the owner credential to an agent.
 
-**从 Phase 1 升级。** 数据库文件须名为 `hearth.db`，把它所在目录作为 `--data-dir`，数据不变，结构自动迁移并先备份。`serve` 现在必须给出 `--mode`。`HEARTH_DB`、`--db` 和 `hearth-owner init` 已移除。核心停止时可用 `hearth-core migrate` 单独执行迁移，`serve` 启动时也会执行。
+**Upgrading from Phase 1.** The database file must be named `hearth.db`. Pass the directory it is in as `--data-dir`. The data stays the same; the schema is migrated automatically, after a backup. `serve` now requires `--mode`. `HEARTH_DB`, `--db` and `hearth-owner init` have been removed. While the core is stopped, `hearth-core migrate` runs the migration on its own; `serve` also runs it at startup.
 
-登记时加上 `--may-request-access` 的 Agent 可以用 `access_request` 提出申请，所有者用 `hearth-owner requests` 查看，用 `hearth-owner grant-approve --request <id>` 核对后输入 `approve` 批准，用 `hearth-owner grant-revoke <id>` 撤销。其余命令见 `hearth-owner --help`。
+An agent registered with `--may-request-access` can ask for access with `access_request`. The owner lists requests with `hearth-owner requests`, reviews one with `hearth-owner grant-approve --request <id>` and types `approve` to approve it, and withdraws with `hearth-owner grant-revoke <id>`. For the other commands see `hearth-owner --help`.

@@ -155,7 +155,9 @@ class State:
              "Handover scope", "The handover covers storage and backups only."),
             (CLIENT_B, "project:demo", (fixed_id("mem", 2), 2), "project_context",
              "Handover scope", "The handover covers storage, backups, documents and the budget."),
-            (CLIENT_B, "personal", None, "preference", "会议时间", "会议尽量安排在上午。"),
+            # In Chinese: "Meeting time", "Meetings are in the morning if possible."
+            (CLIENT_B, "personal", None, "preference", "\u4f1a\u8bae\u65f6\u95f4",
+             "\u4f1a\u8bae\u5c3d\u91cf\u5b89\u6392\u5728\u4e0a\u5348\u3002"),
             (CLIENT_A, "project:many", (fixed_id("mem", 8), 1), "working", "Sample 8",
              "Made-up sample number 8, now with more to say."),
             (CLIENT_A, "project:demo", None, "fact", "Small talk", "The weather was nice."),
@@ -262,12 +264,15 @@ class State:
              "The handover covers storage, backups and documents.", "user_confirmed", None),
             ("project:demo", "inference", "Launch date",
              "Judging by the progress, it may launch in February.", "inference", WRITER),
-            ("personal", "preference", "喝茶", "下午只喝 Oolong 乌龙茶，不加糖。",
+            # Chinese and mixed data, for search and display. "Drinking tea", "Only Oolong tea
+            # in the afternoon, no sugar."; below "camping" and "by the lake".
+            ("personal", "preference", "\u559d\u8336",
+             "\u4e0b\u5348\u53ea\u559d Oolong \u4e4c\u9f99\u8336\uff0c\u4e0d\u52a0\u7cd6\u3002",
              "user_confirmed", None),
             ("personal", "fact", "Library books",
              "The library books are due back by January 12.", "disputed", WRITER),
-            ("import:notes", "event", "Old note: camping 露营",
-             "Camped by the lake 湖边 last September and forgot the lamp.",
+            ("import:notes", "event", "Old note: camping \u9732\u8425",
+             "Camped by the lake \u6e56\u8fb9 last September and forgot the lamp.",
              "unverified_import", "import"),
         ]  # fmt: skip
         for number, (scope, kind, title, body, status, author) in enumerate(rows, 1):
@@ -331,7 +336,7 @@ class State:
             self._message("user", "Is the storage plan settled?"),
             self._message("assistant", f"{MARK}This is a fixed example, not the answer of a model.",
                           sources=[source]),
-            self._message("user", "那值班表呢？ And the on-call list?"),
+            self._message("user", "And what about the on-call list?"),
             self._withheld("sources_withdrawn"),
         ]  # fmt: skip
         self.log("agent", EMBER, "memory.read.deliver", "released", "grant_valid", memory_id=first,

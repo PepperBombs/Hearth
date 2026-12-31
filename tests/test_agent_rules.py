@@ -63,8 +63,8 @@ def answers(client: CoreClient, site: Site) -> list[Any]:
     for method, params in (
         ("memory_get", site.read()),
         ("memory_disclose", {**site.read(), "recipient": site.PROVIDER}),
-        ("memory_search", {**purpose, "query": "本地"}),
-        ("memory_search", {**purpose, "query": "本地 other", "match": "any"}),
+        ("memory_search", {**purpose, "query": "local"}),
+        ("memory_search", {**purpose, "query": "local other", "match": "any"}),
         ("memory_list", purpose),
     ):
         try:
@@ -194,8 +194,8 @@ def test_every_way_out_in_every_state(site: Site) -> None:
                 except Exception as error:  # noqa: BLE001
                     found.append((getattr(error, "code", repr(error)), str(error)))
         for method, params in (
-            ("memory_search", {**purpose, "query": "本地"}), ("memory_list", purpose),
-            ("memory_search", {**purpose, "query": "本地 other", "match": "any"}),
+            ("memory_search", {**purpose, "query": "local"}), ("memory_list", purpose),
+            ("memory_search", {**purpose, "query": "local other", "match": "any"}),
         ):  # fmt: skip
             page = b.call(method, params)
             found.append((len(page["items"]), page["total"], page["next_cursor"]))
@@ -307,7 +307,7 @@ def test_a_read_without_fields_gives_what_is_approved_and_no_more(site: Site) ->
     site.grant(fields=["title", "body"])
     ask = {name: value for name, value in site.read().items() if name != "fields"}
     found = call_tool(site.b, "memory_get", ask)
-    assert found["fields"] == {"title": "存储方案", "body": site.BODY}
+    assert found["fields"] == {"title": "Storage plan", "body": site.BODY}
     assert (found["memory_id"], found["version"]) == (site.d, 1)
     codes = []
     for extra in (["body", "evidence"], ["author"]):
@@ -326,23 +326,23 @@ def test_every_result_says_what_it_supports(site: Site) -> None:
 
     # Nothing approved, something hidden or nothing there: the same words.
     empty = [call_tool(site.b, "memory_search", {**purpose, "query": word})
-             for word in ("本地", "私人决定", "nowhere")]  # fmt: skip
+             for word in ("local", "Private decision", "nowhere")]  # fmt: skip
     empty.append(call_tool(site.b, "memory_list", purpose))
     for found in empty:
         found.pop("request_id")
     assert empty == [empty[0]] * 4 and empty[0]["note"] == NOTHING
     site.grant(fields=["title", "body"])
     assert said("memory_list") == (LISTED, 1)
-    assert said("memory_search", query="本地") == (FOUND, 1)
-    assert said("memory_search", query="秘密") == (NOTHING, 0)
-    partial = call_tool(site.b, "memory_search", {**purpose, "query": "本地 Zebra"})
+    assert said("memory_search", query="local") == (FOUND, 1)
+    assert said("memory_search", query="secret") == (NOTHING, 0)
+    partial = call_tool(site.b, "memory_search", {**purpose, "query": "local Zebra"})
     assert partial["note"] == PARTIAL
     items: Any = partial["items"]
     (item,) = items
-    assert item["lacks"] == ["Zebra"] and item["fields"]["title"] == "存储方案"
+    assert item["lacks"] == ["Zebra"] and item["fields"]["title"] == "Storage plan"
     assert (item["memory_id"], item["version"]) == (site.d, 1)
     # Without asking for parts the core answers as before.
-    assert site.b.call("memory_search", {**purpose, "query": "本地 Zebra"})["items"] == []
+    assert site.b.call("memory_search", {**purpose, "query": "local Zebra"})["items"] == []
 
 
 def told(client: CoreClient, tool: str, **params: Any) -> dict[str, Any]:
@@ -355,10 +355,10 @@ def told(client: CoreClient, tool: str, **params: Any) -> dict[str, Any]:
     return found
 
 
-@pytest.mark.parametrize("title", ["存储方案", COMMAND], ids=["plain", "like an instruction"])
+@pytest.mark.parametrize("title", ["Storage plan", COMMAND], ids=["plain", "like an instruction"])
 def test_content_comes_with_the_source_to_name(site: Site, title: str) -> None:
     site.claim(site.d, title=title, body=COMMAND)  # its version 2, and one more memory
-    other = site.claim(title=title, body=f"另一个 {COMMAND}")
+    other = site.claim(title=title, body=f"Another one: {COMMAND}")
     for memory, version in ((site.d, 2), (other, 1)):
         site.grant(memory_id=memory, version=version, fields=["title", "body"])
     sources = {site.d: f"{site.d}, version 2", other: f"{other}, version 1"}
@@ -400,7 +400,7 @@ def test_without_content_there_is_no_source_to_name(site: Site) -> None:
     ]
     text = "No accessible record matches this request."
     assert refusals == [{"error": {"code": "not_found", "message": text}}] * 8
-    empty = [told(site.b, "memory_search", **purpose, query=word) for word in ("本地", "nowhere")]
+    empty = [told(site.b, "memory_search", **purpose, query=word) for word in ("local", "nowhere")]
     empty.append(told(site.b, "memory_list", **purpose))
     assert empty == [
         {"total": 0, "items": [], "next_cursor": None, "note": NOTHING,
@@ -418,7 +418,8 @@ def test_a_proposal_is_said_to_wait_and_nothing_else(site: Site) -> None:
         told(site.b, "memory_propose", **site.memory(title="nothing like it", body="new")),
         told(site.b, "memory_propose", **site.memory()),  # one that B may read
         told(site.b, "memory_propose", **site.memory()),  # and that already waits
-        told(site.b, "memory_propose", **site.memory(title="私人决定", body="x")),  # a hidden one
+        # one that is hidden from B
+        told(site.b, "memory_propose", **site.memory(title="Private decision", body="x")),
         told(site.b, "memory_propose_update", **update),
     ]
     site.claim(site.d, body="newer")
@@ -475,7 +476,8 @@ def test_a_long_text_and_query_cost_little_more_than_an_exact_search() -> None:
     exact = fastest(lambda: search.match_score(["zz"], None, text))
     assert fastest(lambda: matching.coverage(query, text)) < 3 * exact + 0.05
     assert fastest(lambda: matching.coverage("\ufdfa" * 200, text)) < 3 * exact + 0.05
-    assert fastest(lambda: matching.coverage("存" * 200, "储" * 20_000)) < 3 * exact + 0.05
+    # Chinese signs that differ, so that every pair is looked for.
+    assert fastest(lambda: matching.coverage("\u5b58" * 200, "\u50a8" * 20_000)) < 3 * exact + 0.05
 
 
 # -- proposals change nothing by themselves --------------------------------------------------
@@ -488,14 +490,15 @@ def test_a_proposal_changes_nothing_until_the_owner_approves(site: Site, tmp_pat
 
     def seen() -> tuple[Any, ...]:
         """All that any reader, the owner's search included, gets of the memories."""
+        # "Zebra" once more, in Chinese.
         lists = [
             client.call("memory_search", {"purpose": site.PURPOSE, "query": word, "match": "any"})
-            for client in (site.a, site.b) for word in ("存储", "Zebra", "斑马", "本地")
+            for client in (site.a, site.b) for word in ("storage", "Zebra", "\u6591\u9a6c", "local")
         ]  # fmt: skip
         for found in lists:
             found.pop("request_id")
         owned = [site.owner.call("memory_search", {"query": word})["items"]
-                 for word in ("存储", "Zebra", "斑马")]  # fmt: skip
+                 for word in ("storage", "Zebra", "\u6591\u9a6c")]  # fmt: skip
         tables = [table(site.db, name) for name in ("memories", "memory_versions", "grants")]
         return lists, owned, site.b.call("memory_get", site.read())["fields"], tables
 
@@ -508,7 +511,7 @@ def test_a_proposal_changes_nothing_until_the_owner_approves(site: Site, tmp_pat
             return json.dumps(portable.read_bundle_fd(file.fileno()).tables, ensure_ascii=False)
 
     before = seen()
-    new = site.memory(title="Zebra 斑马", body="Zebra 斑马 made-up")
+    new = site.memory(title="Zebra \u6591\u9a6c", body="Zebra \u6591\u9a6c made-up")
     site.a.call("memory_propose", new)
     change = {key: value for key, value in new.items() if key != "scope"}
     site.b.call("memory_propose_update", {
@@ -516,13 +519,13 @@ def test_a_proposal_changes_nothing_until_the_owner_approves(site: Site, tmp_pat
     })  # fmt: skip
     rows = site.owner.call("proposal_list", {})["items"]
     assert len(rows) == 2 and seen() == before  # waiting
-    assert "Zebra" not in exported() and "斑马" not in exported()
+    assert "Zebra" not in exported() and "\u6591\u9a6c" not in exported()
     for row in rows:
         site.owner.call("proposal_reject", {"proposal_id": row["proposal_id"]})
     assert seen() == before and "Zebra" not in exported()  # rejected
 
     # Approved, it is the owner's memory, and still nobody but the owner sees it.
-    shown = site.propose(title="Zebra 斑马", body="Zebra 斑马 made-up")
+    shown = site.propose(title="Zebra \u6591\u9a6c", body="Zebra \u6591\u9a6c made-up")
     site.owner.call("proposal_approve", {
         "proposal_id": shown["proposal_id"], "digest": shown["digest"],
         "revoke_older_grants": False,
@@ -553,13 +556,13 @@ def test_fifty_proposals_of_one_agent_can_wait(site: Site) -> None:
 def test_a_newer_version_is_named_only_to_who_can_read_it(site: Site) -> None:
     site.owner.call("memory_update", {
         "memory_id": site.d, "expected_version": 1,
-        **{key: value for key, value in site.memory(body="本地 newer").items() if key != "scope"},
+        **{key: value for key, value in site.memory(body="local newer").items() if key != "scope"},
     })  # fmt: skip
     site.owner.call("purpose_add", {"purpose": "other"})
     site.grant()
 
     def newer() -> set[int | None]:
-        words = {"purpose": site.PURPOSE, "query": "本地"}
+        words = {"purpose": site.PURPOSE, "query": "local"}
         found = site.b.call("memory_search", words)["items"]
         found += site.b.call("memory_list", {"purpose": site.PURPOSE})["items"]
         found.append(site.b.call("memory_get", site.read()))

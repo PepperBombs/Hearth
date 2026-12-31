@@ -458,7 +458,8 @@ def extract_tags(body: str, front_matter: Mapping[str, Any] | None = None) -> tu
         value = raw.strip()
         if value.startswith("#"):
             value = value[1:]
-        value = value.strip().rstrip(".,;:!?，。；：！？")
+        # Then the Chinese comma, full stop, semicolon, colon, exclamation and question mark.
+        value = value.strip().rstrip(".,;:!?\uff0c\u3002\uff1b\uff1a\uff01\uff1f")
         if not value or value in seen:
             return
         seen.add(value)

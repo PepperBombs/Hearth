@@ -109,7 +109,7 @@ class Site:
 
     PURPOSE = "project handover"
     SCOPE = "project:hearth"
-    BODY = "项目决定采用本地存储"
+    BODY = "Project decision: use local storage"
     PROVIDER = "provider:lab"  # declared behind both agents
 
     def __init__(self, root: Path) -> None:
@@ -126,12 +126,12 @@ class Site:
         self.a = self.client("agent", self.a_token)
         self.b = self.client("agent", self.b_token)
         self.d = self.claim()
-        private = self.memory(title="私人决定", body="合成的秘密内容")
+        private = self.memory(title="Private decision", body="Synthetic secret content")
         self.p = self.owner.call("memory_add", private)["memory_id"]
 
     def memory(self, **changes: Any) -> Message:
         return {
-            "scope": self.SCOPE, "kind": "decision", "title": "存储方案", "body": self.BODY,
+            "scope": self.SCOPE, "kind": "decision", "title": "Storage plan", "body": self.BODY,
             **changes,
         }  # fmt: skip
 

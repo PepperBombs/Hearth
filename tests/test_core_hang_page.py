@@ -22,7 +22,7 @@ PROGRAM = installed()
 pytestmark = pytest.mark.skipif(PROGRAM is None, reason="UNVERIFIED: no headless Chrome found")
 WEB = Path(__file__).parents[1] / "web"
 SILENT = "data service isn’t responding"
-TITLE = "青藤代号"
+TITLE = "Ivy codename"
 SHOTS = os.environ.get("HEARTH_SHOTS")  # an existing directory outside the repository
 # The page's own limits only matter if the gateway hangs. They are 15 to 65 seconds, so
 # the test of them lets the page's long timers run ten times as fast.
@@ -58,7 +58,7 @@ class Owner:
             self.page.screenshot(Path(SHOTS) / f"{name}.png")
 
     def ask(self) -> None:
-        self.page.type("#chat-input", "代号是什么？")
+        self.page.type("#chat-input", "What is the codename?")
         self.page.click("Send")
 
 
@@ -124,12 +124,12 @@ def test_a_chat_tells_the_model_from_the_core(stack: Stack, chrome: Chrome) -> N
         yield from blocked(call, release, ANSWER)
 
     owner.visit("#/chat")
-    stack.site.model.script = [lambda _: [search("代号")], ANSWER]
+    stack.site.model.script = [lambda _: [search("codename")], ANSWER]
     owner.ask()
     page.shows("Based on 1 memory")
 
     # The model takes its time, and nothing is blamed for it.
-    stack.site.model.script = [lambda _: [search("代号")], write]
+    stack.site.model.script = [lambda _: [search("codename")], write]
     owner.ask()
     page.shows("Writing, then checking permissions")
     page.until("parseInt(document.querySelector('.elapsed')?.innerText) >= 9")
@@ -148,7 +148,7 @@ def test_a_chat_tells_the_model_from_the_core(stack: Stack, chrome: Chrome) -> N
         # A new question is refused at once, and its text is kept.
         owner.ask()
         page.shows("Not sent.", SOON)
-        assert page.run("document.querySelector('#chat-input').value") == "代号是什么？"
+        assert page.run("document.querySelector('#chat-input').value") == "What is the codename?"
     page.click("Reload", ".withheld-card")
     page.shows("Based on 1 memory")
     assert SECRET in page.text()
