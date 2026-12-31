@@ -3,12 +3,12 @@ import { $, count, h, full, when, diffParts, highlight } from './dom.js';
 import { ApiError, confirmMemory, createMemory, deleteMemory, denyGrantRequest, disputeMemory, errorText, getMemory, listGrants, updateMemory } from './api.js';
 import { alertBox, button, ends, loadingPanel, sheet, shutSheet, toast, whenDismissed } from './ui.js';
 import {
-  KINDS, auditTitle, authorName, byAuthor, fieldNames, grantBadge, grantTitle, isOwnModel, isProvider, kindName, listed, purposeName, quote, reasonName, receiver, requestTitle, resultBadge, statusBadge, statusLine,
+  KINDS, STOPS, auditTitle, authorName, byAuthor, fieldNames, grantBadge, grantTitle, isOwnModel, isProvider, kindName, listed, purposeName, quote, reasonName, receiver, requestTitle, resultBadge, statusBadge, statusLine, whyNoAccess,
 } from './words.js';
 import { answerRequest, missingSteps, oldVersionNote, openShare, previewFacts, providerOf, revokeAll, shareSteps } from './share.js';
 
-const props = (rows) => h('dl', { class: 'props' }, rows.filter(Boolean).map(([k, ...v]) => h('div', {}, h('dt', {}, k), h('dd', { class: 'wrap' }, v))));
-const memoryLink = (app, id, version, text) => h('a', { class: 'link', href: '#/data/' + encodeURIComponent(id), onclick: (e) => { e.preventDefault(); e.stopPropagation(); app.select(id, version ?? null); } }, text);
+export const props = (rows) => h('dl', { class: 'props' }, rows.filter(Boolean).map(([k, ...v]) => h('div', {}, h('dt', {}, k), h('dd', { class: 'wrap' }, v))));
+export const itemLink = (app, id, version, text) => h('a', { class: 'link', href: '#/data/' + encodeURIComponent(id), onclick: (e) => { e.preventDefault(); e.stopPropagation(); app.select(id, version ?? null); } }, text);
 const isCurrent = (m) => m.version === m.current_version;
 const live = (grants) => (grants || []).filter((g) => g.effective_state === 'active');
 
@@ -29,9 +29,19 @@ export function itemActions(app, it) {
       { label: 'Deny', icon: 'close', run: () => openDeny(app, it) },
     ].filter(Boolean);
   }
-  if (it.type === 'grant' && it.effective_state === 'active') return [{ label: 'Stop sharing', icon: 'close', main: true, run: () => openRevoke(app, [it]) }];
+  if (it.type === 'grant' && it.effective_state === 'active') {
+    const open = !it.gives_access && it.agent?.status === 'active' && it.agent.recipient_declared && it.memory_title;
+    return [
+      open && (it.ended_by ? { label: 'Approve again', icon: 'shared', main: true, run: () => shareAgain(app, it) } : { label: 'Add the other approval', icon: 'shared', main: true, run: () => shareSteps(app, wantFrom(it, it.agent)) }),
+      { label: 'Stop sharing', icon: 'close', main: !open, run: () => openRevoke(app, [it]) },
+    ].filter(Boolean);
+  }
   return [];
 }
+
+// What a stored approval covers, as the start of a new one.
+export const wantFrom = (g, agent) => ({ agent, memory_id: g.memory_id, title: g.memory_title, version: g.version, fields: g.fields, purpose: g.purpose, seconds: 86400 });
+export const shareAgain = (app, g) => openShare(app, { id: g.memory_id, title: g.memory_title, version: g.version }, { agentId: g.agent_id, fields: g.fields });
 
 export function paintItem(app, it) {
   return { memory: paintMemory, grant_request: paintRequest, grant: paintGrant, audit: paintAudit }[it.type](app, it);
@@ -39,7 +49,7 @@ export function paintItem(app, it) {
 
 /* ---------- failures while writing ---------- */
 // The one place that decides what a failed write means. It never sends anything again.
-function writeFailed(app, e, what) {
+export function writeFailed(app, e, what) {
   if (e instanceof ApiError && e.code === 'unauthenticated') return;
   const unknown = e instanceof ApiError && e.code === 'outcome_unknown';
   const reread = () => { shutSheet(); app.refresh(); };
@@ -50,14 +60,19 @@ function writeFailed(app, e, what) {
 }
 
 // A confirmation sheet whose button runs once.
-function confirmSheet(app, { title, body, no = 'Cancel', yes, cls = 'go1', what, act, then }) {
+export function confirmSheet(app, { title, body, no = 'Cancel', yes, cls = 'go1', what, act, then }) {
   const go = button(yes, async () => {
     go.disabled = stay.disabled = true;
     go.textContent = 'One moment…';
     whenDismissed(() => {});
     try {
       await act();
-    } catch (e) { writeFailed(app, e, what); return; }
+    } catch (e) {
+      if (go.isConnected) writeFailed(app, e, what);
+      else if (!(e instanceof ApiError && e.code === 'unauthenticated')) toast(`Something you started before may not have been ${what}. Open it again to check.`);
+      return;
+    }
+    if (!go.isConnected) { app.refresh(); return; } // the owner has gone elsewhere: change nothing there
     shutSheet();
     then();
   }, cls);
@@ -83,6 +98,7 @@ function paintMemory(app, m) {
     props([
       ['Source', m.evidence || 'Not stated'],
       ['Author', authorName(m.author)],
+      m.origin && ['Came from', `A proposal by ${m.origin.agent_name}, ${m.origin.corrected ? 'with your changes' : 'as it was proposed'}. `, itemLink(app, m.origin.proposal_id, null, 'Open the proposal')],
       ['Category', m.scope],
       ['Happened', m.occurred_at ? full(m.occurred_at) : 'Not stated'],
       ['Written', full(m.created_at)],
@@ -96,15 +112,17 @@ const searchWords = (app) => (app.ui.tab === 'memory' ? app.ui.q.toLowerCase().s
 
 // Editing does not stop grants on earlier versions, so say so until they are gone.
 function oldGrants(app, m) {
-  const old = live(m.grants).filter((g) => g.version < m.version);
+  const before = live(m.grants).filter((g) => g.version < m.version);
+  // Approvals that give nothing on their own are not a version somebody still sees.
+  const old = before.filter((g) => before.some((x) => x.agent_id === g.agent_id && x.gives_access));
   if (!old.length) return null;
   const byAgent = Map.groupBy ? Map.groupBy(old, (g) => g.agent_id) : old.reduce((map, g) => map.set(g.agent_id, [...(map.get(g.agent_id) || []), g]), new Map());
   return h('section', { class: 'callout strong', 'aria-label': 'An old version is still shared' },
     h('p', {}, h('strong', {}, 'An old version is still shared.'), ' Editing doesn’t stop what you approved before. The agents below still see the old content.'),
-    [...byAgent.values()].map((grants) => h('div', { class: 'old-grant' },
-      h('p', {}, `${grants[0].agent_name}: version ${listed([...new Set(grants.map((g) => g.version))])}, ${count(grants.length, 'permission')}, the last one expires ${when(grants.map((g) => g.expires_at).sort().pop())}`),
+    [...byAgent.values()].map((grants) => [grants, grants.filter((g) => g.gives_access)]).map(([grants, giving]) => h('div', { class: 'old-grant' },
+      h('p', {}, `${grants[0].agent_name}: version ${listed([...new Set(giving.map((g) => g.version))])}, ${count(giving.length, 'permission')}, the last one expires ${when(giving.map((g) => g.expires_at).sort().pop())}`),
       h('div', { class: 'form-actions' },
-        button('Share the new version instead', () => openShare(app, m, { agentId: grants[0].agent_id, fields: [...new Set(grants.flatMap((g) => g.fields))], replaces: grants }), 'go1', { disabled: !app.canWrite() }),
+        button('Share the new version instead', () => openShare(app, m, { agentId: grants[0].agent_id, fields: [...new Set(giving.flatMap((g) => g.fields))], replaces: grants }), 'go1', { disabled: !app.canWrite() }),
         button('Stop sharing the old one', () => openRevoke(app, grants), '', { disabled: !app.canWrite() })))));
 }
 
@@ -117,18 +135,22 @@ function whoCanSee(app, m) {
   for (const g of now) groups.set(`${g.agent_id} ${g.purpose}`, [...(groups.get(`${g.agent_id} ${g.purpose}`) || []), g]);
   return sec([...groups.values()].map((grants) => {
     const agent = m.agents?.find((a) => a.agent_id === grants[0].agent_id);
-    const fields = grants.map((g) => g.fields).reduce((a, b) => a.filter((f) => b.includes(f)));
-    const want = { agent, memory_id: m.id, title: m.title, version: m.version, fields: fields.length ? fields : grants[0].fields, purpose: grants[0].purpose, seconds: 86400 };
-    const missing = agent ? missingSteps(m.grants, want) : [];
-    const last = grants.map((g) => g.expires_at).sort()[0];
+    const giving = grants.filter((g) => g.gives_access);
+    const own = giving.filter((g) => g.action === 'read' || isOwnModel(g.recipient, agent));
+    const fields = [...new Set((own.length ? own : giving.length ? giving : [grants[0]]).flatMap((g) => g.fields))];
+    const first = grants.find((g) => !g.ended_by) || grants[0];
+    const missing = !giving.length && !first.ended_by && providerOf(agent) ? missingSteps(m.grants, wantFrom(first, agent)) : [];
+    const last = (giving.length ? giving : grants).map((g) => g.expires_at).sort()[0];
     // Content may also be going to someone other than the agent and its own model. Never leave that out.
     const others = grants.filter((g) => g.action === 'disclose' && !isOwnModel(g.recipient, agent));
     return h('div', { class: 'who-row' },
       h('div', { class: 'grow' }, h('b', {}, grants[0].agent_name),
-        h('p', {}, !agent || !missing.length ? `Can see ${fieldNames(fields)}. Expires ${when(last)}.`
+        h('p', {}, giving.length ? `Can see ${fieldNames(fields)}. Expires ${when(last)}.`
+          : !missing.length ? `Can’t see it. ${whyNoAccess(first)}`
           : missing[0] === 'disclose' ? `Can’t use it yet: you haven’t approved sending it to ${providerOf(agent).slice(9)}, the model behind it.` : 'Can’t see it yet: you haven’t approved it to read this.'),
       others.map((g) => h('p', { class: 'warn-line' }, `Can also send ${fieldNames(g.fields)} to ${receiver(g, agent)}. Expires ${when(g.expires_at)}.`))),
-      missing.length > 0 && button('Add the other approval', () => shareSteps(app, want), '', { disabled: !app.canWrite() }),
+      missing.length > 0 && button('Add the other approval', () => shareSteps(app, wantFrom(first, agent)), '', { disabled: !app.canWrite() }),
+      first.ended_by && !giving.length && providerOf(agent) && button('Approve again', () => shareAgain(app, first), '', { disabled: !app.canWrite() }),
       button('Stop sharing', () => openRevoke(app, grants), 'bare', { disabled: !app.canWrite() }));
   }));
 }
@@ -172,7 +194,7 @@ function openDelete(app, m) {
   listGrants({ memory_id: m.id }).then((all) => {
     const on = live(all);
     slot.replaceChildren(on.length
-      ? h('section', { class: 'sec tight' }, h('h2', {}, `Sharing that will stop (${on.length})`), on.map((g) => h('p', { class: 'line' }, `${grantTitle(g)}, version ${g.version}, would have expired ${when(g.expires_at)}`)), h('p', { class: 'tip' }, 'Content that was already sent can’t be taken back.'))
+      ? h('section', { class: 'sec tight' }, h('h2', {}, `Sharing that will stop (${on.length})`), on.map((g) => h('p', { class: 'line' }, `${grantTitle(g)}, version ${g.version}, would have expired ${when(g.expires_at)}`)), h('p', { class: 'tip' }, STOPS))
       : h('p', { class: 'tip' }, 'It isn’t shared with anyone right now.'));
   }).catch((e) => {
     slot.replaceChildren(alertBox(`Couldn’t check who it is shared with. ${errorText(e)} Deleting it still stops all sharing.`));
@@ -181,7 +203,8 @@ function openDelete(app, m) {
 
 export function openRevoke(app, grants) {
   sheet(`Stop sharing with ${grants[0].agent_name}?`,
-    h('p', {}, 'It can’t read this any more, starting right away. Content that was already sent can’t be taken back. Stopping can’t be undone: to share again, you approve again.'),
+    h('p', {}, grants.some((g) => g.gives_access) ? STOPS : 'This gives no access right now. Stopping it makes sure that it never counts again. What the agent has already received stays with it and can’t be taken back.'),
+    h('p', {}, 'Stopping can’t be undone: to share again, you approve again.'),
     h('div', { class: 'confirm-quote' }, grants.map((g) => h('p', {}, `${grantTitle(g)}, version ${g.version}, would have expired ${when(g.expires_at)}`))),
     ends(button('Keep sharing', shutSheet), button('Stop sharing', () => revokeAll(app, grants), 'go1')));
 }
@@ -201,11 +224,11 @@ function fromLocal(value) {
   const off = -new Date(value).getTimezoneOffset();
   return `${value}${value.length === 16 ? ':00' : ''}${off < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`;
 }
-const draftOf = (m) => ({ title: tidy(m.title), body: tidy(m.body), evidence: tidy(m.evidence), kind: m.kind, occurred_at: toLocal(m.occurred_at) });
-const changedFrom = (m, draft) => { const was = draftOf(m); return TEXTS.filter((k) => was[k] !== draft[k]); };
-const sent = (k, v) => (k === 'occurred_at' ? fromLocal(v) : k === 'evidence' ? v || null : v);
+export const draftOf = (m) => ({ title: tidy(m.title), body: tidy(m.body), evidence: tidy(m.evidence), kind: m.kind, occurred_at: toLocal(m.occurred_at) });
+export const changedFrom = (m, draft) => { const was = draftOf(m); return TEXTS.filter((k) => was[k] !== draft[k]); };
+export const sent = (k, v) => (k === 'occurred_at' ? fromLocal(v) : k === 'evidence' ? v || null : v);
 
-function fieldsOf(draft, onchange) {
+export function fieldsOf(draft, onchange) {
   const bind = (el, k) => { el.value = draft[k]; el.addEventListener('input', () => { draft[k] = el.value; onchange(); }); return el; };
   return [
     h('label', {}, 'Title', bind(h('input', { type: 'text', maxlength: 200, required: true, id: 'edit-title' }), 'title')),
@@ -339,11 +362,15 @@ export function openCreate(app) {
 function paintRequest(app, r) {
   return [
     h('h1', { tabindex: -1 }, requestTitle(r)),
-    h('p', { class: 'state un' }, 'Waiting for you. It gets no content until you approve.'),
-    !r.preview && alertBox('This memory doesn’t exist or was deleted, so you can’t approve this request. You can only deny it.'),
+    h('p', { class: 'state un' }, r.preview ? 'Waiting for you. It gets no content until you approve.' : 'Waiting for you to deny it. It gets no content.'),
+    !r.preview && alertBox({
+      recipient_not_declared: `Nobody is declared as the recipient behind ${r.agent_name}, so you can’t approve this request. You can only deny it. Declare a recipient in the command line, and then ${r.agent_name} has to ask again.`,
+      recipient_changed: `You declared another recipient for ${r.agent_name} after it asked, so you can’t approve this request. You can only deny it. ${r.agent_name} has to ask again.`,
+      upgrade: `This request is from before the upgrade, so you can’t approve it. You can only deny it. ${r.agent_name} has to ask again.`,
+    }[r.cannot_approve] || 'This memory doesn’t exist or was deleted, so you can’t approve this request. You can only deny it.'),
     r.preview && oldVersionNote(r.preview),
     r.preview ? previewFacts(r.preview, r.agent) : props([['Purpose', purposeName(r.purpose)], ['Wants to see', fieldNames(r.fields)]]),
-    props([['Asked', full(r.created_at)], r.preview && ['Memory', memoryLink(app, r.memory_id, null, 'Open this memory')]]),
+    props([['Asked', full(r.created_at)], r.preview && ['Memory', itemLink(app, r.memory_id, null, 'Open this memory')]]),
   ];
 }
 function openDeny(app, r) {
@@ -356,8 +383,8 @@ function openDeny(app, r) {
 /* ---------- a grant ---------- */
 function paintGrant(app, g) {
   const line = {
-    active: `Active. It expires ${when(g.expires_at)}.`, expired: `This expired ${when(g.expires_at)} and no longer allows anything.`,
-    revoked: `You stopped this ${when(g.revoked_at)}. Content that was already sent can’t be taken back.`, imported_inactive: 'This came in with imported data. You never approved it, so it has no effect.',
+    active: g.gives_access ? `Active. It expires ${when(g.expires_at)}.` : whyNoAccess(g), expired: `This expired ${when(g.expires_at)} and no longer allows anything.`,
+    revoked: `You stopped this ${when(g.revoked_at)}. That ended new access. What the agent had already received stays with it.`, imported_inactive: 'This came in with imported data. You never approved it, so it has no effect.',
   }[g.effective_state];
   return [
     h('h1', { tabindex: -1 }, grantTitle(g)),
@@ -365,7 +392,7 @@ function paintGrant(app, g) {
     line && h('p', { class: 'state' }, line),
     props([
       ['Shared with', receiver(g, g.agent)],
-      ['Memory', g.memory_title ? memoryLink(app, g.memory_id, g.version, `${quote(g.memory_title)}, version ${g.version}`) : 'Deleted'],
+      ['Memory', g.memory_title ? itemLink(app, g.memory_id, g.version, `${quote(g.memory_title)}, version ${g.version}`) : 'Deleted'],
       ['Includes', fieldNames(g.fields)],
       ['Purpose', purposeName(g.purpose)],
       ['Approved', g.approved_at ? full(g.approved_at) : 'Never'],
@@ -376,6 +403,8 @@ function paintGrant(app, g) {
 }
 
 /* ---------- an access record ---------- */
+// The record has only the number of the proposal. The page looks up what it was called.
+export const proposalName = (app, a) => { const p = app.ui.names.get(a.proposal_id); return p ? `${quote(p.title)}, proposed by ${p.agent_name}` : ''; };
 function paintAudit(app, a) {
   return [
     h('h1', { tabindex: -1 }, auditTitle(a)),
@@ -385,10 +414,11 @@ function paintAudit(app, a) {
     props([
       ['Time', full(a.occurred_at)],
       ['Reason', reasonName(a.reason)],
-      a.memory_id && ['Memory', memoryLink(app, a.memory_id, a.version, a.version ? `Open version ${a.version}` : 'Open this memory')],
-      a.recipient && ['Shared with', receiver(a)],
+      a.proposal_id && ['Proposal', proposalName(app, a) || 'It was deleted, or its name couldn’t be loaded. ', ' ', itemLink(app, a.proposal_id, null, 'Open the proposal')],
+      a.memory_id && ['Memory', itemLink(app, a.memory_id, a.version, a.version ? `Open version ${a.version}` : 'Open this memory')],
+      a.recipient && [a.action.startsWith('agent.') ? 'Agent' : 'Shared with', receiver(a)],
       a.purpose && ['Purpose', purposeName(a.purpose)],
-      a.grant_id && ['Based on', memoryLink(app, a.grant_id, null, 'Open the permission')],
+      a.grant_id && ['Based on', itemLink(app, a.grant_id, null, 'Open the permission')],
     ]),
     h('details', { class: 'raw' }, h('summary', {}, 'Original record'), props([
       ['Number', String(a.seq ?? '')], ['Action', a.action], ['Result', a.result], ['Reason code', a.reason], ['Request', a.request_id], a.actor_id && ['Identity', a.actor_id], a.claimed_actor_id && ['Claimed identity', a.claimed_actor_id],

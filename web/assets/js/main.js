@@ -1,7 +1,7 @@
-import { $, h, icon } from './dom.js';
-import { ApiError, abandonReads, errorText, getSession, getStatus, hasToken, login, logout, whenCoreIsSilent, whenSignedOut } from './api.js';
-import { button, dismissSheet, ends, sheet, shutSheet, toast } from './ui.js';
-import { discardEdit, hasUnsavedEdit, layoutData, leaveData, renderData, resetData, routeData, statusData } from './data.js';
+import { $, count, h, icon } from './dom.js';
+import { ApiError, abandonReads, errorText, getSession, getStatus, hasToken, login, logout, waitingProposals, whenCoreIsSilent, whenSignedOut } from './api.js';
+import { button, dismissSheet, ends, say, sheet, shutSheet, toast } from './ui.js';
+import { countsProposals, discardEdit, hasUnsavedEdit, layoutData, leaveData, renderData, resetData, routeData, statusData, waitingData } from './data.js';
 import { renderSpaces, leaveSpaces } from './spaces.js';
 import { renderChat, leaveChat, resetChat, routeChat, statusChat } from './chat.js';
 
@@ -16,12 +16,12 @@ const sheetEl = $('#sheet');
 const phone = matchMedia('(max-width: 759px)');
 const darkOS = matchMedia('(prefers-color-scheme: dark)');
 const PAGES = {
-  data: { title: 'My Data', render: renderData, leave: leaveData, route: routeData, status: statusData, layout: layoutData },
+  data: { title: 'My Data', render: renderData, leave: leaveData, route: routeData, status: statusData, layout: layoutData, waiting: waitingData },
   chat: { title: 'Chat', render: renderChat, leave: leaveChat, route: routeChat, status: statusChat },
   spaces: { title: 'Spaces', render: renderSpaces, leave: leaveSpaces },
 };
 
-const state = { theme: loadTheme(), signedIn: false, fixture: false, status: null, online: navigator.onLine !== false, route: null };
+const state = { theme: loadTheme(), signedIn: false, fixture: false, status: null, online: navigator.onLine !== false, route: null, waiting: 0 };
 let shown = ''; // the page on screen; empty while signed out
 let drawer = false;
 let timer = null;
@@ -45,17 +45,18 @@ function applyTheme() {
   if (meta) meta.setAttribute('content', theme === 'dark' ? '#17181B' : '#FFFFFF');
 }
 
-// #/data, #/data/<id> and #/data/<id>/<version>
+// #/data, #/data/proposals (that list), #/data/<id> and #/data/<id>/<version>
 function parseRoute() {
   const [at, raw, version] = location.hash.replace(/^#\/?/, '').split('/');
   let id = null;
   try { id = raw ? decodeURIComponent(raw) : null; } catch { /* unreadable address: open the page itself */ }
+  if (at === 'data' && raw === 'proposals') return { at, id: null, version: null, list: 'proposal' };
   return PAGES[at] ? { at, id, version: /^[1-9]\d{0,8}$/.test(version || '') ? Number(version) : null } : { at: 'data', id: null, version: null };
 }
 
 function nav(hash) {
   if (location.hash !== hash) history.pushState({ inside: true }, '', hash);
-  render();
+  render(true);
 }
 
 const ctx = {
@@ -63,7 +64,8 @@ const ctx = {
   get status() { return state.status; },
   get online() { return state.online; },
   isPhone: () => phone.matches,
-  nav, refreshStatus, openDrawer, toast,
+  get waiting() { return state.waiting; },
+  nav, refreshStatus, openDrawer, toast, checkWaiting, setWaiting,
 };
 
 /* ---------- shell ---------- */
@@ -75,15 +77,53 @@ function renderShell() {
   sideEl.replaceChildren(
     h('div', { class: 'brand' }, h('span', {}, 'Hearth')),
     ...LINKS.map(([k, name]) => h('a', { class: 'go', href: `#/${k}`, title: rail ? name : null, 'aria-label': name, 'aria-current': at === k ? 'page' : null }, icon(k), h('span', { class: 'cut' }, name), k === 'spaces' && h('small', { class: 'tag' }, 'Not yet'))),
+    waitingLink(rail),
     h('div', { class: 'push' }),
     healthLine(),
     h('button', { class: 'go', type: 'button', 'aria-label': 'Settings', title: rail ? 'Settings' : null, onclick: openSettings }, icon('gear'), h('span', { class: 'cut' }, 'Settings')),
   );
-  pillEl.replaceChildren(...LINKS.map(([k, name]) => h('a', { href: `#/${k}`, 'aria-current': at === k ? 'page' : null, 'aria-label': name }, icon(k), h('span', { 'aria-hidden': 'true' }, name))));
+  pillEl.replaceChildren(...[...LINKS.map(([k, name]) => h('a', { href: `#/${k}`, 'aria-current': at === k ? 'page' : null, 'aria-label': name }, icon(k), h('span', { 'aria-hidden': 'true' }, name))), waitingLink(true)].filter(Boolean));
   sideEl.inert = phone.matches && !drawer;
   pageEl.inert = phone.matches && drawer;
   $('#scrim').hidden = !drawer;
 }
+
+// Proposals that wait can be seen and opened from every page.
+const WAITING = '#/data/proposals';
+function waitingLink(short) {
+  const n = state.waiting;
+  const name = `${count(n, 'proposal')} waiting for you`;
+  return n > 0 && h('a', { class: 'go waits', href: WAITING, 'aria-label': name, title: short ? name : null }, icon('proposal'), !short && h('span', { class: 'cut' }, 'Proposals'), h('b', { class: 'num', 'aria-hidden': 'true' }, n > 99 ? '99+' : n));
+}
+function setWaiting(n) {
+  look++; // an older answer still under way does not count any more
+  due = counting = false;
+  if (n === state.waiting) return;
+  if (n > state.waiting && shown) say(`${count(n, 'proposal')} waiting for you`);
+  state.waiting = n;
+  const at = document.activeElement?.getAttribute?.('href');
+  const nav = [sideEl, pillEl].find((e) => e.contains(document.activeElement));
+  renderShell();
+  if (nav && at) $(`a[href="${at}"]`, nav)?.focus({ preventScroll: true });
+  PAGES[shown]?.waiting?.();
+}
+// Each look is an entry in the activity, so nothing here repeats by itself. The number is read once
+// after signing in and after each decision; opening or reloading the list of proposals counts too.
+let due = true; // a look that was called for has not succeeded yet
+let counting = false;
+let look = 0;
+async function checkWaiting() {
+  due = true;
+  if (!state.signedIn || state.status?.core.available === false) return;
+  const mine = ++look;
+  counting = true;
+  try {
+    const all = await waitingProposals(true);
+    if (mine === look && state.signedIn) setWaiting(all.length);
+  } catch { /* the number stays as it was; the page itself says what does not work */ }
+  if (mine === look) counting = false;
+}
+const catchUp = () => { if (due && !counting && !countsProposals()) checkWaiting(); };
 
 // One sentence about what works right now.
 function health() {
@@ -131,6 +171,7 @@ function closeDrawer() {
 async function refreshStatus() {
   if (!state.signedIn || asking) return;
   asking = true;
+  const silent = state.status?.core.available === false;
   try {
     state.status = await getStatus();
     state.fixture = state.status.dev_fixture;
@@ -144,6 +185,7 @@ async function refreshStatus() {
   if (line) line.replaceWith(healthLine());
   renderNotice();
   PAGES[shown]?.status?.();
+  if (silent && state.status.core.available) catchUp();
 }
 
 /* ---------- signing in ---------- */
@@ -151,6 +193,10 @@ function clearPage() {
   clearInterval(timer);
   state.signedIn = false;
   state.status = null;
+  state.waiting = 0;
+  look++;
+  due = true;
+  counting = false;
   shown = '';
   drawer = false;
   appEl.classList.remove('drawer');
@@ -228,24 +274,25 @@ whenCoreIsSilent(() => {
 whenSignedOut(() => renderLogin('You’ve been signed out. Enter a new sign-in code.'));
 
 /* ---------- pages ---------- */
-function render() {
+function render(chosen = false) {
   if (!state.signedIn) return;
   closeDrawer();
   if (sheetEl.open) shutSheet();
   if (!/^#\/(data|chat|spaces)(\/|$)/.test(location.hash)) history.replaceState({}, '', '#/data');
   state.route = parseRoute();
-  const { at, id, version } = state.route;
+  const { at, id, version, list } = state.route;
   const page = PAGES[at];
   document.title = `${page.title} - Hearth`;
   renderShell();
   renderNotice();
-  if (shown === at) { page.route?.(id, version); return; }
+  if (shown === at) { page.route?.(id, version, list, chosen); return; }
   PAGES[shown]?.leave();
   abandonReads();
   shown = at;
   viewEl.className = 'view';
   viewEl.replaceChildren();
   page.render(viewEl, ctx);
+  catchUp();
 }
 
 // Same-page moves keep the draft in place; anything that would drop it asks first.

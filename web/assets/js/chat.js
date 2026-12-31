@@ -402,6 +402,7 @@ function source(s) {
 function withheld(reason) {
   const [title, text] = {
     sources_withdrawn: ['This answer was withdrawn', 'A memory it used is no longer shared, has expired, or was changed or deleted. The text has been erased, and sharing again won’t bring it back. You can ask again if you need to.'],
+    made_before_upgrade: ['An answer from before the upgrade', 'This answer was made before the upgrade and cannot be checked any more. Approve the memories again and ask again.'],
     core_unavailable: ['This answer can’t be shown right now', 'Hearth’s data service isn’t responding, so we can’t check whether the memories it used are still allowed. Reload once it’s back, and the answer may reappear.'],
   }[reason] || ['This answer can’t be shown', `Reason: ${reason || 'not stated'}`];
   return h('div', { class: 'ember' }, h('div', { class: 'withheld-card', role: 'note', 'data-reason': reason }, h('b', {}, icon('lock'), title), h('p', {}, text),

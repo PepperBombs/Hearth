@@ -1,10 +1,10 @@
 // Approving access: every approval is previewed first and sent back exactly as previewed.
-import { $, count, h, icon, full, when } from './dom.js';
+import { $, count, h, icon, full, visible, when } from './dom.js';
 import {
   ApiError, errorText, approveGrantRequest, createGrant, getGrantRequest, listAgents, listGrantRequests, listGrants, previewGrant, revokeGrant,
 } from './api.js';
 import { alertBox, button, ends, loadingPanel, sheet, shutSheet, toast, whenDismissed } from './ui.js';
-import { FIELDS, STATUSES, fieldNames, isOwnModel, isProvider, nameIn, purposeName, quote, receiver } from './words.js';
+import { FIELDS, STATUSES, STOPS, fieldNames, isOwnModel, isProvider, nameIn, purposeName, quote, receiver } from './words.js';
 
 const EMBER_FIELDS = ['title', 'body', 'assertion_status'];
 const TIMES = [[3600, '1 hour'], [86400, '1 day'], [7 * 86400, '7 days'], [30 * 86400, '30 days'], [365 * 86400, '1 year']];
@@ -19,7 +19,7 @@ export function shownValue(field, value) {
   if (field === 'assertion_status') return nameIn(STATUSES, value);
   if (field === 'occurred_at') return full(value);
   if (field === 'author') return { owner: 'You', agent: 'An agent', import: 'Imported data' }[String(value).split(':')[0]] || String(value);
-  return String(value);
+  return visible(value);
 }
 
 // Everything the owner must see before approving: content, receiver, purpose and expiry.
@@ -73,6 +73,7 @@ async function ask({ agent, agentId, title, note, load, commit, done, cancel, re
         await commit(preview);
       } catch (e) {
         if (signedOut(e)) return;
+        if (!yes.isConnected) { toast('Something you were approving may not have been approved. Look under Sharing to check.'); return; }
         if (e instanceof ApiError && e.code === 'conflict') {
           warning = 'The content or its permissions changed while you were looking, so nothing was approved. This is the latest preview. Please check it again.';
           show();
@@ -83,6 +84,8 @@ async function ask({ agent, agentId, title, note, load, commit, done, cancel, re
         } else failed(e, show);
         return;
       }
+      // The owner has gone elsewhere meanwhile: the next step must not open there.
+      if (!yes.isConnected) { toast('Approved. An agent can only use a memory once both approvals are there. Look under Sharing to check.'); return; }
       done(preview);
     }, 'yes');
     const no = button('Don’t approve', cancel, 'no');
@@ -94,7 +97,7 @@ async function ask({ agent, agentId, title, note, load, commit, done, cancel, re
   await show();
 }
 
-const covers = (g, want) => g.effective_state === 'active' && g.agent_id === want.agent.agent_id && g.version === want.version
+const covers = (g, want) => g.effective_state === 'active' && !g.ended_by && g.agent_id === want.agent.agent_id && g.version === want.version
   && g.purpose === want.purpose && want.fields.every((f) => g.fields.includes(f));
 
 // Which of the two approvals are still missing for exactly this version, purpose and fields.
@@ -103,7 +106,7 @@ export function missingSteps(grants, want) {
   const own = grants.filter((g) => covers(g, want));
   return [
     !own.some((g) => g.action === 'read') && 'read',
-    provider && !own.some((g) => g.action === 'disclose' && g.recipient === provider) && 'disclose',
+    !own.some((g) => g.action === 'disclose' && g.recipient === provider) && 'disclose',
   ].filter(Boolean);
 }
 
@@ -122,15 +125,15 @@ export async function shareSteps(app, want) {
   }
   if (mine !== run || !$('#sheet').open) return;
   const steps = missingSteps(grants, want);
-  const total = providerOf(agent) ? 2 : 1;
   if (!steps.length) { finish(app, want); return; }
   const action = steps[0];
-  const number = total - steps.length + 1;
-  const stop = () => (total === 2 && steps.length === 1 ? halfDone(app, want, grants, action) : (shutSheet(), app.refresh()));
+  const number = 3 - steps.length;
+  const stop = () => (steps.length === 1 ? halfDone(app, want, grants, action) : (shutSheet(), app.refresh()));
   ask({
     agent,
     title: action === 'read' ? `Let ${agent.name} read this memory?` : `Let ${agent.name} send this memory to the model behind ${agent.name}?`,
-    note: total === 2 ? `This takes two approvals, and this is number ${number}. ${agent.name} can only use the memory once you approve both.` : '',
+    note: number === 1 ? `This takes two approvals, and this is number 1. ${agent.name} can only use the memory once you approve both.`
+      : `The first approval is done, and this is number 2 of two: ${agent.name} still gets nothing until you approve this one too.`,
     load: async () => (await previewGrant({
       agent_id: agent.agent_id, memory_id: want.memory_id, version: want.version, fields: want.fields, purpose: want.purpose,
       action, duration_seconds: want.seconds, ...(action === 'disclose' ? { recipient: providerOf(agent) } : {}),
@@ -147,8 +150,8 @@ function halfDone(app, want, grants, missing) {
   const other = grants.filter((g) => covers(g, want) && g.action !== missing);
   const d = sheet('Only one of the two approvals is done',
     h('p', {}, missing === 'disclose'
-      ? `${agent.name} answers with the model behind it. Until you also approve sending the memory to that model, ${agent.name} still can’t use it.`
-      : `You haven’t approved ${agent.name} to read this memory, so it still can’t see it.`),
+      ? `${agent.name} passes what it reads to the model behind it. Until you also approve sending the memory to that model, ${agent.name} gets nothing and still can’t use it.`
+      : `You haven’t approved ${agent.name} to read this memory, so it still gets nothing.`),
     h('p', {}, other.length ? `The one you approved expires ${when(other[0].expires_at)}. You can also undo it now.` : ''),
     h('div', { class: 'ends stacked' },
       button('Continue to the other approval', () => shareSteps(app, want), 'go1'),
@@ -182,7 +185,7 @@ export async function revokeAll(app, grants, before = '') {
     return;
   }
   shutSheet();
-  toast(before ? `${before} The old version is no longer shared.` : 'Sharing stopped. Content that was already sent can’t be taken back.');
+  toast(before ? `${before} The old version is no longer shared. What was already received stays with the agent.` : `Sharing stopped. ${STOPS}`);
   app.refresh();
 }
 
@@ -205,9 +208,10 @@ export async function openShare(app, memory, { agentId, fields, replaces } = {})
   const agentPick = h('select', {}, agents.map((a) => h('option', { value: a.agent_id, selected: a.agent_id === agentId }, a.name)));
   agentPick.disabled = Boolean(replaces);
   const time = h('select', {}, TIMES.map(([s, label]) => h('option', { value: s, selected: s === 86400 }, label)));
+  const next = h('button', { class: 'btn go1', type: 'submit' }, 'Next: preview');
   const purposeSlot = h('div');
   const fieldSlot = h('div', { class: 'checks' });
-  const about = h('p', { class: 'tip' });
+  const about = h('p', { class: 'tip', role: 'status' });
   const err = h('p', { class: 'err', role: 'alert' });
   const picked = new Set(fields || EMBER_FIELDS);
   let purposeInput = null;
@@ -224,9 +228,11 @@ export async function openShare(app, memory, { agentId, fields, replaces } = {})
       type: 'checkbox', checked: picked.has(k), disabled: a.is_ember && EMBER_FIELDS.includes(k),
       onchange: (e) => { if (e.target.checked) picked.add(k); else picked.delete(k); },
     }), label)));
+    next.disabled = !provider;
+    about.className = provider ? 'tip' : 'err';
     about.textContent = provider
-      ? `${a.name} works with the model ${provider.slice(9)}, so you will be asked for two separate approvals: one for ${a.name} to read it, and one to send it to that model.`
-      : a.model_provider === 'unknown' ? `We don’t know which model is behind ${a.name}, so here you can only approve ${a.name} reading it.` : `No model is registered behind ${a.name}, so this takes one approval.`;
+      ? `${a.name} works with the model ${provider.slice(9)}, so you will be asked for two separate approvals: one for ${a.name} to read it, and one to send it to that model. You declared this model. Hearth hasn’t checked it.`
+      : `Nobody is declared as the recipient behind ${a.name}, so nothing can be shared with it. Declare one in the command line first, with hearth-owner agent-provider.`;
   };
   agentPick.addEventListener('change', paint);
   paint();
@@ -248,7 +254,7 @@ export async function openShare(app, memory, { agentId, fields, replaces } = {})
     },
     h('label', {}, 'Share with', agentPick), purposeSlot, h('label', {}, 'Stop automatically after', time),
     h('fieldset', {}, h('legend', {}, 'What to share'), fieldSlot), about, err,
-    ends(button('Cancel', shutSheet), h('button', { class: 'btn go1', type: 'submit' }, 'Next: preview'))));
+    ends(button('Cancel', shutSheet), next)));
 }
 
 /* ---------- answering a request ---------- */
@@ -259,7 +265,7 @@ export function answerRequest(app, request) {
     title: request.action === 'disclose' ? `Let ${request.agent_name} send this memory to ${request.recipient_name || request.recipient}?` : `Let ${request.agent_name} read this memory?`,
     load: async () => {
       const fresh = await getGrantRequest(request.id);
-      if (!fresh.preview) throw new ApiError('not_found');
+      if (!fresh.preview) throw new ApiError(fresh.cannot_approve ? 'request_outdated' : 'not_found');
       return fresh.preview;
     },
     commit: (preview) => approveGrantRequest(request.id, { proposal: preview.proposal, digest: preview.digest }),
@@ -283,15 +289,15 @@ async function afterRequest(app, request) {
       agent, memory_id: request.memory_id, version: request.version, fields: request.fields, purpose: request.purpose,
       seconds: request.duration_seconds || 86400,
     };
-    const steps = agent ? missingSteps(grants, want) : [];
+    const steps = providerOf(agent) ? missingSteps(grants, want) : [];
     if (steps.length) {
-      const twin = pending.find((r) => r.action === steps[0] && r.agent_id === request.agent_id && r.memory_id === request.memory_id && r.version === request.version && r.purpose === request.purpose
+      const twin = pending.find((r) => !r.cannot_approve && r.action === steps[0] && r.agent_id === request.agent_id && r.memory_id === request.memory_id && r.version === request.version && r.purpose === request.purpose
         && r.recipient === (steps[0] === 'disclose' ? providerOf(agent) : `agent:${agent.agent_id}`)
         && r.fields.length === request.fields.length && r.fields.every((f) => request.fields.includes(f)));
       sheet('Approved, but one more is needed',
         h('p', {}, steps[0] === 'disclose'
-          ? `${agent.name} works with the model behind it. It can only use this memory once you also approve sending it to ${providerOf(agent).slice(9)}.`
-          : `You haven’t approved ${agent.name} to read this memory, so it still can’t see it.`),
+          ? `${agent.name} works with the model behind it. It still gets nothing until you also approve sending this memory to ${providerOf(agent).slice(9)}.`
+          : `You haven’t approved ${agent.name} to read this memory, so it still gets nothing.`),
         ends(button('Leave it for now', close), button('See the other one', () => (twin ? answerRequest(app, twin) : shareSteps({ ...app, refresh: app.leaveRequest }, want)), 'go1')));
       whenDismissed(close);
       return;

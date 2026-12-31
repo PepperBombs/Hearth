@@ -44,11 +44,11 @@ await section('every screen', async () => {
   await page.fill('#login-code', 'WRONG'); await page.keyboard.press('Enter'); await wait(page); await english('a wrong code');
   await page.fill('#login-code', CODE); await page.keyboard.press('Enter'); await page.waitForSelector('.row');
   await english('My Data with nothing open');
-  for (const tab of ['Memories', 'Requests', 'Sharing', 'Activity']) {
+  for (const tab of ['Memories', 'Proposals', 'Requests', 'Sharing', 'Agents', 'Activity']) {
     await page.locator('.tab', { hasText: tab }).click(); await wait(page, 400); await english(`${tab} list`);
     const rows = Math.min(8, await page.locator('.row').count());
     for (let n = 0; n < rows; n++) { await page.locator('.row').nth(n).click(); await page.waitForSelector('.doc'); await wait(page, 200); await english(`${tab} item ${n + 1}`); }
-    if (tab !== 'Requests') { await button(page, 'Filters'); await english(`${tab} filters`); await button(page, 'Filters'); }
+    if (!['Requests', 'Agents'].includes(tab)) { await button(page, 'Filters'); await english(`${tab} filters`); await button(page, 'Filters'); }
   }
   await t.context.close(); await f.stop();
 });
@@ -70,6 +70,12 @@ await section('dialogs and chat', async () => {
   await inSheet('Approve'); await english('the second approval'); await inSheet('Don’t approve'); await english('one of two');
   await inSheet('Leave it for now'); await english('a half shared memory');
   await act('Stop sharing'); await english('stopping'); await inSheet('Stop sharing'); await english('stopped');
+  await page.evaluate(() => { location.hash = '#/data/prp_' + '2'.padStart(32, '0'); }); await page.waitForFunction(() => /wants to add a memory/.test(document.querySelector('.doc')?.innerText || ''));
+  await act('Reject'); await english('rejecting'); await inSheet('Keep it waiting'); await act('Approve'); await inSheet('Approve'); await english('approving a proposal without a choice'); await inSheet('Not now');
+  await act('Correct first'); await english('correcting a proposal'); await page.locator('.doc').getByLabel('Text', { exact: true }).fill('Mine'); await act('Next: check and approve'); await english('approving with changes');
+  await page.locator('#sheet').getByRole('radio', { name: /^A new memory/ }).check(); await inSheet('Approve'); await english('an approved proposal'); await inSheet('Done');
+  await page.evaluate(() => { location.hash = '#/data/agt_' + '3'.padStart(32, '0'); }); await page.waitForFunction(() => /^editor/.test(document.querySelector('.doc')?.innerText || ''));
+  await act('Let it propose in another category'); await english('a new category'); await inSheet('Cancel'); await act('Let it ask'); await english('letting an agent ask'); await inSheet('Cancel'); await act('Turn off editor'); await english('turning an agent off'); await inSheet('Keep it on');
   await button(page, 'Settings'); await english('settings'); await inSheet('Close');
   await page.locator('.side a', { hasText: 'Spaces' }).click(); await wait(page); await english('Spaces');
   await page.locator('.side a', { hasText: 'Chat' }).click(); await wait(page, 500); await english('a chat');
