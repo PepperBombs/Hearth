@@ -119,10 +119,10 @@ function oldGrants(app, m) {
   const byAgent = Map.groupBy ? Map.groupBy(old, (g) => g.agent_id) : old.reduce((map, g) => map.set(g.agent_id, [...(map.get(g.agent_id) || []), g]), new Map());
   return h('section', { class: 'callout strong', 'aria-label': 'An old version is still shared' },
     h('p', {}, h('strong', {}, 'An old version is still shared.'), ' Editing doesn’t stop what you approved before. The agents below still see the old content.'),
-    [...byAgent.values()].map((grants) => h('div', { class: 'old-grant' },
-      h('p', {}, `${grants[0].agent_name}: version ${listed([...new Set(grants.map((g) => g.version))])}, ${count(grants.length, 'permission')}, the last one expires ${when(grants.map((g) => g.expires_at).sort().pop())}`),
+    [...byAgent.values()].map((grants) => [grants, grants.filter((g) => g.gives_access)]).map(([grants, giving]) => h('div', { class: 'old-grant' },
+      h('p', {}, `${grants[0].agent_name}: version ${listed([...new Set(giving.map((g) => g.version))])}, ${count(giving.length, 'permission')}, the last one expires ${when(giving.map((g) => g.expires_at).sort().pop())}`),
       h('div', { class: 'form-actions' },
-        button('Share the new version instead', () => openShare(app, m, { agentId: grants[0].agent_id, fields: [...new Set(grants.flatMap((g) => g.fields))], replaces: grants }), 'go1', { disabled: !app.canWrite() }),
+        button('Share the new version instead', () => openShare(app, m, { agentId: grants[0].agent_id, fields: [...new Set(giving.flatMap((g) => g.fields))], replaces: grants }), 'go1', { disabled: !app.canWrite() }),
         button('Stop sharing the old one', () => openRevoke(app, grants), '', { disabled: !app.canWrite() })))));
 }
 

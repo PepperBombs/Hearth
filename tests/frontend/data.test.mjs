@@ -135,7 +135,7 @@ await section('create, edit, confirm, dispute, delete', async () => {
   await inSheet(page, 'Delete permanently'); await wait(page, 400);
   check(!(await page.locator('#rows').innerText()).includes('onerror'), 'the memory is gone');
   await openRow(page, 'Storage plan'); await act(page, 'Delete'); await wait(page, 400);
-  check(/Sharing that will stop \(2\)/.test(await sheet(page)), 'deleting lists the affected grants');
+  check(/Sharing that will stop \(3\)/.test(await sheet(page)), 'deleting lists the affected grants');
   await t.shot('delete-desktop'); await inSheet(page, 'Keep it');
   await clean(t, 'editing'); await t.context.close();
 });

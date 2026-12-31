@@ -1,7 +1,7 @@
 import { $, count, h, icon } from './dom.js';
 import { ApiError, abandonReads, errorText, getSession, getStatus, hasToken, login, logout, waitingProposals, whenCoreIsSilent, whenSignedOut } from './api.js';
 import { button, dismissSheet, ends, say, sheet, shutSheet, toast } from './ui.js';
-import { discardEdit, hasUnsavedEdit, layoutData, leaveData, renderData, resetData, routeData, statusData, waitingData } from './data.js';
+import { countsProposals, discardEdit, hasUnsavedEdit, layoutData, leaveData, renderData, resetData, routeData, statusData, waitingData } from './data.js';
 import { renderSpaces, leaveSpaces } from './spaces.js';
 import { renderChat, leaveChat, resetChat, routeChat, statusChat } from './chat.js';
 
@@ -56,7 +56,7 @@ function parseRoute() {
 
 function nav(hash) {
   if (location.hash !== hash) history.pushState({ inside: true }, '', hash);
-  render();
+  render(true);
 }
 
 const ctx = {
@@ -96,6 +96,8 @@ function waitingLink(short) {
   return n > 0 && h('a', { class: 'go waits', href: WAITING, 'aria-label': name, title: short ? name : null }, icon('proposal'), !short && h('span', { class: 'cut' }, 'Proposals'), h('b', { class: 'num', 'aria-hidden': 'true' }, n > 99 ? '99+' : n));
 }
 function setWaiting(n) {
+  look++; // an older answer still under way does not count any more
+  due = counting = false;
   if (n === state.waiting) return;
   if (n > state.waiting && shown) say(`${count(n, 'proposal')} waiting for you`);
   state.waiting = n;
@@ -105,20 +107,23 @@ function setWaiting(n) {
   if (nav && at) $(`a[href="${at}"]`, nav)?.focus({ preventScroll: true });
   PAGES[shown]?.waiting?.();
 }
-// Each look is an entry in the activity, so this is asked on arrival, on return to the tab and
-// every few minutes, not with every status.
-const LOOK_EVERY = 5 * 60000;
-let looked = 0;
+// Each look is an entry in the activity, so nothing here repeats by itself. The number is read once
+// after signing in and after each decision; opening or reloading the list of proposals counts too.
+let due = true; // a look that was called for has not succeeded yet
+let counting = false;
 let look = 0;
 async function checkWaiting() {
+  due = true;
   if (!state.signedIn || state.status?.core.available === false) return;
-  looked = Date.now();
   const mine = ++look;
+  counting = true;
   try {
-    const all = await waitingProposals();
+    const all = await waitingProposals(true);
     if (mine === look && state.signedIn) setWaiting(all.length);
   } catch { /* the number stays as it was; the page itself says what does not work */ }
+  if (mine === look) counting = false;
 }
+const catchUp = () => { if (due && !counting && !countsProposals()) checkWaiting(); };
 
 // One sentence about what works right now.
 function health() {
@@ -166,6 +171,7 @@ function closeDrawer() {
 async function refreshStatus() {
   if (!state.signedIn || asking) return;
   asking = true;
+  const silent = state.status?.core.available === false;
   try {
     state.status = await getStatus();
     state.fixture = state.status.dev_fixture;
@@ -179,7 +185,7 @@ async function refreshStatus() {
   if (line) line.replaceWith(healthLine());
   renderNotice();
   PAGES[shown]?.status?.();
-  if (Date.now() - looked > LOOK_EVERY) checkWaiting();
+  if (silent && state.status.core.available) catchUp();
 }
 
 /* ---------- signing in ---------- */
@@ -189,7 +195,8 @@ function clearPage() {
   state.status = null;
   state.waiting = 0;
   look++;
-  looked = 0;
+  due = true;
+  counting = false;
   shown = '';
   drawer = false;
   appEl.classList.remove('drawer');
@@ -267,7 +274,7 @@ whenCoreIsSilent(() => {
 whenSignedOut(() => renderLogin('You’ve been signed out. Enter a new sign-in code.'));
 
 /* ---------- pages ---------- */
-function render() {
+function render(chosen = false) {
   if (!state.signedIn) return;
   closeDrawer();
   if (sheetEl.open) shutSheet();
@@ -278,15 +285,14 @@ function render() {
   document.title = `${page.title} - Hearth`;
   renderShell();
   renderNotice();
-  if (shown === at) { page.route?.(id, version, list); return; }
+  if (shown === at) { page.route?.(id, version, list, chosen); return; }
   PAGES[shown]?.leave();
   abandonReads();
   shown = at;
   viewEl.className = 'view';
   viewEl.replaceChildren();
   page.render(viewEl, ctx);
-  // The list of proposals counts them itself.
-  if (at === 'data' && list) looked = Date.now(); else checkWaiting();
+  catchUp();
 }
 
 // Same-page moves keep the draft in place; anything that would drop it asks first.
@@ -350,7 +356,6 @@ addEventListener('popstate', () => {
   } else render();
 });
 document.addEventListener('input', () => { address = location.hash; }, true);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkWaiting(); });
 addEventListener('beforeunload', (e) => { if (hasUnsavedEdit()) e.preventDefault(); });
 for (const kind of ['online', 'offline']) addEventListener(kind, () => { state.online = kind === 'online'; renderNotice(); PAGES[shown]?.status?.(); refreshStatus(); });
 // On a phone the keyboard needs the room of the bottom bar.

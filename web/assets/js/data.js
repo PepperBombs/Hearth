@@ -1,5 +1,5 @@
 // "My Data": one list with four views, and the selected item next to it.
-import { $, $$, count, daysAgo, h, icon, brief, highlight, monthName, thisYear, when } from './dom.js';
+import { $, $$, clock, count, daysAgo, h, icon, brief, highlight, monthName, thisYear, when } from './dom.js';
 import {
   ApiError, allProposals, errorText, getGrantRequest, getMemory, getProposal, listAgents, listAudit, listGrantRequests, listGrants, listMemories, listProposals, listScopes, listVersions, waitingProposals,
 } from './api.js';
@@ -26,7 +26,7 @@ const fresh = () => ({
   tab: 'memory', q: '', filters: { memory: {}, proposal: {}, grant_request: {}, grant: {}, agent: {}, audit: {} }, only: null, panel: false,
   items: [], next: null, loading: false, more: false, error: null, scopes: [], pending: 0,
   id: null, version: null, detail: null, detailLoading: false, detailError: null, editing: null, busy: false,
-  note: null, names: new Map(), // what Hearth says about one proposal, and what the proposals in the activity are called
+  loaded: '', note: null, names: new Map(), // what Hearth says about one proposal, and what the proposals in the activity are called
 });
 let ui = fresh();
 let mount = null;
@@ -34,6 +34,7 @@ let listRun = 0;
 let detailRun = 0;
 let typing = null;
 let writable = null;
+let recount = () => {};
 
 /* Nothing read from the owner's data survives signing out. */
 export function resetData() { leaveData(); ui = fresh(); }
@@ -53,20 +54,22 @@ const app = {
   canWrite: () => Boolean(mount) && mount.ctx.online && mount.ctx.status?.core.available !== false && !ui.busy,
   select: (id, version) => go(id, version),
   repaint: () => paintDetail(),
-  refresh: () => { load(); if (ui.id) loadDetail(); if (ui.tab !== 'proposal') app.checkWaiting(); },
-  reloadList: () => load(),
-  checkWaiting: () => mount?.ctx.checkWaiting(),
+  refresh: () => { load(); if (ui.id) loadDetail(); },
+  // The list of proposals counts what waits. From anywhere else, also from another page, it is asked for.
+  afterDecision: () => { load(); if (!countsProposals()) recount(); },
+  reopen: () => loadDetail(),
   isOpen: (id) => Boolean(mount) && ui.id === id,
   // Loads the open proposal again and says why. Nothing can be decided meanwhile.
   reread: async (id, text) => {
     if (ui.id !== id) return null;
     ui.busy = true;
-    ui.note = text ? { id, text } : null;
+    ui.note = null;
     await loadDetail();
     ui.busy = false;
+    if (ui.id === id && text) ui.note = { id, text }; // not before what it speaks of is there
     if (ui.id !== id) return null;
     paintDetail();
-    load();
+    app.afterDecision();
     return ui.detail;
   },
   leaveRequest: () => { closeItem(); load(); },
@@ -94,12 +97,12 @@ function fetchPage(cursor) {
 
 // All that wait come first, however old, and then the decided ones, a page at a time.
 async function fetchProposals(state, cursor) {
-  if (state && state !== 'pending') return listProposals({ state }, cursor);
-  const [waiting, page] = await Promise.all([cursor ? [] : waitingProposals(), state ? { items: [], next: null } : listProposals({}, cursor)]);
+  const [waiting, page] = await Promise.all([cursor ? [] : waitingProposals(), state === 'pending' ? { items: [], next: null } : listProposals({ state }, cursor)]);
+  if (!cursor) mount?.ctx.setWaiting(waiting.length);
+  if (state && state !== 'pending') return page;
   const decided = page.items.filter((p) => p.state !== 'pending');
   const done = new Set(decided.map((p) => p.id));
   const items = waiting.filter((p) => !done.has(p.id));
-  if (!cursor) mount?.ctx.setWaiting(items.length);
   return { items: [...items, ...decided], next: page.next };
 }
 
@@ -131,6 +134,7 @@ async function load() {
     if (mine !== listRun) return;
     ui.items = page.items;
     ui.next = page.next;
+    ui.loaded = new Date().toISOString();
     const pending = side ? await side : page.items;
     if (mine !== listRun) return;
     if (pending) ui.pending = pending.length;
@@ -182,10 +186,8 @@ async function loadDetail() {
     else if (type === 'proposal') {
       item = await getProposal(id);
       const twins = item.conflicts.filter((c) => c.type === 'same_title');
-      const about = [...new Set(item.older_grants.map((g) => g.memory_id))];
-      const [texts, grants] = await Promise.all([Promise.all(twins.map((c) => quiet(getMemory(c.memory_id, c.version)))), quiet(Promise.all(about.map((m) => listGrants({ memory_id: m }))))]);
+      const texts = await Promise.all(twins.map((c) => quiet(getMemory(c.memory_id, c.version))));
       item.same = Object.fromEntries(twins.map((c, i) => [c.memory_id, texts[i]]));
-      item.access = grants && new Set(grants.flat().filter((g) => g.gives_access).map((g) => g.id));
       const was = ui.detail;
       if (mine === detailRun && was?.id === id && was.state === 'pending' && was.digest !== item.digest && !ui.note && !ui.busy) ui.note = { id, text: 'Something here has changed since you opened it. This is how it stands now.' };
     } else if (type === 'agent') {
@@ -270,8 +272,8 @@ function setTab(tab) {
 }
 
 /* The address changed while this page is on screen. */
-export function routeData(id, version, list) {
-  if (list && list !== ui.tab) { ui.filters[list] = {}; Object.assign(ui, { tab: list, items: [], next: null, only: null, panel: false }); load(); }
+export function routeData(id, version, list, chosen) {
+  if (list && (chosen || list !== ui.tab)) { ui.filters[list] = {}; Object.assign(ui, { tab: list, items: [], next: null, only: null, panel: false }); load(); }
   if (id === ui.id && version === ui.version) return;
   ui.editing = null;
   ui.version = version;
@@ -301,6 +303,7 @@ export function renderData(view, ctx) {
   const list = h('section', { class: 'list', 'aria-label': 'List' }, top, find, lt, rows);
   const detail = h('section', { class: 'detail', id: 'detail', 'aria-label': 'Details' });
   view.append(list, detail);
+  recount = ctx.checkWaiting;
   mount = { ctx, view, search, find, top, lt, rows, list, detail };
   const { id, version, list: tab } = ctx.route;
   if (tab) { ui.tab = tab; ui.filters[tab] = {}; ui.items = []; }
@@ -314,6 +317,7 @@ export function renderData(view, ctx) {
 
 /* The number of waiting proposals changed. */
 export function waitingData() { if (mount) paintTop(); }
+export const countsProposals = () => Boolean(mount) && ui.tab === 'proposal';
 
 export function layoutData() { if (mount) { paintTop(); paintDetail(); } }
 
@@ -356,7 +360,7 @@ function paintTop() {
       label, waitingIn(t) > 0 && h('span', { class: 'count num' }, ` ${waitingIn(t)}`)))),
     ui.panel && !ctx.isPhone() ? filterForm() : '',
     chips.length ? h('div', { class: 'chips' }, chips) : '',
-    h('div', { class: 'meta', role: 'status' }, h('span', { class: 'num' }, ui.loading ? 'Loading…' : ui.error ? '' : `${count(ui.items.length, ...UNITS[ui.tab])}${ui.next ? ' so far, more below' : ''}`)));
+    h('div', { class: 'meta', role: 'status' }, h('span', { class: 'num' }, ui.loading ? 'Loading…' : ui.error ? '' : `${count(ui.items.length, ...UNITS[ui.tab])}${ui.next ? ' so far, more below' : ''}${ui.tab === 'proposal' ? `, loaded at ${clock(ui.loaded)}` : ''}`)));
   if (kept) $(`.tab[data-type="${kept}"]`, lt)?.focus();
 }
 

@@ -90,7 +90,10 @@ function access(app, a) {
   const live = a.grants.filter((g) => g.effective_state === 'active');
   const past = a.grants.filter((g) => g.effective_state !== 'active');
   const groups = new Map();
-  for (const g of live) { const k = `${g.memory_id} ${g.version} ${g.purpose} ${g.ended_by || ''}`; groups.set(k, [...(groups.get(k) || []), g]); }
+  const about = (g) => `${g.memory_id} ${g.version} ${g.purpose}`;
+  const seen = new Set(live.filter((g) => g.gives_access).map(about));
+  // An ended approval next to one that works would read as if the agent both can and can't see it.
+  for (const g of live) { const k = `${about(g)} ${seen.has(about(g)) ? '' : g.ended_by || ''}`; groups.set(k, [...(groups.get(k) || []), g]); }
   const sorted = [...groups.values()].sort((x, y) => Number(y.some((g) => g.gives_access)) - Number(x.some((g) => g.gives_access)));
   return sec('What it can see',
     !sorted.length && h('p', { class: 'tip' }, `${a.name} can’t see any memory. To share one, open the memory and choose Share.`),

@@ -61,7 +61,7 @@ await section('the two permissions', async () => {
 
 await section('turning an agent off', async () => {
   const t = await start(EMBER); const { page } = t; await act(page, 'Turn off Ember'); const s = await sheet(page);
-  check(/for good\?/.test(s) && /can’t be undone/.test(s) && /4 approvals/.test(s) && /ends new access\. What an agent has already received stays with it/.test(s), 'it says that this is final and what stays', s);
+  check(/for good\?/.test(s) && /can’t be undone/.test(s) && /5 approvals/.test(s) && /ends new access\. What an agent has already received stays with it/.test(s), 'it says that this is final and what stays', s);
   await inSheet(page, 'Keep it on'); check((await agent(page, EMBER)).status === 'active', 'nothing happens without an answer');
   await at(page, TERMINAL); await says(page, /^terminal/); const sent = await hold(page, 'POST', /\/disable$/); await act(page, 'Turn off terminal'); await inSheet(page, 'Turn off for good'); const answer = await sent.next();
   await page.evaluate(() => history.back()); await says(page, /^Ember/); await answer.send();
@@ -74,6 +74,7 @@ await section('turning an agent off', async () => {
 await section('what gives access', async () => {
   const t = await start(EMBER); const { page } = t; const yes = page.locator('[data-access=yes]'); const no = page.locator('[data-access=no]');
   check(await yes.count() === 1 && /“Storage plan”, version 1[\s\S]*Can see title and text/.test(await yes.innerText()), 'what it really sees comes first');
+  check(!/“Storage plan”, version 1\s*Can’t see it/.test(await doc(page)), 'an ended approval for the same version does not contradict it');
   check(await no.count() === 1 && /“Launch date”[\s\S]*Can’t see it\. You approved this before the upgrade/.test(await no.innerText()) && /Ended/.test(await no.innerText()), 'an approval from before the upgrade is not called active', await no.innerText());
   await page.locator('.doc summary').click(); check(/“喝茶”/.test(await doc(page)) && /Expired/.test(await doc(page)), 'what is over is kept apart');
   await no.getByRole('button', { name: 'Approve again' }).click(); await said(page, /“Launch date”, version 1/); check(await page.locator('#sheet').getByLabel('Share with').inputValue() === EMBER, 'approving again starts the usual steps'); await inSheet(page, 'Next: preview'); await said(page, /number 1/); await inSheet(page, 'Approve'); await said(page, /number 2/); await inSheet(page, 'Approve'); await page.waitForFunction(() => document.querySelectorAll('[data-access=yes]').length === 2);
@@ -88,9 +89,9 @@ await section('what gives access', async () => {
 
 await section('approvals that no longer count', async () => {
   const t = await start(); const { page } = t; await tab(page, 'Sharing'); const badges = await page.locator('.row .badge').allInnerTexts();
-  check(badges.filter((b) => b === 'Ended').length === 2 && badges.filter((b) => b === 'Active').length === 2, 'the list keeps them apart from those that give access', badges.join());
+  check(badges.filter((b) => b === 'Ended').length === 3 && badges.filter((b) => b === 'Active').length === 2, 'the list keeps them apart from those that give access', badges.join());
   await page.getByRole('button', { name: 'Filters', exact: true }).click(); await page.locator('.opt', { hasText: /^Active$/ }).click(); await page.waitForFunction(() => document.querySelectorAll('.row').length === 2 && document.querySelector('.chip'));
-  await page.locator('.opt', { hasText: 'gives no access' }).click(); await page.waitForFunction(() => [...document.querySelectorAll('.row .badge')].every((b) => b.textContent === 'Ended')); check(await page.locator('.row').count() === 2, 'and so does the filter');
+  await page.locator('.opt', { hasText: 'gives no access' }).click(); await page.waitForFunction(() => [...document.querySelectorAll('.row .badge')].every((b) => b.textContent === 'Ended')); check(await page.locator('.row').count() === 3, 'and so does the filter');
   await page.locator('.row').first().click(); await says(page, /before the upgrade, so it doesn’t count any more/); check(/^Approval for Ember to/.test(await doc(page)) && !/Ember can/.test(await page.locator('#rows').innerText()), 'none of them says that the agent can do something'); check(await page.locator('.detail').getByRole('button', { name: 'Approve again' }).count() === 1, 'one can be given again');
   await act(page, 'Stop sharing'); check(/gives no access right now/.test(await sheet(page)), 'or removed'); await inSheet(page, 'Stop sharing'); await says(page, /You stopped this[\s\S]*What the agent had already received stays with it/);
   await at(page, id('mem', 3)); await says(page, /^Launch date/); check(/Can’t see it\. You approved this before the upgrade/.test(await doc(page)) && !/Can see title/.test(await doc(page)), 'the memory says so too', await doc(page));

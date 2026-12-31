@@ -97,20 +97,22 @@ function concerns(app, p) {
 }
 
 // Who holds approvals for earlier versions, and whether they give anything at present.
-function holders(p, grants) {
+function holders(grants) {
   const by = new Map();
-  for (const g of grants) by.set(g.agent_id, [...(by.get(g.agent_id) || []), g]);
+  for (const g of [...grants].sort((a, b) => Number(b.gives_access) - Number(a.gives_access))) {
+    const key = `${g.agent_id} ${g.gives_access}`; // what gives nothing now must not look like access, or lend its later end to it
+    by.set(key, [...(by.get(key) || []), g]);
+  }
   return [...by.values()].map((gs) => {
-    const sees = p.access ? gs.some((g) => p.access.has(g.grant_id)) : null;
     const others = gs.filter((g) => g.action === 'disclose' && isProvider(g.recipient)).map((g) => g.recipient_name || g.recipient.slice(9));
-    return `${gs[0].agent_name}: version ${listed([...new Set(gs.map((g) => g.version))])}, ${count(gs.length, 'approval')}${others.length ? `, also for sending it to ${listed([...new Set(others)])}` : ''}. The last one expires ${when(gs.map((g) => g.expires_at).sort().pop())}.${sees === false ? ' It gives no access at the moment.' : ''}`;
+    return `${gs[0].agent_name}: version ${listed([...new Set(gs.map((g) => g.version))])}, ${count(gs.length, 'approval')}${others.length ? `, also for sending it to ${listed([...new Set(others)])}` : ''}. ${gs[0].gives_access ? `The last one expires ${when(gs.map((g) => g.expires_at).sort().pop())}.` : `${gs.length === 1 ? 'It gives' : 'They give'} no access at the moment.`}`;
   });
 }
 function stillShared(p) {
   if (!p.older_grants.length) return null;
   return h('section', { class: 'callout', 'aria-label': 'Approvals for older versions' },
     h('p', {}, h('strong', {}, 'There are approvals for older versions.'), ' They stay with the version you gave them for. If your decision makes a newer one, you also decide about these.'),
-    holders(p, p.older_grants).map((t) => h('p', {}, t)));
+    holders(p.older_grants).map((t) => h('p', {}, t)));
 }
 
 /* ---------- correcting ---------- */
@@ -165,8 +167,8 @@ function openApprove(app, p, correction = null) {
     const mine = affected();
     const rest = becomes === null ? [] : p.older_grants.filter((g) => !mine.includes(g));
     slot.replaceChildren(h('dl', { class: 'facts' },
-      mine.length > 0 && row('Older versions', holders(p, mine).map((t) => h('p', { class: 'mine' }, t)),
-        choice('older', 'What about these approvals?', [['stop', `Stop them. ${STOPS}`], ['keep', p.access && !mine.some((g) => p.access.has(g.grant_id)) ? 'Keep them as they are. They give no access at the moment.' : 'Keep them. These agents can go on using the older version, not this one.']], (v) => { older = v; })),
+      mine.length > 0 && row('Older versions', holders(mine).map((t) => h('p', { class: 'mine' }, t)),
+        choice('older', 'What about these approvals?', [['stop', `Stop them. ${STOPS}`], ['keep', !mine.some((g) => g.gives_access) ? 'Keep them as they are. They give no access at the moment.' : 'Keep them. Whoever has access to the older version keeps it, but gets none to this one.']], (v) => { older = v; })),
       rest.length > 0 && row('Not touched', h('p', { class: 'mine' }, `${count(rest.length, 'approval')} for ${becomes ? 'another memory' : 'the memory that already has this title'} ${rest.length === 1 ? 'stays' : 'stay'} as ${rest.length === 1 ? 'it is' : 'they are'}.`))));
   };
   const target = p.current;
@@ -219,7 +221,7 @@ async function decide(app, p, { done, wanted, act, box, title, kept }) {
     answer = await act();
   } catch (e) {
     if (is(e, 'unauthenticated')) return;
-    if (!here()) { toast(`${quote(title)} may not have been ${done}. Open it again to check.`); app.checkWaiting(); return; }
+    if (!here()) { toast(`${quote(title)} may not have been ${done}. Open it again to check.`); app.afterDecision(); return; }
     if (is(e, 'outcome_unknown')) { await lookUp(app, p, { done, wanted, title, kept }); return; }
     if (is(e, 'conflict')) {
       await showAgain(app, p, `Something here changed while you were looking, so nothing was ${done}. This is how it stands now.${app.ui.editing ? ' Your text is still here.' : ''} Please look again.`);
@@ -230,7 +232,7 @@ async function decide(app, p, { done, wanted, act, box, title, kept }) {
     }
     return;
   }
-  if (!here()) { toast(`${quote(title)} was ${done}.`); app.checkWaiting(); app.reloadList(); return; }
+  if (!here()) { toast(`${quote(title)} was ${done}.`); app.afterDecision(); return; }
   settled(app, p, { ...answer, done, title, kept });
 }
 
@@ -259,7 +261,8 @@ function settled(app, p, r) {
   app.ui.editing = app.ui.note = null;
   if (app.ui.detail?.id === p.id) app.ui.detail.state = r.state; // the owner's own doing, not news to them
   shutSheet();
-  app.refresh();
+  app.afterDecision();
+  if (app.isOpen(p.id)) app.reopen();
   if (r.done === 'rejected') { toast('Rejected. No memory was made or changed.'); return; }
   const stopped = r.revoked_grants?.length;
   sheet('It is a memory now',

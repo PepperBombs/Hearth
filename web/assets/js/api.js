@@ -76,7 +76,7 @@ const endAll = (which) => { for (const r of [...underWay]) if (which(r)) r.end('
 export const abandonReads = () => endAll((r) => r.read);
 
 // `changes`: the call writes something, so a lost answer means the outcome is unknown.
-async function request(path, { method = 'GET', body, signal, stream = false, changes = method !== 'GET', wait = changes ? WAIT.write : WAIT.read, latest = false } = {}) {
+async function request(path, { method = 'GET', body, signal, stream = false, changes = method !== 'GET', wait = changes ? WAIT.write : WAIT.read, latest = false, lasting = false } = {}) {
   const isLogin = path === '/session' && method === 'POST';
   const headers = { Accept: stream ? 'text/event-stream' : 'application/json' };
   if (token && !isLogin) headers['X-Hearth-CSRF'] = token;
@@ -88,7 +88,7 @@ async function request(path, { method = 'GET', body, signal, stream = false, cha
   let why = null;
   let timer = null;
   const mine = {
-    read: method === 'GET' && path !== '/status' && path !== '/session',
+    read: !lasting && method === 'GET' && path !== '/status' && path !== '/session',
     place,
     end(reason) { why ||= reason; abort.abort(); },
     allow(ms) { clearTimeout(timer); timer = setTimeout(() => mine.end('late'), ms); },
@@ -167,11 +167,11 @@ async function pageOf(path, params, make, { limit = 100, cursor = null } = {}) {
 }
 
 // Everything, up to a cap that keeps one request from hanging the page.
-async function collect(path, params, make, { limit = 100, maxPages = 20 } = {}) {
+async function collect(path, params, make, { limit = 100, maxPages = 20, lasting = false } = {}) {
   const out = [];
   let cursor = null;
   for (let n = 0; n < maxPages; n++) {
-    const data = await request(path + queryString({ ...params, limit, cursor }));
+    const data = await request(path + queryString({ ...params, limit, cursor }), { lasting });
     out.push(...(Array.isArray(data?.items) ? data.items : []).map(make));
     cursor = data?.next_cursor || null;
     if (!cursor) break;
@@ -306,7 +306,8 @@ export const disableAgent = (id) => request(at('agents', id, 'disable'), { metho
 
 /* ---------- proposals ---------- */
 export const listProposals = ({ state } = {}, cursor) => pageOf('/proposals', { state }, normalizeProposal, { cursor });
-export const waitingProposals = () => collect('/proposals', { state: 'pending' }, normalizeProposal);
+// `lasting`: also wanted after the owner has gone to another page.
+export const waitingProposals = (lasting = false) => collect('/proposals', { state: 'pending' }, normalizeProposal, { lasting });
 export const allProposals = () => collect('/proposals', {}, normalizeProposal);
 export const getProposal = async (id) => normalizeProposal(await request(at('proposals', id)));
 export const rejectProposal = (id) => request(at('proposals', id, 'reject'), { method: 'POST', body: {} });
@@ -324,7 +325,7 @@ function normalizeProposal(raw) {
     ...o, id: o.proposal_id || '', type: 'proposal', agent_name: shownName(o.agent_name) || o.agent_id || 'An agent',
     title: text(o.title), body: text(o.body), evidence: o.evidence ?? null, occurred_at: o.occurred_at || null, state: text(o.state) || 'pending',
     conflicts: (Array.isArray(o.conflicts) ? o.conflicts : []).map((x) => (typeof x === 'string' ? { type: x } : named(x))),
-    older_grants: (Array.isArray(o.older_grants) ? o.older_grants : []).map(named), current: o.current ?? null,
+    older_grants: (Array.isArray(o.older_grants) ? o.older_grants : []).map((x) => ({ ...named(x), gives_access: x.gives_access === true })), current: o.current ?? null,
   };
 }
 

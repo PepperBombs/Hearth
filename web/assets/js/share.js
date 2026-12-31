@@ -133,7 +133,7 @@ export async function shareSteps(app, want) {
     agent,
     title: action === 'read' ? `Let ${agent.name} read this memory?` : `Let ${agent.name} send this memory to the model behind ${agent.name}?`,
     note: number === 1 ? `This takes two approvals, and this is number 1. ${agent.name} can only use the memory once you approve both.`
-      : `The first approval is done. This is number 2 of two: ${agent.name} still gets nothing until you approve this one too.`,
+      : `The first approval is done, and this is number 2 of two: ${agent.name} still gets nothing until you approve this one too.`,
     load: async () => (await previewGrant({
       agent_id: agent.agent_id, memory_id: want.memory_id, version: want.version, fields: want.fields, purpose: want.purpose,
       action, duration_seconds: want.seconds, ...(action === 'disclose' ? { recipient: providerOf(agent) } : {}),

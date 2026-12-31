@@ -153,7 +153,8 @@ await section('the same title', async () => {
   const older = async (page) => (await api(page, 'GET', `/grants?memory_id=${id('mem', 1)}&effective_state=active`)).items;
   for (const [name, become, fate] of [['a new memory', /^A new memory/, null], ['next version, stopping', /^The next version/, /^Stop them/], ['next version, keeping', /^The next version/, /^Keep them/]]) {
     const t = await start(PLAN); const { page } = t;
-    check(/approvals for older versions/.test(await doc(page)) && /Ember: version 1, 2 approvals/.test(await doc(page)), `${name}: the page says who holds approvals for the older version`);
+    check(/approvals for older versions/.test(await doc(page)) && /Ember: version 1, 2 approvals, also for sending it to .*The last one expires/.test(await doc(page)), `${name}: the page says who holds approvals for the older version`);
+    check(/Ember: version 1, 1 approval\. It gives no access at the moment/.test(await doc(page)), `${name}: and that the one from before the upgrade gives nothing`);
     await approve(page); check(!(await page.locator('#sheet input:checked').count()), `${name}: nothing is chosen for the owner`);
     await inSheet(page, 'Approve'); check(/First choose what this should become/.test(await sheet(page)) && !decisions(t).length, `${name}: it can’t be approved without that choice`);
     await page.locator('#sheet').getByRole('radio', { name: become }).check();
@@ -162,11 +163,11 @@ await section('the same title', async () => {
       await inSheet(page, 'Approve'); check(/First choose what happens to the approvals/.test(await sheet(page)) && !decisions(t).length, `${name}: which is needed too`);
       check(/ends new access\. What an agent has already received stays with it/.test(await sheet(page)), `${name}: it says what stopping does`);
       await page.locator('#sheet').getByRole('radio', { name: fate }).check();
-    } else check(!(await page.locator('#sheet input[name=older]').count()) && /2 approvals for the memory that already has this title stay as they are/.test(await sheet(page)), `${name}: the other memory is left alone, and the page says so`);
+    } else check(!(await page.locator('#sheet input[name=older]').count()) && /3 approvals for the memory that already has this title stay as they are/.test(await sheet(page)), `${name}: the other memory is left alone, and the page says so`);
     await inSheet(page, 'Approve'); await said(page, /It is a memory now/); const body = JSON.parse(decisions(t)[0].body); const done = await sheet(page);
     check(body.replaces_memory_id === (fate ? id('mem', 1) : undefined) && body.revoke_older_grants === (name.endsWith('stopping')), `${name}: exactly that is sent`, JSON.stringify(body));
-    check((await older(page)).length === (name.endsWith('stopping') ? 0 : 2), `${name}: and done`);
-    check(name.endsWith('stopping') ? /2 approvals for older versions stopped/.test(done) : name.endsWith('keeping') ? /go on as before/.test(done) : /It is version 1/.test(done), `${name}: the result says so`, done);
+    check((await older(page)).length === (name.endsWith('stopping') ? 0 : 3), `${name}: and done`);
+    check(name.endsWith('stopping') ? /3 approvals for older versions stopped/.test(done) : name.endsWith('keeping') ? /go on as before/.test(done) : /It is version 1/.test(done), `${name}: the result says so`, done);
     await clean(t, name); await t.end();
   }
 });
@@ -187,6 +188,42 @@ await section('something changed meanwhile', async () => {
   await api(u.page, 'POST', `/proposals/${BACKUP}/reject`, {}); await api(u.page, 'PATCH', `/memories/${id('mem', 1)}`, { expected_version: 1, body: 'Newer' });
   await inSheet(u.page, 'Approve'); await says(u.page, /nothing was approved/); await approve(u.page);
   check(!(await u.page.locator('#sheet input:checked').count()), 'earlier choices do not count for the new state'); await u.end();
+});
+
+await section('when the list is read', async () => {
+  const t = await start(); const { page } = t; const waits = (n) => page.locator('.side').getByRole('link', { name: `${n} proposals waiting for you` }).waitFor();
+  const looks = () => t.calls.filter((c) => c.method === 'GET' && /^\/api\/v1\/proposals\?.*state=pending/.test(c.path)).length;
+  await waits(5); same(looks(), 1, 'signing in reads it once');
+  const other = async (what, act) => { const before = looks(); await act(); check(looks() === before, `${what} does not read it`, `${looks() - before} more`); };
+  await other('going from page to page', async () => { for (const [name, ready] of [['Chat', '#chat-input'], ['Spaces', '.spaces-empty'], ['My Data', '.row']]) { await page.locator('.side a', { hasText: name }).click(); await page.waitForSelector(ready); } });
+  await other('coming back to the tab', () => page.evaluate(async () => { document.dispatchEvent(new Event('visibilitychange')); dispatchEvent(new Event('focus')); await new Promise((ok) => { setTimeout(ok, 300); }); }));
+  await other('reloading the memories', async () => { const done = page.waitForResponse(/\/memories\?/); await page.getByRole('button', { name: 'Reload' }).click(); await done; await page.waitForFunction(() => /memor/.test(document.querySelector('.meta').innerText)); });
+  const reads = async (what, act) => { const before = looks(); await act(); await page.waitForFunction(() => /loaded at \d+:\d\d [AP]M/.test(document.querySelector('.meta').innerText)); same(looks() - before, 1, `${what} reads it once`); };
+  await reads('opening the list', () => page.locator('.side .waits').click());
+  await reads('choosing the link again', () => page.locator('.side .waits').click());
+  await api(page, 'POST', `/proposals/${BACKUP}/reject`, {});
+  await reads('Reload on the list', async () => { await page.getByRole('button', { name: 'Reload' }).click(); await waits(4); });
+  await page.locator('.row', { hasText: '备份' }).or(page.locator(`.row[data-row="${CHINESE}"]`)).first().click(); await says(page, /上午/);
+  await reads('a decision', async () => { await act(page, 'Reject'); await inSheet(page, 'Reject'); await waits(3); });
+  const answer = await hold(page, 'POST', /\/reject$/, { times: 1 }); await at(page, RIVAL); await says(page, /Written by|Proposed by/); await act(page, 'Reject'); await inSheet(page, 'Reject'); const held = await answer.next();
+  const before = looks(); await page.evaluate(() => { location.hash = '#/chat'; }); await page.waitForSelector('#chat-input'); await held.send(); await waits(2); same(looks() - before, 1, 'a decision answered on another page reads it once');
+  await page.reload(); await waits(2); check(true, 'and a reload of the page');
+  await page.locator('.side a', { hasText: 'My Data' }).click(); await page.waitForSelector('.row'); let asked; let letGo; const came = new Promise((ok) => { asked = ok; }); const free = new Promise((ok) => { letGo = ok; });
+  await page.route('**/api/v1/proposals?*', async (route) => { asked(); await free; await route.continue(); }, { times: 1 });
+  await page.reload(); await came; await page.locator('.side a', { hasText: 'Chat' }).click(); await page.waitForSelector('#chat-input'); letGo(); await waits(2); check(true, 'leaving the page before the answer does not lose the number');
+  await clean(t, 'reading'); await t.end();
+});
+
+await section('an older approval ends meanwhile', async () => {
+  const t = await start(PLAN); const { page } = t; const grants = (await api(page, 'GET', `/grants?memory_id=${id('mem', 1)}&effective_state=active`)).items;
+  await approve(page); await page.locator('#sheet').getByRole('radio', { name: /^The next version/ }).check(); await page.locator('#sheet').getByRole('radio', { name: /^Keep them. Whoever/ }).check();
+  await api(page, 'POST', `/grants/${grants.find((g) => g.action === 'disclose').grant_id}/revoke`, {});
+  await inSheet(page, 'Approve'); await says(page, /changed while you were looking, so nothing was approved/);
+  check(/Ember: version 1, 2 approvals\. They give no access at the moment/.test(await doc(page)) && !/last one expires/.test(await doc(page)), 'the page then says that nothing is shared any more', await doc(page));
+  await approve(page); await page.locator('#sheet').getByRole('radio', { name: /^The next version/ }).check();
+  check(await page.locator('#sheet').getByRole('radio', { name: /^Keep them as they are. They give no access/ }).isVisible(), 'and so does the choice');
+  check(!t.calls.some((c) => c.path.includes('/grants?memory_id=') && c.method === 'GET' && !c.path.includes('effective_state=active')), 'the page does not read the approvals for this');
+  await clean(t, 'ended', /status of 409/); await t.end();
 });
 
 await section('loaded again after a change', async () => {
