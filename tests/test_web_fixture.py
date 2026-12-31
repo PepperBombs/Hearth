@@ -111,13 +111,19 @@ def test_proposals_and_agents(browser: c.Browser) -> None:
     waiting = [row for row in rows if row["state"] == "pending"]
     assert {row["state"] for row in rows} == {"pending", "approved", "rejected"}
     assert {kind for row in waiting for kind in row["conflicts"]} == set(c.CONFLICTS)
+    kinds = set()
     for row in rows:
         path = f"/proposals/{row['proposal_id']}"
         shown = browser.get(path, c.PROPOSAL)
         assert sorted({item["type"] for item in shown["conflicts"]}) == row["conflicts"]
+        listed = {row["grant_id"]: row["gives_access"] for row in browser.all("/grants", c.GRANTS)}
+        for grant in shown["older_grants"]:
+            assert grant["gives_access"] == listed[grant["grant_id"]]
+            kinds.add(grant["gives_access"])
         decide = {"digest": shown["digest"], "revoke_older_grants": True}
         if row["state"] != "pending":
             assert browser.refused("POST", f"{path}/approve", decide) == "already_decided"
+    assert kinds == {True, False}
     first, other, *_ = (row for row in waiting if row["target_memory_id"])
     path, stale = f"/proposals/{first['proposal_id']}", f"/proposals/{other['proposal_id']}"
     before = browser.get(stale, c.PROPOSAL)["digest"]

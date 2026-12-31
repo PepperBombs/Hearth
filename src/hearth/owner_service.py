@@ -838,7 +838,7 @@ class OwnerService(Service):
         with self._operation("grant.list") as (conn, ctx):
             ctx.record(conn, "allowed", "owner_access")
             rows = conn.execute("SELECT * FROM grants ORDER BY created_at, grant_id").fetchall()
-            worth = _GrantWorth(conn, ctx.occurred_at)
+            worth = policy.GrantWorth(conn, ctx.occurred_at)
             return [
                 {**_without(row, "declaration"), "fields": json.loads(row["fields"]), **worth(row)}
                 for row in rows
@@ -961,63 +961,6 @@ class OwnerService(Service):
 
 def _without(row: sqlite3.Row, name: str) -> dict[str, object]:
     return {key: value for key, value in dict(row).items() if key != name}
-
-
-class _GrantWorth:
-    """Whether a grant gives access now, and what the owner can do if it does not."""
-
-    def __init__(self, conn: sqlite3.Connection, now: str) -> None:
-        self._conn, self._now = conn, now
-        self._live: dict[tuple[str, ...], dict[policy.Key, policy.Coverage]] = {}
-        self._agents = {row["agent_id"]: row for row in conn.execute("SELECT * FROM agents")}
-
-    def __call__(self, row: sqlite3.Row) -> dict[str, object]:
-        needed = self._needed(row)
-        return {
-            "gives_access": needed == [],
-            "still_needed": needed or [],
-            "ended_by": policy.ended_by(row, self._agents[row["agent_id"]])
-            if row["state"] == "active"
-            else None,
-        }
-
-    def _needed(self, row: sqlite3.Row) -> list[str] | None:
-        """None if nothing can be done with this grant any more."""
-        agent = self._agents[row["agent_id"]]
-        if (
-            row["state"] != "active"
-            or row["expires_at"] <= self._now
-            or agent["status"] != "active"
-        ):
-            return None
-        provider = agent["model_provider"]
-        if policy.provider_chain(self._conn, row["agent_id"]) is None:
-            return ["declare_recipient", "approve_again"]
-        if row["declaration"] != agent["declaration"]:
-            return ["approve_again"]
-        chain = policy.recipient_chain(self._conn, row["recipient"])
-        if chain is None:
-            return ["declare_recipient"]
-        parties = {("read", f"agent:{row['agent_id']}"), ("disclose", provider)}
-        if row["action"] == "disclose":
-            parties |= {("disclose", party) for party in chain}
-        own = common = frozenset(json.loads(row["fields"]))
-        missing = set()
-        for action, party in parties:
-            covered = self._fields(row, action, party)
-            common &= covered
-            if not own & covered:
-                missing.add(action)
-        if not common and not missing:  # each covers something, but nothing is in all
-            missing.add("disclose")
-        return sorted(missing, reverse=True)
-
-    def _fields(self, row: sqlite3.Row, action: str, party: str) -> frozenset[str]:
-        about = (row["agent_id"], action, row["purpose"], party)
-        if about not in self._live:
-            self._live[about] = policy.granted(self._conn, *about, self._now)
-        found = self._live[about].get((row["memory_id"], row["version"]))
-        return found.fields if found else frozenset()
 
 
 def _owner_view(memory: sqlite3.Row, row: sqlite3.Row) -> dict[str, object]:

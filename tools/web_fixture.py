@@ -212,10 +212,10 @@ class State:
         about = {item["memory_id"] for item in conflicts if item["type"] == "same_title"} | {target}
         shown_of_grant = (
             "grant_id", "memory_id", "version", "agent_id", "agent_name", "action", "recipient",
-            "recipient_name", "purpose", "expires_at",
+            "recipient_name", "purpose", "expires_at", "gives_access",
         )  # fmt: skip
         older = [
-            {name: grant[name] for name in shown_of_grant}
+            {name: self.shown_grant(grant)[name] for name in shown_of_grant}
             for grant in self.grants
             if proposal["state"] == "pending" and grant["memory_id"] in about
             and self.shown_grant(grant)["effective_state"] == "active"
@@ -302,6 +302,9 @@ class State:
         first = fixed_id("mem", 1)
         self._grant(first, "read", f"agent:{EMBER}", now, now + timedelta(days=1), "active")
         self._grant(first, "disclose", PROVIDER, now, now + timedelta(days=1), "active")
+        # Approved before the upgrade as well, so a proposal shows one that gives nothing now.
+        self._grant(first, "read", f"agent:{EMBER}", start, now + timedelta(days=5),
+                    "active")["ended_by"] = "upgrade"  # fmt: skip
         self._grant(fixed_id("mem", 4), "read", f"agent:{EMBER}", start, now - timedelta(hours=1),
                     "active")  # fmt: skip
         self._grant(fixed_id("mem", 6), "read", f"agent:{WRITER}", start, now + timedelta(days=9),

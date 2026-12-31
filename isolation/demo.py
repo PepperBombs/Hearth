@@ -14,11 +14,13 @@ import fcntl
 import http.client
 import json
 import os
+import secrets
 import select
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -30,6 +32,8 @@ import anyio
 from mcp import Client, StdioServerParameters
 from mcp_types import TextContent
 
+from hearth.adapters import portable
+from hearth.contracts import SNAPSHOT_FORMAT_VERSION, PortableSnapshot
 from hearth.ember import PROVIDER, PURPOSE, setup
 from hearth.web.owner import EMBER_NAME
 
@@ -464,55 +468,78 @@ def model_problem(directory: Path) -> str | None:
 def seed(place: Place) -> None:
     """Through the owner's command and an agent's MCP server, as anybody else would."""
 
-    def owner(*arguments: str, text: str = "") -> Any:
-        done = _role(place, "owner", "hearth-owner", *arguments, text=text)
+    def owner(*arguments: str, text: str = "", file: Path | None = None) -> Any:
+        done = _role(place, "owner", "hearth-owner", *arguments, text=text, file=file)
         if done.returncode != 0:
             raise DemoError(f"the sample data could not be written: {done.stderr.strip()}")
         return json.loads(done.stdout) if done.stdout.strip() else None
 
-    def agent(name: str, role: str, provider: str) -> None:
+    def agent(name: str, role: str, provider: str, *extra: str) -> str:
         handoff = f"{role}.handoff"
-        owner(
+        added = owner(
             "agent-add", "--name", name, "--provider", provider,
-            "--uid", str(env.ROLE_ID[role]), "--write-scope", data.SCOPE,
+            "--uid", str(env.ROLE_ID[role]), *extra,
             "--credential-out", str(place.site / "owner" / handoff),
         )  # fmt: skip
         real_core.hand_over(place.site, handoff, role)
+        return str(added["agent_id"])
 
     for purpose in (PURPOSE, data.AGENT_PURPOSE):
         owner("purpose-add", purpose)
-    owner("provider-add", PROVIDER)
+    for provider in (PROVIDER, data.AGENT_PROVIDER):
+        owner("provider-add", provider)
     agent(EMBER_NAME, "ember", PROVIDER)
-    agent(data.AGENT, "agent-a", "none")
+    writer = agent(
+        data.AGENT, "agent-a", data.AGENT_PROVIDER, "--purpose", data.AGENT_PURPOSE,
+        "--may-request-access",
+    )  # fmt: skip
     made = {}
     for scope, kind, title, body, when in data.OWNED:
         made[title] = owner(
             "memory-add", "--scope", scope, "--kind", kind, "--title", title, "--body-file", "-",
             "--evidence", data.NOTICE, "--occurred-at", when, text=body,
         )["memory_id"]  # fmt: skip
-    anyio.run(_agent_writes, place, made[data.REQUESTED])
+    with tempfile.TemporaryDirectory(prefix="hearth-demo-") as folder:
+        bundle = Path(folder) / "claims"
+        portable.write_bundle(_claims(writer), bundle)
+        bundle.chmod(0o644)  # the owner of the demo is another user; it is a made-up sample
+        owner("import", "/dev/stdin", file=bundle)
+    anyio.run(_agent_asks, place, made[data.REQUESTED])
 
 
-async def _agent_writes(place: Place, wanted: str) -> None:
+def _claims(writer: str) -> PortableSnapshot:
+    """What an agent wrote earlier, as the export of another Hearth would hold it."""
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    memories = [f"mem_{secrets.token_hex(16)}" for _ in data.CLAIMED]
+    tables: dict[str, list[dict[str, object]]] = {
+        "agents": [{"agent_id": writer, "name": data.AGENT, "created_at": now}],
+        "memories": [
+            {"memory_id": item, "scope": data.SCOPE, "current_version": 1, "created_at": now}
+            for item in memories
+        ],
+        "memory_versions": [
+            {
+                "memory_id": item, "version": 1, "kind": kind, "title": title, "body": body,
+                "evidence": data.NOTICE, "occurred_at": None, "author_kind": "agent",
+                "author_id": writer, "asserted_status": status, "superseded_by": None,
+                "created_at": now,
+            }
+            for item, (kind, title, body, status) in zip(memories, data.CLAIMED, strict=True)
+        ],
+        "sources": [], "source_revisions": [], "grants": [], "tombstones": [],
+    }  # fmt: skip
+    return PortableSnapshot(SNAPSHOT_FORMAT_VERSION, now, tables)
+
+
+async def _agent_asks(place: Place, wanted: str) -> None:
     line = _role_command(place, "agent-a", "hearth-mcp")
     server = StdioServerParameters(command=line[0], args=line[1:], cwd=REPO)
-    calls: list[tuple[str, dict[str, Any]]] = [
-        ("memory_add", {
-            "scope": data.SCOPE, "kind": kind, "title": title, "body": body,
-            "assertion": assertion, "evidence": data.NOTICE,
-        })
-        for kind, title, body, assertion in data.CLAIMED
-    ]  # fmt: skip
-    calls.append(("access_request", {
-        "memory_id": wanted, "version": 1, "fields": ["title", "body"],
-        "purpose": data.AGENT_PURPOSE,
-    }))  # fmt: skip
+    wish = {"memory_id": wanted, "version": 1, "fields": ["title", "body"]}
     async with Client(server) as client:
-        for name, arguments in calls:
-            result = await client.call_tool(name, arguments)
-            if result.is_error:
-                text = [item.text for item in result.content if isinstance(item, TextContent)]
-                raise DemoError(f"the sample agent was refused: {' '.join(text)[:200]}")
+        result = await client.call_tool("access_request", wish)
+        if result.is_error:
+            text = [item.text for item in result.content if isinstance(item, TextContent)]
+            raise DemoError(f"the sample agent was refused: {' '.join(text)[:200]}")
 
 
 # -- shared ----------------------------------------------------------------------------
@@ -526,12 +553,15 @@ def _role_command(place: Place, role: str, program: str, *arguments: str) -> lis
 
 
 def _role(
-    place: Place, role: str, program: str, *arguments: str, text: str = ""
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        _role_command(place, role, program, *arguments), cwd=REPO, input=text,
-        capture_output=True, text=True, check=False, timeout=60,
-    )  # fmt: skip
+    place: Place, role: str, program: str, *arguments: str, text: str = "",
+    file: Path | None = None,
+) -> subprocess.CompletedProcess[str]:  # fmt: skip
+    command = _role_command(place, role, program, *arguments)
+    options: dict[str, Any] = {"cwd": REPO, "capture_output": True, "text": True, "timeout": 60}
+    if file is None:
+        return subprocess.run(command, input=text, check=False, **options)
+    with open(file, "rb") as given:
+        return subprocess.run(command, stdin=given, check=False, **options)
 
 
 def _gateway_answers(port: int) -> bool:

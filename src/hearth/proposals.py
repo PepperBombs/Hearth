@@ -13,7 +13,7 @@ import sqlite3
 from collections.abc import Mapping
 from typing import Any
 
-from . import model, search
+from . import model, policy, search
 from .audit import AuditContext
 from .core import Content, insert_memory, insert_version, validated_content
 from .errors import Refusal
@@ -187,15 +187,26 @@ def review(conn: sqlite3.Connection, row: sqlite3.Row, now: str) -> Row:
     return {**shown, "digest": digest}
 
 
+_OF_A_GRANT = (
+    "grant_id", "memory_id", "version", "agent_id", "agent_name", "action", "recipient",
+    "purpose", "expires_at",
+)  # fmt: skip
+
+
 def _live_grants(conn: sqlite3.Connection, memory_id: str, now: str) -> list[Row]:
+    """Those nobody withdrew, and whether each still gives access: an upgrade or another
+    recipient may have ended it."""
     rows = conn.execute(
-        "SELECT g.grant_id, g.memory_id, g.version, g.agent_id, a.name AS agent_name, g.action,"
-        " g.recipient, g.purpose, g.expires_at FROM grants g JOIN agents a USING (agent_id)"
+        "SELECT g.*, a.name AS agent_name FROM grants g JOIN agents a USING (agent_id)"
         " WHERE g.memory_id = ? AND g.state = 'active' AND g.expires_at > ?"
         " ORDER BY g.created_at, g.grant_id",
         (memory_id, now),
-    )
-    return [dict(row) for row in rows]
+    ).fetchall()
+    worth = policy.GrantWorth(conn, now)
+    return [
+        {name: row[name] for name in _OF_A_GRANT} | {"gives_access": worth(row)["gives_access"]}
+        for row in rows
+    ]
 
 
 def corrected(row: sqlite3.Row, correction: Mapping[str, Any] | None) -> Content:

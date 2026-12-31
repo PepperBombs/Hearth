@@ -279,10 +279,16 @@ all of them. Its store does not say which approval an answer rested on, so new a
 
 - The migration of Ember's own store marks, once, every answer that used a memory. A marked answer is never shown and never given to the
   model, whatever is approved later. The upgrade erases nothing.
-- Its sources are still checked, and a withdrawn, expired or deleted one erases it as before. To keep the two apart, the core answers
-  `approval_ended` instead of `not_found` if the old grants would still allow exactly this read by today's rules, no newer grant for it has been
-  withdrawn or has expired, and the provider has not changed since the upgrade. A change of provider is a decision about who receives the
-  data, so it counts as a withdrawal.
+- Its sources are still checked, and a withdrawn, expired or deleted one erases it. What counts is the approvals of its time: if they no longer
+  cover one of its sources, by the rule they were made under, the first check erases it, whatever has been approved since. A withdrawal that
+  Ember has not seen yet is therefore not hidden by a new approval. If another old approval still covers the source, the text stays, hidden.
+- The end of a newer approval for a source erases it too, unless another newer one covered the same fields at that moment. So does a change of
+  provider since the upgrade, because it is a decision about who receives the data. An Ember that was registered with `none` needs a
+  provider now, so naming one erases its old answers.
+- Ember asks this with `memory_get` and `before_upgrade: true`. The core answers `approval_ended` if the old approvals still count, else
+  `not_found`, and never content. Without that parameter it answers `approval_ended` only where a read is refused.
+- An answer made after the upgrade follows the new approvals only. An old withdrawal never erases it, even if it used the same version as an
+  old answer: Ember keeps and erases the two groups apart.
 - Only the agent registered as `ember` at the time of the migration gets that answer. The mark is set in the migration and by nothing else.
   Every other agent gets `not_found`, so nobody outside learns that a record still exists.
 

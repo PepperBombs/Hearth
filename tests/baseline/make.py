@@ -28,14 +28,15 @@ LONG = 300 * 86_400
 # Each chat and the memories its only answer used, in this order.
 CHATS = {
     "plain": "", "single": "S", "pair": "PQ", "erased": "R", "mixed_last": "MN",
-    "mixed_first": "NM",
+    "mixed_first": "NM", "renewed": "T", "twice": "U",
 }  # fmt: skip
 
 
 def build(site: EmberSite) -> dict[str, object]:
     call = site.owner.call
-    ids = {key: site.remember(f"TITLE_{key}", f"LOOKUP{key} SRC_{key}") for key in "SPQRMN"}
+    ids = {key: site.remember(f"TITLE_{key}", f"LOOKUP{key} SRC_{key}") for key in "SPQRMNTU"}
     grants = {key: site.allow(ids[key], duration_seconds=LONG) for key in ids}
+    again = {"U": site.allow(ids["U"], duration_seconds=LONG)}  # as good as the first
     chats = {}
     for name, keys in CHATS.items():
         chats[name] = site.conversation()
@@ -47,6 +48,8 @@ def build(site: EmberSite) -> dict[str, object]:
     site.ember.stop()
     site.store.close()
     site.revoke(grants["N"])  # Ember is off and does not learn it
+    site.revoke(grants["T"])  # nor this, but here the owner approves again
+    again["T"] = site.allow(ids["T"], duration_seconds=LONG)
 
     # Other agents, by what the owner had approved.
     read = {"memory_id": site.d, "version": 1, "fields": ["title", "body"],
@@ -98,7 +101,8 @@ def build(site: EmberSite) -> dict[str, object]:
     return {
         "agents": agents,
         "memories": {**ids, "claim": site.d, "private": site.p}, "chats": chats,
-        "ember_grants": grants, "both_grants": kept, "request": asked, "previews": previews,
+        "ember_grants": grants, "ember_again": again, "both_grants": kept,
+        "request": asked, "previews": previews,
         "ember_fields": FIELDS, "ember_purpose": PURPOSE, "purpose": site.PURPOSE,
     }  # fmt: skip
 

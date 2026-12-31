@@ -65,10 +65,18 @@ def _object(required: list[str], properties: dict[str, Schema]) -> Schema:
 
 AGENT_METHODS: dict[str, Method] = {
     "memory_get": Method(
-        _object(
-            ["memory_id", "version"],
-            {"memory_id": _STRING, "version": _POSITIVE, "fields": _FIELDS, "purpose": _PURPOSE},
-        ),
+        {
+            **_object(
+                ["memory_id", "version"],
+                {
+                    "memory_id": _STRING, "version": _POSITIVE, "fields": _FIELDS,
+                    "purpose": _PURPOSE,
+                    # Asks about old approvals instead, and never gets content. For Ember.
+                    "before_upgrade": {"const": True},
+                },
+            ),
+            "dependentRequired": {"before_upgrade": ["fields"]},
+        },  # fmt: skip
         description="Read one memory version: every field you may receive, or only those you name.",
     ),
     "memory_search": Method(

@@ -168,6 +168,37 @@ def test_old_previews_and_requests_cannot_be_approved(site: OldSite) -> None:
     assert site.owner.call("request_list", {})["items"] == []
 
 
+def test_a_proposal_shows_which_older_grants_still_share(site: OldSite) -> None:
+    agent = IDS["agents"]["both"]
+    approve(site, "both", own("both"), "provider:x")
+    site.owner.call("agent_proposing", {"agent_id": agent, "scope": site.SCOPE, "allowed": True})
+    new = {"memory_id": READ["memory_id"], "base_version": 1, "purpose": READ["purpose"],
+           "kind": "decision", "title": "t", "body": "b"}  # fmt: skip
+    site.agent_named("both").call("memory_propose_update", new)
+
+    def shown() -> dict[str, Any]:
+        (row,) = site.owner.call("proposal_list", {})["items"]
+        return site.owner.call("proposal_get", {"proposal_id": row["proposal_id"]})
+
+    def access() -> dict[str, bool]:
+        return {row["grant_id"]: row["gives_access"] for row in shown()["older_grants"]}
+
+    def listed() -> dict[str, bool]:
+        return {row["grant_id"]: row["gives_access"]
+                for row in site.owner.call("grant_list", {})["items"]}  # fmt: skip
+
+    before = access()
+    assert set(before.values()) == {True, False} and before.items() <= listed().items()
+    assert [before[grant] for grant in IDS["both_grants"]] == [False, False]
+    # When the other approval ends, what was shown is no longer true, so it binds nobody.
+    old, giving = shown(), [grant for grant, gives in before.items() if gives]
+    site.revoke(giving[:1])
+    assert access()[giving[1]] is False and access().items() <= listed().items()
+    decide = {"proposal_id": old["proposal_id"], "digest": old["digest"],
+              "revoke_older_grants": False}  # fmt: skip
+    assert error_code(site.owner.call, "proposal_approve", decide) == "conflict"
+
+
 def test_an_outside_agent_cannot_tell_ended_from_missing(site: OldSite) -> None:
     for name in ("both", "reads-only"):
         client, replies = site.raw("agent", f"sample-{name}"), []
@@ -403,6 +434,136 @@ def test_a_newer_version_erases_no_old_answer(site: OldSite) -> None:
     assert "ANSWER_" not in site.model.prompts[-1]
 
 
+def new_answer(site: OldSite, chat: str, key: str, text: str) -> None:
+    message = site.say(chat, "ASK", lambda _: [search(f"LOOKUP{key}")], text)[-1][1]["message"]
+    assert message["text"] == text and message["sources"][0]["title"] == f"TITLE_{key}"
+
+
+@pytest.mark.parametrize("first", ["look", "recheck", "question"])
+@pytest.mark.parametrize("chat", ["mixed_last", "mixed_first"])
+def test_new_approvals_hide_no_earlier_withdrawal(site: OldSite, chat: str, first: str) -> None:
+    renew(site, "SPQRMNTU")  # all of them, before Ember's first look
+    site.open()
+    if first == "look":
+        assert last(site, chat) == WITHDRAWN
+    elif first == "recheck":
+        site.ember.recheck()
+    else:
+        assert site.say(site.chats[chat], "NEXT", "A fixed reply.")[-1][0] == "done"
+        assert "NEXT" in site.model.prompts[-1]
+    assert not any(word in str(site.model.prompts) for word in ("ANSWER_", "TITLE_", "SRC_"))
+    for _ in range(2):
+        erased(site, "mixed_last", "mixed_first", "erased")
+        kept(site, "plain", "single", "pair", "renewed", "twice")
+        assert last(site, "mixed_last") == last(site, "mixed_first") == WITHDRAWN
+        assert last(site, "single") == last(site, "renewed") == last(site, "twice") == OLD
+        site.reopen()
+        site.ember.recheck()
+
+
+def test_a_restart_before_the_first_look_changes_nothing(site: OldSite) -> None:
+    renew(site, "MN")
+    site.open()  # marks the answers, and nobody asks for them
+    kept(site, "mixed_last", "mixed_first")
+    site.core.stop()
+    site.core.start()
+    site.reopen()
+    site.ember.recheck()
+    erased(site, "mixed_last", "mixed_first")
+    kept(site, "single", "pair", "renewed", "twice")
+
+
+def test_an_equivalent_old_approval_keeps_the_text(site: OldSite) -> None:
+    site.open()
+    site.revoke(IDS["ember_grants"]["U"])
+    renew(site, "U", "read")
+    site.ember.recheck()
+    assert last(site, "twice") == OLD
+    kept(site, "twice", "renewed")
+    site.revoke(IDS["ember_again"]["U"][:1])
+    renew(site, "U")
+    assert last(site, "twice") == WITHDRAWN
+    erased(site, "twice")
+    kept(site, "renewed")
+
+
+def test_only_the_end_of_a_used_approval_erases(site: OldSite) -> None:
+    site.open()
+    ids, both = site.ids, IDS["agents"]["both"]
+    text = {"kind": "decision", "title": "TITLE_S", "body": "LOOKUPS SRC_S new"}
+    site.owner.call("memory_update", {"memory_id": ids["S"], "expected_version": 1, **text})
+    site.owner.call("provider_add", {"recipient": "provider:other"})
+    site.owner.call("purpose_add", {"purpose": "another purpose"})
+    s = ids["S"]
+    for grants in (
+        renew(site, "T"),  # another memory
+        renew(site, "S", version=2),
+        site.allow(s, purpose="another purpose"),
+        site.allow(s, fields=["evidence"]),  # which no answer used
+        site.allow(s, "disclose", recipient="provider:other"),
+        [site.grant_one(agent_id=both, memory_id=s, version=1, fields=["body"], purpose=PURPOSE,
+                        action="read", recipient=f"agent:{both}")],
+    ):  # fmt: skip
+        site.revoke(grants)
+        site.ember.recheck()
+        kept(site, "single", "pair", "twice")
+    # One of two new approvals that say the same is no end either, but the second is,
+    # and what is approved afterwards does not undo it.
+    first, second = renew(site, "S"), renew(site, "S")
+    site.revoke(first)
+    site.ember.recheck()
+    kept(site, "single")
+    site.revoke(second)
+    renew(site, "S")
+    site.ember.recheck()
+    erased(site, "single")
+    kept(site, "pair", "twice")
+    assert last(site, "twice") == OLD
+
+
+def test_new_answers_follow_the_new_approvals_only(site: OldSite) -> None:
+    made = renew(site, "N")
+    site.open()
+    other = site.conversation()
+    new_answer(site, other, "N", "FRESH one")
+    new_answer(site, site.chats["mixed_last"], "N", "FRESH two")
+    site.reopen()
+    for _ in range(2):
+        site.ember.recheck()
+        assert site.messages(other)[1]["text"] == "FRESH one"
+        shown = site.messages(site.chats["mixed_last"])
+        assert (shown[1]["reason"], shown[3]["text"]) == ("sources_withdrawn", "FRESH two")
+    # Withdrawing an old approval again says nothing about them either.
+    fresh = renew(site, "Q")
+    third = site.conversation()
+    new_answer(site, third, "Q", "FRESH three")
+    site.revoke(IDS["ember_grants"]["Q"])
+    site.ember.recheck()
+    erased(site, "pair")
+    assert site.messages(third)[1]["text"] == "FRESH three"
+    site.revoke(made + fresh)
+    assert site.messages(other)[1]["withheld"] and site.messages(third)[1]["withheld"]
+    assert b"FRESH" not in site.bytes_on_disk()
+
+
+def test_only_ember_is_told_what_the_upgrade_ended(site: OldSite) -> None:
+    ask = {**READ, "fields": ["title", "body"], "before_upgrade": True}
+    approve(site, "both", own("both"), "provider:x")
+    for name in ("both", "changed", "reads-only"):
+        for memory in (READ["memory_id"], site.ids["S"], MISSING):
+            code = error_code(site.agent_named(name).call, "memory_get",
+                              {**ask, "memory_id": memory})  # fmt: skip
+            assert code == "not_found", (name, memory)
+    ember = site.agent_named("ember")
+    renew(site, "SN")
+    for key, code in {"S": "approval_ended", "N": "not_found", "M": "approval_ended"}.items():
+        used = {"memory_id": site.ids[key], "version": 1, "fields": FIELDS, "purpose": PURPOSE,
+                "before_upgrade": True}  # fmt: skip
+        assert error_code(ember.call, "memory_get", used) == code, key
+        del used["fields"]
+        assert error_code(ember.call, "memory_get", used) == "invalid_request"
+
+
 def test_the_mark_is_set_in_one_step(tmp_path: Path) -> None:
     site = OldSite(tmp_path)
     conn = sqlite3.connect(site.state / "ember.db")
@@ -414,6 +575,6 @@ def test_the_mark_is_set_in_one_step(tmp_path: Path) -> None:
     rows = conn.execute("SELECT old, EXISTS (SELECT 1 FROM sources s WHERE s.message_id ="
                         " m.message_id) FROM messages m").fetchall()  # fmt: skip
     conn.close()
-    assert len(rows) == 12 and all(old == depends for old, depends in rows)
+    assert len(rows) == 16 and all(old == depends for old, depends in rows)
     assert {old for old, _ in rows} == {0, 1}
     assert PURPOSE == IDS["ember_purpose"] and FIELDS == IDS["ember_fields"]
