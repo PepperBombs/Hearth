@@ -13,11 +13,13 @@ from typing import Protocol
 
 from ..client import within
 from ..errors import HearthError
+from ..matching import MAX_QUERY, lacking
 from ..protocol import Message
 from . import PURPOSE
 
+__all__ = ["MAX_QUERY", "Core", "Memory", "MemoryReader", "Ref", "lacking"]
+
 FIELDS = ("title", "body", "assertion_status")  # of model.FIELDS, what an answer needs
-MAX_QUERY = 100
 MAX_RESULTS = 4
 MAX_LOOKUPS = 12  # core calls of one search
 LIST_PAGE = 20
@@ -26,11 +28,6 @@ STATE_SECONDS = 3.0
 
 _WORD = re.compile(r"[^\W_]+(?:[-.][^\W_]+)*")
 _HAN = re.compile(r"[\u3400-\u9fff]{3,}")
-_HAN_SIGN = re.compile(r"[\u3400-\u9fff]")
-# What is compared: a run of Chinese, or a whole word of another script with its inner signs.
-_PART = re.compile(r"[\u3400-\u9fff]+|[^\W_\u3400-\u9fff]+(?:[-.'’][^\W_\u3400-\u9fff]+)*")
-_VOWELS = re.compile("[aeiouy]+")
-_SHORT = re.compile("[^aeiouy]*[aeiouy][^aeiouywx]")  # plan, stop: doubles its last letter
 
 
 class Core(Protocol):
@@ -66,85 +63,13 @@ class Memory:
         }
 
 
-def lacking(queries: Collection[str], text: str) -> list[str]:
-    """The searched words that a text does not contain.
-
-    The search also returns memories that match only in part, and this tells which part
-    is missing. The queries say the same in several languages, so only the one that fits
-    the text best counts. A Chinese word is not delimited, so it is covered piece by piece.
-    Any other word must be there as a whole, at most with another ordinary English ending:
-    names that begin alike are different names.
-    """
-    known = set(_parts(text))
-    best: tuple[float, list[str]] | None = None
-    for query in queries:
-        parts = _parts(query[:MAX_QUERY])
-        missing = [piece for part in parts for piece in _uncovered(part, text, known)]
-        size = sum(map(len, parts))
-        if size:
-            share = sum(map(len, missing)) / size
-            best = min(best or (share, missing), (share, missing), key=lambda found: found[0])
-    return list(dict.fromkeys(best[1])) if best else []
-
-
-def _parts(text: str) -> list[str]:
-    return [re.sub("['’][sS]$", "", part) for part in _PART.findall(text)]
-
-
-def _uncovered(part: str, text: str, known: Collection[str]) -> list[str]:
-    if not _HAN_SIGN.match(part):
-        return [] if any(_same_word(part, word) for word in known) else [part]
-    if part in text:
-        return []
-    covered = [False] * len(part)
-    for start in range(len(part) - 1):
-        if part[start : start + 2] in text:
-            covered[start] = covered[start + 1] = True
-    masked = "".join(" " if one else sign for sign, one in zip(part, covered, strict=True))
-    return masked.split()
-
-
-def _same_word(one: str, other: str) -> bool:
-    """Equal, or the same English word with another ending. Two capitalised words may both
-    be names, and then Roberts is not the plural of Robert."""
-    first, second = one.casefold(), other.casefold()
-    if first == second:
-        return True
-    if one[0].isupper() and other[0].isupper():
-        return False
-    return first[0] == second[0] and not _bases(first).isdisjoint(_bases(second))
-
-
-def _bases(word: str) -> set[str]:
-    """The word, and every word that it is a regular plural, -ed or -ing form of."""
-    if not (word.isascii() and word.isalpha()):
-        return {word}
-    shorter = (word[:-cut] + end for cut in range(1, 5) for end in ("", "e", "y", "ie"))
-    return {word, *(base for base in shorter if word in _inflected(base))}
-
-
-def _inflected(base: str) -> set[str]:
-    if len(base) < 3 or not _VOWELS.search(base):
-        return set()
-    if base.endswith("e"):
-        forms = {base + "s"}
-        if not base.endswith("ee") or len(_VOWELS.findall(base)) > 1:  # not feed from fee
-            forms.add(base + "d")
-        if base.endswith("ie"):
-            return forms | {base[:-2] + "ying"}
-        return forms | {base + "ing" if base.endswith(("ee", "oe", "ye")) else base[:-1] + "ing"}
-    if re.search("[^aeiou]y$", base):
-        return {base[:-1] + "ies", base[:-1] + "ied", base + "ing"}
-    forms = {base + ("es" if base.endswith(("s", "x", "z", "ch", "sh")) else "s")}
-    if base.endswith("o"):
-        forms.add(base + "es")
-    double = base + base[-1]
-    if _SHORT.fullmatch(base):
-        return forms | {double + "ed", double + "ing"}
-    forms |= {base + "ed", base + "ing"}
-    if re.search("[^aeiou][aeiou][^aeiouywx]$", base):  # travelled and traveled
-        forms |= {double + "ed", double + "ing"}
-    return forms
+def _params(ref: Ref) -> Message:
+    return {
+        "memory_id": ref.memory_id,
+        "version": ref.version,
+        "fields": list(ref.fields),
+        "purpose": PURPOSE,
+    }
 
 
 class MemoryReader:
@@ -167,16 +92,18 @@ class MemoryReader:
 
         Raises ``core_unavailable`` if the core did not decide.
         """
-        found = self._call(
-            "memory_get",
-            {
-                "memory_id": ref.memory_id,
-                "version": ref.version,
-                "fields": list(ref.fields),
-                "purpose": PURPOSE,
-            },
-        )
+        found = self._call("memory_get", _params(ref))
         return None if found is None else Memory(ref, dict(found["fields"]))
+
+    def stood(self, ref: Ref) -> bool:
+        """Whether what the owner approved before the upgrade would still allow this source,
+        whatever was approved since. Raises like ``read``."""
+        try:
+            self._core.call("memory_get", {**_params(ref), "before_upgrade": True})
+        except HearthError as error:
+            if error.code in ("approval_ended", "not_found"):
+                return error.code == "approval_ended"
+        raise HearthError("core_unavailable")
 
     def search(self, *queries: str) -> list[Memory]:
         """The best matches for the same words in one or more languages. The core matches
@@ -250,6 +177,6 @@ class MemoryReader:
         try:
             return self._core.call(method, params)
         except HearthError as error:
-            if error.code == "not_found":
+            if error.code in ("not_found", "approval_ended"):
                 return None
             raise HearthError("core_unavailable") from None

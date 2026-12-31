@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .errors import HearthError
 from .methods import METHODS
+from .model import MAX_UID
 from .protocol import (
     Channel,
     Message,
@@ -78,7 +79,12 @@ class Pulse:
         self._lock = threading.Lock()
         self._sock: socket.socket | None = None
         self._failed = float("-inf")
+        self.news = threading.Condition()  # told when a check finds that the core does not run
         self.refusal: Message | None = None
+        self.other_user = False  # whether somebody else than the core's user listens there
+
+    def failed_since(self, asked: float) -> bool:
+        return self._failed >= asked
 
     def check(self, deadline: float, asked: float) -> bool:
         """A failure that was found after ``asked`` answers this caller as well."""
@@ -88,11 +94,13 @@ class Pulse:
         if not self._lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
             return False
         try:
-            if self._failed >= asked:
+            if self.failed_since(asked):
                 return False
             alive = self._ask(deadline)
             if not alive and patient:  # who had less time cannot tell for others
-                self._failed = time.monotonic()
+                with self.news:
+                    self._failed = time.monotonic()
+                    self.news.notify_all()
             return alive
         finally:
             self._lock.release()
@@ -105,7 +113,8 @@ class Pulse:
                 self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                 self._sock.settimeout(SILENCE_SECONDS)
                 self._sock.connect(str(self._path))
-                if peer_uid(self._sock) != self._core_uid:
+                self.other_user = peer_uid(self._sock) != self._core_uid
+                if self.other_user:
                     raise ConnectionError("not the core")
                 self._sock.shutdown(socket.SHUT_WR)
             if not _readable(self._sock, deadline - time.monotonic()):
@@ -131,6 +140,8 @@ class CoreClient:
     """``core_uid`` is the user the core must run as; by default, this one.
 
     Threads may share it. Their calls take turns, and the wait for one counts as well.
+    Turns have no order: a later call may get one first. So a caller that waits is told at
+    once when the core is found not to run, and does not wait for a turn to learn it.
     """
 
     def __init__(
@@ -142,8 +153,8 @@ class CoreClient:
         self._credential = credential
         self._wire: Wire | None = None
         self._sequence = 0
-        self._turn = threading.RLock()
         self._pulse = Pulse(path, self._core_uid)
+        self._taken = False  # whether somebody has the turn; guarded by the pulse's news
         self._waiting_since: float | None = None
 
     def is_connected(self) -> bool:
@@ -157,6 +168,10 @@ class CoreClient:
         """Whether the core runs, asked now and answered within ``SILENCE_SECONDS``."""
         return self._pulse.check(_deadline(SILENCE_SECONDS), time.monotonic())
 
+    def met_other_user(self) -> bool:
+        """Whether the last attempt found another user behind the socket than the core's."""
+        return self._pulse.other_user
+
     def waiting(self) -> float:
         """For how many seconds the call under way has been without an answer."""
         since = self._waiting_since
@@ -165,7 +180,7 @@ class CoreClient:
     def connect(self) -> None:
         """Open a connection and authenticate it, unless one is still usable."""
         asked = time.monotonic()
-        with self._my_turn(_deadline(CONNECT_SECONDS)):
+        with self._my_turn(_deadline(CONNECT_SECONDS), asked):
             self._connect(asked)
 
     def call(self, method: str, params: Message, *, descriptor: int | None = None) -> Message:
@@ -178,7 +193,7 @@ class CoreClient:
         spec = METHODS[self._channel].get(method)
         lost = "outcome_unknown" if spec is not None and spec.writes else "unavailable"
         patience = CALL_SECONDS if descriptor is None else FILE_CALL_SECONDS
-        with self._my_turn(_deadline(patience)):
+        with self._my_turn(_deadline(patience), asked):
             self._sequence += 1
             request_id = f"r{self._sequence}"
             message = request(request_id, method, params)
@@ -216,13 +231,22 @@ class CoreClient:
             wire.close()
 
     @contextmanager
-    def _my_turn(self, deadline: float) -> Iterator[None]:
-        if not self._turn.acquire(timeout=max(0.0, deadline - time.monotonic())):
-            raise HearthError("unavailable")  # nothing was sent
+    def _my_turn(self, deadline: float, asked: float) -> Iterator[None]:
+        pulse = self._pulse
+        with pulse.news:
+            pulse.news.wait_for(
+                lambda: not self._taken or pulse.failed_since(asked),
+                max(0.0, deadline - time.monotonic()),
+            )
+            if self._taken or pulse.failed_since(asked):
+                raise HearthError("unavailable")  # nothing was sent
+            self._taken = True
         try:
             yield
         finally:
-            self._turn.release()
+            with pulse.news:
+                self._taken = False
+                pulse.news.notify_all()
 
     def _connect(self, asked: float) -> bool:
         """Whether a new connection was made."""
@@ -292,7 +316,7 @@ def configured_core_uid() -> int | None:
     value = os.environ.get("HEARTH_CORE_UID")
     if value is None:
         return None
-    if not (value.isascii() and value.isdigit()):
+    if not (value.isascii() and value.isdigit() and len(value) <= 10 and int(value) <= MAX_UID):
         raise ValueError("HEARTH_CORE_UID is not a uid")
     return int(value)
 

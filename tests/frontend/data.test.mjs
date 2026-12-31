@@ -135,7 +135,7 @@ await section('create, edit, confirm, dispute, delete', async () => {
   await inSheet(page, 'Delete permanently'); await wait(page, 400);
   check(!(await page.locator('#rows').innerText()).includes('onerror'), 'the memory is gone');
   await openRow(page, 'Storage plan'); await act(page, 'Delete'); await wait(page, 400);
-  check(/Sharing that will stop \(2\)/.test(await sheet(page)), 'deleting lists the affected grants');
+  check(/Sharing that will stop \(3\)/.test(await sheet(page)), 'deleting lists the affected grants');
   await t.shot('delete-desktop'); await inSheet(page, 'Keep it');
   await clean(t, 'editing'); await t.context.close();
 });
@@ -214,16 +214,18 @@ await section('sharing with Ember', async () => {
 await section('requests and grants', async () => {
   const f = await fixture(); const t = await open(browser, f.url); const { page } = t;
   await page.waitForSelector('.row'); await page.locator('.tab', { hasText: 'Requests' }).click(); await wait(page, 400);
-  check(await page.locator('.row').count() === 3, 'three requests wait');
+  check(await page.locator('.row').count() === 4, 'four requests wait');
   await page.locator('.row').nth(0).click(); await page.waitForSelector('.doc'); await wait(page);
   check(/isn’t the latest content/.test(await doc(page)) && /The handover covers/.test(await doc(page)), 'a request for an old version says so and shows the content'); await t.shot('request-desktop');
   await act(page, 'Review and approve'); await page.waitForSelector('#sheet.official'); await inSheet(page, 'Approve'); await wait(page, 600);
   check(/one more is needed/.test(await sheet(page)), 'one approval is not enough and the page says why');
   await inSheet(page, 'See the other one'); await page.waitForSelector('#sheet.official'); await inSheet(page, 'Approve'); await wait(page, 700);
-  check(await page.locator('.row').count() === 1, 'the matching request is used for the second approval');
+  check(await page.locator('.row').count() === 2, 'the matching request is used for the second approval');
   await page.locator('.row').first().click(); await page.waitForSelector('.doc'); await wait(page);
   check(/can’t approve this request. You can only deny it/.test(await doc(page)) && !(await page.locator('.detail').getByRole('button', { name: 'Review and approve' }).count()), 'a request without a preview can only be denied');
   await act(page, 'Deny'); await inSheet(page, 'Deny'); await wait(page, 500);
+  check(await page.locator('.row').count() === 1, 'denying clears one');
+  await page.locator('.row').first().click(); await page.waitForSelector('.doc'); await wait(page); await act(page, 'Deny'); await inSheet(page, 'Deny'); await wait(page, 500); // the one from before the upgrade
   check(/No requests waiting for you/.test(await page.locator('#rows').innerText()), 'denying clears it');
   await page.locator('.tab', { hasText: 'Sharing' }).click(); await wait(page, 400);
   const states = await page.locator('.row .badge').allInnerTexts();

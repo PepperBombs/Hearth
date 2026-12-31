@@ -16,12 +16,13 @@ from pathlib import Path
 
 import anyio
 import pytest
+from mcp import Client
 
 from hearth import runtime
 from hearth.client import CoreClient, configured_core_uid
 from hearth.errors import HearthError
 from hearth.owner_service import initialize
-from hearth.protocol import request
+from hearth.protocol import Channel, request
 from hearth.runtime import ChannelAccess, RuntimeRefusal
 from hearth.storage import Database
 from hearth.wire import Disconnected, Wire
@@ -36,7 +37,7 @@ from tests.harness import (
     table,
     wait_until,
 )
-from tests.test_e2e import Lab, call, ok, refused
+from tests.test_e2e import PURPOSE, SCOPE, Lab, call, ok, refused
 
 
 @pytest.fixture
@@ -190,7 +191,8 @@ def test_a_second_core_is_refused(site: Site, tmp_path: Path):
         done = CoreProcess.command(*command)
         assert done.returncode == 1 and "another core" in done.stderr
     assert not (tmp_path / "x").exists()
-    assert site.a.call("memory_add", site.memory())["version"] == 1  # the first is unharmed
+    recorded = site.a.call("memory_propose", site.memory())["status"]
+    assert recorded == "waits_for_owner"  # the first is unharmed
     site.core.stop()
     assert CoreProcess.command("migrate", "--data-dir", str(data)).returncode == 0
 
@@ -211,7 +213,9 @@ def test_phase_1_database_opens_with_its_data(world: World, tmp_path: Path):
     assert stored(world.path) == before
     # Its clock starts in 2027, so the grant may not be valid yet; the owner sees it all.
     owner = CoreClient(core.owner_socket, "owner", world.owner_token)
-    assert owner.call("grant_list", {})["items"][0]["grant_id"] == grant
+    grants = owner.call("grant_list", {})["items"]  # made in one moment, so in any order
+    assert {row["grant_id"] for row in grants if row["action"] == "read"} == {grant}
+    assert sorted(row["action"] for row in grants) == ["disclose", "read"]
     found = {row["memory_id"] for row in owner.call("memory_search", {})["items"]}
     assert found == {world.d, world.p}
 
@@ -264,7 +268,7 @@ def test_peer_uid_is_an_additional_check(tmp_path: Path):
 
 
 def test_restart_keeps_grants_and_revocations(site: Site):
-    kept = site.a.call("memory_add", site.memory())["memory_id"]
+    kept = site.claim()
     site.grant(memory_id=kept)
     site.owner.call("grant_revoke", {"grant_id": site.grant()})
     before, audit = stored(site.db), site.audit()
@@ -273,7 +277,8 @@ def test_restart_keeps_grants_and_revocations(site: Site):
         for method in ("memory_get", "memory_list"):
             params = site.read() if method == "memory_get" else {"purpose": site.PURPOSE}
             assert error_code(site.b.call, method, params) == "unavailable"
-        assert error_code(site.a.call, "memory_add", site.memory()) == "unavailable"  # never sent
+        # Never sent.
+        assert error_code(site.a.call, "memory_propose", site.memory()) == "unavailable"
         assert error_code(site.owner.call, "grant_list", {}) == "unavailable"
         site.core.start()
         # The same client objects reconnect with a new handshake.
@@ -283,18 +288,22 @@ def test_restart_keeps_grants_and_revocations(site: Site):
         assert site.audit()[: len(audit)] == audit
 
 
-def write_until_stopped(site: Site, number: signal.Signals) -> tuple[list[str], list[str]]:
+def write_until_stopped(
+    site: Site, number: signal.Signals, clients: list[tuple[CoreClient, str]]
+) -> tuple[list[str], list[str]]:
     """Three writers. Returns titles that were acknowledged and titles left unknown."""
     acknowledged: list[str] = []
     unknown: list[str] = []
 
     def writer(name: int) -> None:
-        client = site.client("agent", site.a_token)
+        client, method = clients[name]
         for number in range(10_000):
             title = f"w{name}-{number}"
             try:
-                client.call("memory_add", site.memory(title=title))
+                client.call(method, site.memory(title=title))
             except HearthError as error:
+                if error.code == "too_many_proposals":
+                    continue  # refused for certain, and not among the acknowledged
                 if error.code == "outcome_unknown":
                     unknown.append(title)
                 else:
@@ -317,7 +326,10 @@ def write_until_stopped(site: Site, number: signal.Signals) -> tuple[list[str], 
 
 @pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGKILL])
 def test_ending_during_writes_loses_and_repeats_nothing(site: Site, number: signal.Signals):
-    acknowledged, unknown = write_until_stopped(site, number)
+    """The owner's own memories, which is the only way in besides an approval."""
+    token = site.owner_file.read_text().strip()
+    clients = [(site.client("owner", token), "memory_add") for _ in range(3)]
+    acknowledged, unknown = write_until_stopped(site, number, clients)
     assert len(acknowledged) > 3
     site.core.start()
     versions = [row for row in table(site.db, "memory_versions") if row["title"].startswith("w")]
@@ -333,12 +345,34 @@ def test_ending_during_writes_loses_and_repeats_nothing(site: Site, number: sign
         if (row["action"], row["result"]) == ("memory.add", "allowed")
     }
     assert {row["memory_id"] for row in versions} <= audited
-    assert site.a.call("memory_add", site.memory())["version"] == 1
+    assert site.owner.call("memory_add", site.memory())["version"] == 1
+
+
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGKILL])
+def test_ending_while_agents_propose_loses_and_repeats_nothing(
+    site: Site, number: signal.Signals
+):
+    tokens = [site.agent(f"writer-{index}", site.SCOPE)[1] for index in range(3)]
+    clients = [(site.client("agent", token), "memory_propose") for token in tokens]
+    acknowledged, unknown = write_until_stopped(site, number, clients)
+    assert acknowledged
+    site.core.start()
+    rows = table(site.db, "proposals")
+    titles = [row["title"] for row in rows]
+    assert len(titles) == len(set(titles))
+    assert set(acknowledged) <= set(titles) <= set(acknowledged) | set(unknown)
+    audited = {row["proposal_id"] for row in site.audit() if row["action"] == "proposal.create"}
+    assert {row["proposal_id"] for row in rows} <= audited
+    assert len(table(site.db, "memories")) == 2  # none of them became a memory
 
 
 def test_core_killed_during_a_request(site: Site):
-    """The write was sent but cannot commit; the client must not claim either way."""
+    """The writes were sent but cannot commit; the clients must not claim either way.
+
+    One is an agent's proposal, one the owner's approval, which writes a memory.
+    """
     site.grant()
+    approval = site.propose(title="approved")
     site.a.connect()
     site.b.connect()
     outcomes: dict[str, str] = {}
@@ -346,10 +380,13 @@ def test_core_killed_during_a_request(site: Site):
     def attempt(name: str, client: CoreClient, method: str, params: dict) -> None:
         outcomes[name] = error_code(client.call, method, params)
 
-    before = stored(site.db)
+    before, new = stored(site.db), site.memory(title="new")
     with blocked_database(site.db):
         threads = [
-            threading.Thread(target=attempt, args=("write", site.a, "memory_add", site.memory())),
+            threading.Thread(target=attempt, args=("write", site.a, "memory_propose", new)),
+            threading.Thread(
+                target=attempt, args=("approve", site.owner, "proposal_approve", approval)
+            ),
             threading.Thread(target=attempt, args=("read", site.b, "memory_get", site.read())),
         ]
         for thread in threads:
@@ -359,14 +396,22 @@ def test_core_killed_during_a_request(site: Site):
         site.core.kill()
         for thread in threads:
             thread.join()
-    assert outcomes == {"write": "outcome_unknown", "read": "unavailable"}
+    assert outcomes == {
+        "write": "outcome_unknown", "approve": "outcome_unknown", "read": "unavailable",
+    }  # fmt: skip
     site.core.start()
     assert stored(site.db) == before
     assert site.b.call("memory_get", site.read())["fields"] == {"body": site.BODY}
+    # The owner looks, sees that it still waits, and approves again. That makes one memory.
+    assert site.owner.call("proposal_approve", approval)["version"] == 1
+    assert [row["title"] for row in table(site.db, "memory_versions")].count("approved") == 1
 
 
-def test_lost_write_response_is_not_repeated(site: Site, tmp_path: Path):
-    """The core commits, but a proxy drops the response."""
+@pytest.mark.parametrize("channel", ["agent", "owner"])
+def test_lost_write_response_is_not_repeated(site: Site, tmp_path: Path, channel: Channel):
+    """The core commits, but a proxy drops the response. By an agent it is a proposal, by
+    the owner an approval that writes a memory."""
+    approval = site.propose(title="once") if channel == "owner" else None
     listener = socket.socket(socket.AF_UNIX)
     listener.bind(str(tmp_path / "proxy.sock"))
     listener.listen()
@@ -384,7 +429,7 @@ def test_lost_write_response_is_not_repeated(site: Site, tmp_path: Path):
                 near.close()
                 continue
             connections.append(near)
-            far = site.raw("agent")
+            far = site.raw(channel)
             far.send(hello, 5)
             near.send(far.receive(5), 5)
             far.send(near.receive(5), 5)
@@ -394,25 +439,40 @@ def test_lost_write_response_is_not_repeated(site: Site, tmp_path: Path):
 
     thread = threading.Thread(target=proxy, daemon=True)
     thread.start()
-    client = CoreClient(tmp_path / "proxy.sock", "agent", site.a_token)
+    token = site.a_token if channel == "agent" else site.owner_file.read_text().strip()
+    client = CoreClient(tmp_path / "proxy.sock", channel, token)
     with pytest.raises(HearthError) as caught:
-        client.call("memory_add", site.memory(title="once"))
+        if approval is None:
+            client.call("memory_propose", site.memory(title="once"))
+        else:
+            client.call("proposal_approve", approval)
     assert caught.value.code == "outcome_unknown"
     time.sleep(0.3)
     assert len(connections) == 1
-    assert [row["title"] for row in table(site.db, "memory_versions")].count("once") == 1
+    written = "proposals" if approval is None else "memory_versions"
+    assert [row["title"] for row in table(site.db, written)].count("once") == 1
+    if approval is not None:  # approving again after an unknown result changes nothing
+        data = stored(site.db)
+        assert error_code(site.owner.call, "proposal_approve", approval) == "already_decided"
+        assert stored(site.db) == data
+        shown = site.owner.call("proposal_get", {"proposal_id": approval["proposal_id"]})
+        assert (shown["state"], shown["result_version"]) == ("approved", 1)
     listener.shutdown(socket.SHUT_RDWR)
     listener.close()
 
 
-def test_sigterm_lets_a_running_request_finish(site: Site):
+@pytest.mark.parametrize("channel", ["agent", "owner"])
+def test_sigterm_lets_a_running_request_finish(site: Site, channel: Channel):
     result: list[object] = []
     assert site.core.process is not None
-    site.a.connect()
+    if channel == "agent":
+        client, call_, written = site.a, ("memory_propose", site.memory(title="last")), "proposals"
+    else:
+        client, call_ = site.owner, ("proposal_approve", site.propose(title="last"))
+        written = "memory_versions"
+    client.connect()
     with blocked_database(site.db):
-        thread = threading.Thread(
-            target=lambda: result.append(site.a.call("memory_add", site.memory(title="last")))
-        )
+        thread = threading.Thread(target=lambda: result.append(client.call(*call_)))
         thread.start()
         wait_until(lambda: database_users(site.db) == {site.core.pid})
         site.core.process.send_signal(signal.SIGTERM)
@@ -420,17 +480,24 @@ def test_sigterm_lets_a_running_request_finish(site: Site):
     thread.join()
     assert site.core.process.wait(timeout=10) == 0
     assert len(result) == 1
-    assert table(site.db, "memory_versions")[-1]["title"] == "last"
+    assert table(site.db, written)[-1]["title"] == "last"
 
 
-def test_a_client_that_vanishes_harms_nobody(site: Site):
-    gone = site.raw("agent", site.a_token)
+@pytest.mark.parametrize("channel", ["agent", "owner"])
+def test_a_client_that_vanishes_harms_nobody(site: Site, channel: Channel):
+    if channel == "agent":
+        token, method, params = site.a_token, "memory_propose", site.memory(title="vanished")
+    else:
+        token, method = site.owner_file.read_text().strip(), "proposal_approve"
+        params = site.propose(title="vanished")
+    gone = site.raw(channel, token)
     with blocked_database(site.db):
-        gone.send(request("x", "memory_add", site.memory(title="vanished")), 5)
+        gone.send(request("x", method, params), 5)
         wait_until(lambda: database_users(site.db) == {site.core.pid})
         gone.close()
     assert site.b.call("memory_list", {"purpose": site.PURPOSE})["total"] == 0
-    versions = [row for row in table(site.db, "memory_versions") if row["title"] == "vanished"]
+    written = "proposals" if channel == "agent" else "memory_versions"
+    versions = [row for row in table(site.db, written) if row["title"] == "vanished"]
     assert len(versions) == 1  # it had been received completely, so it is whole
     stored(site.db)  # includes the integrity check
 
@@ -449,16 +516,16 @@ DECISION = {"kind": "decision", "title": "存储方案", "body": "项目决定�
 
 
 def test_bridge_outlives_the_core_without_reading_the_database(lab: Lab):
-    _, credential = lab.agent("agent-a", "--write-scope", "project:hearth")
+    _, credential = lab.agent("agent-a", "--propose-scope", "project:hearth")
     listing = {"purpose": "project handover"}
 
     async def scenario() -> None:
         async with lab.session(credential) as client:
-            await ok(client, "memory_add", scope="project:hearth", **DECISION)
+            await ok(client, "memory_propose", scope="project:hearth", **DECISION)
             lab.core.stop()
             for tool, arguments in (
                 ("memory_list", listing),
-                ("memory_add", {"scope": "project:hearth", **DECISION}),
+                ("memory_propose", {"scope": "project:hearth", **DECISION}),
                 ("no_such_tool", {}),
             ):
                 assert (await refused(client, tool, **arguments))["error"]["code"] == "unavailable"
@@ -467,11 +534,12 @@ def test_bridge_outlives_the_core_without_reading_the_database(lab: Lab):
 
             async def write(outcome: list[str]) -> None:
                 failed, payload = await call(
-                    client, "memory_add", scope="project:hearth", **DECISION
+                    client, "memory_propose", scope="project:hearth", **second
                 )
                 outcome.append(payload["error"]["code"] if failed else "written")
 
             outcome: list[str] = []
+            second = {**DECISION, "title": "另一项"}  # an equal one would be kept once anyway
             with blocked_database(lab.db):
                 async with anyio.create_task_group() as tasks:
                     tasks.start_soon(write, outcome)
@@ -481,42 +549,87 @@ def test_bridge_outlives_the_core_without_reading_the_database(lab: Lab):
             assert outcome == ["outcome_unknown"]
 
     anyio.run(scenario)
-    assert len(table(lab.db, "memories")) == 1
+    assert len(table(lab.db, "proposals")) == 1 and table(lab.db, "memories") == []
     done = lab.command("memory-search")
     assert done.returncode == 1 and "unavailable" in done.stderr
 
 
-def test_two_bridges_updating_the_same_version(lab: Lab):
-    _, credential = lab.agent("agent-a", "--write-scope", "project:hearth")
+def test_two_agents_changing_the_same_version_cannot_both_win(lab: Lab):
+    """Both propose for version 1. After one is approved the other is out of date, and an
+    approval of it that was prepared before is refused."""
+    memory = lab.owner("memory-add", "--scope", SCOPE, "--kind", "decision", "--title", "存储方案",
+                       "--body-file", "-", stdin="原来的决定")["memory_id"]  # fmt: skip
+    credentials = []
+    for name in ("agent-a", "agent-b"):
+        agent_id, credential = lab.agent(name, "--propose-scope", SCOPE)
+        lab.share(agent_id, memory, "body")
+        credentials.append(credential)
 
     async def scenario() -> list[object]:
         results: list[object] = []
-        async with lab.session(credential) as one, lab.session(credential) as two:
-            made = await ok(one, "memory_add", scope="project:hearth", **DECISION)
-            update = {"memory_id": made["memory_id"], **DECISION}
 
-            async def attempt(client: object, version: int) -> None:
-                failed, payload = await call(
-                    client,  # type: ignore[arg-type]
-                    "memory_update",
-                    expected_version=version,
-                    **update,
-                )
-                results.append(payload["error"]["code"] if failed else payload["version"])
+        async def attempt(client: Client, body: str) -> None:
+            made = await ok(
+                client, "memory_propose_update", memory_id=memory, base_version=1,
+                **{**DECISION, "body": body}, purpose=PURPOSE,
+            )  # fmt: skip
+            results.append(made["status"])
 
-            for version in range(1, 6):
-                async with anyio.create_task_group() as tasks:
-                    for client in (one, two):
-                        tasks.start_soon(attempt, client, version)
+        async with lab.session(credentials[0]) as one, lab.session(credentials[1]) as two:
+            async with anyio.create_task_group() as tasks:
+                tasks.start_soon(attempt, one, "甲的版本")
+                tasks.start_soon(attempt, two, "乙的版本")
         return results
 
-    results = anyio.run(scenario)
-    assert results.count("version_conflict") == 5
-    assert sorted(item for item in results if isinstance(item, int)) == [2, 3, 4, 5, 6]
+    assert anyio.run(scenario) == ["waits_for_owner"] * 2  # neither learns of the other
+    owner = lab.owner_client()
+    shown = [
+        owner.call("proposal_get", {"proposal_id": row["proposal_id"]})
+        for row in owner.call("proposal_list", {})["items"]
+    ]
+    kinds = [[item["type"] for item in one["conflicts"]] for one in shown]
+    assert kinds == [["other_proposal"], ["other_proposal"]]
+    first, second = (
+        {"proposal_id": one["proposal_id"], "digest": one["digest"], "revoke_older_grants": False}
+        for one in shown
+    )
+    assert owner.call("proposal_approve", first)["version"] == 2
+    data = stored(lab.db)
+    assert error_code(owner.call, "proposal_approve", second) == "conflict"
+    assert stored(lab.db) == data
+    again = owner.call("proposal_get", {"proposal_id": second["proposal_id"]})
+    (conflict,) = again["conflicts"]
+    assert (conflict["type"], conflict["version"]) == ("newer_version", 2)
+    assert again["state"] == "pending" and again["current"]["body"] == shown[0]["body"]
+
+
+def test_approving_one_proposal_at_the_same_time_writes_one_memory(site: Site):
+    approval = site.propose(title="once")
+    token = site.owner_file.read_text().strip()
+    owners = [site.client("owner", token) for _ in range(4)]
+    results: list[object] = []
+
+    def attempt(owner: CoreClient) -> None:
+        try:
+            results.append(owner.call("proposal_approve", approval)["version"])
+        except HearthError as error:
+            results.append(error.code)
+
+    for owner in owners:
+        owner.connect()
+    with blocked_database(site.db):  # so that all of them wait for the same moment
+        threads = [threading.Thread(target=attempt, args=(owner,)) for owner in owners]
+        for thread in threads:
+            thread.start()
+        time.sleep(0.2)
+    for thread in threads:
+        thread.join()
+    assert sorted(results, key=str) == [1, "already_decided", "already_decided", "already_decided"]
+    assert [row["title"] for row in table(site.db, "memory_versions")].count("once") == 1
 
 
 def test_bridge_killed_during_a_request(lab: Lab):
-    _, credential = lab.agent("agent-a", "--write-scope", "project:hearth")
+    _, credential = lab.agent("agent-a", "--propose-scope", "project:hearth")
     bridge = subprocess.Popen(
         [sys.executable, "-m", "hearth.mcp_server"],
         env={
@@ -531,7 +644,7 @@ def test_bridge_killed_during_a_request(lab: Lab):
         "protocolVersion": "2025-06-18", "capabilities": {},
         "clientInfo": {"name": "test", "version": "0"},
     }  # fmt: skip
-    write = {"name": "memory_add", "arguments": {"scope": "project:hearth", **DECISION}}
+    write = {"name": "memory_propose", "arguments": {"scope": "project:hearth", **DECISION}}
 
     def say(**message: object) -> None:
         assert bridge.stdin is not None
@@ -550,7 +663,7 @@ def test_bridge_killed_during_a_request(lab: Lab):
     bridge.stdout.close()
     lab.owner("purpose-add", "after")  # another client is unaffected
     data = stored(lab.db)
-    assert len(data["memories"]) == len(data["memory_versions"]) == 1
+    assert len(data["proposals"]) == 1 and data["memories"] == data["memory_versions"] == []
     assert lab.core.process is not None and lab.core.process.poll() is None
 
 

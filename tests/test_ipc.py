@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from hearth.errors import HearthError
-from hearth.methods import AGENT_METHODS, OWNER_METHODS
+from hearth.methods import AGENT_METHODS, OWNER_METHODS, REMOVED_WRITES
 from hearth.protocol import MAX_FRAME_BYTES, encode_frame, handshake, request
 from hearth.wire import Disconnected, Wire
 from tests.conftest import error_code
@@ -55,14 +55,15 @@ def ended(wire: Wire) -> bool:
 
 
 def test_methods_and_credentials_work_only_on_their_own_socket(site: Site):
-    assert len(AGENT_METHODS) == 7
+    assert len(AGENT_METHODS) == 8
     agent, owner = (
         site.raw("agent", site.b_token),
         site.raw("owner", site.owner_file.read_text()[:-1]),
     )
     for method in sorted(OWNER_METHODS.keys() - AGENT_METHODS.keys()):
         reply = exchange(agent, method, {})
-        assert (reply["ok"], reply["error"]["code"]) == (False, "forbidden"), method
+        code = "propose_instead" if method in REMOVED_WRITES else "forbidden"
+        assert (reply["ok"], reply["error"]["code"]) == (False, code), method
     for method in sorted(AGENT_METHODS.keys() - OWNER_METHODS.keys()):
         assert exchange(owner, method, {})["error"]["code"] == "forbidden", method
     # Shared names keep the meaning of their own channel: the agent gets no owner access.
@@ -151,7 +152,7 @@ def test_bad_frames_end_only_their_own_connection(site: Site, channel):
         wire.sock.sendall(data)
         wire.close()
     assert "id" in exchange(bystander, "memory_search", {"query": "x"})
-    assert site.a.call("memory_add", site.memory())["version"] == 1
+    assert site.a.call("memory_propose", site.memory())["status"] == "waits_for_owner"
 
 
 def test_slow_frames_time_out_alone(site: Site):
@@ -178,7 +179,7 @@ def test_connections_are_limited_per_agent_and_per_socket(site: Site):
     ninth = site.raw("agent")
     ninth.send(handshake(site.b_token), 5)
     assert ninth.receive(5)["error"]["code"] == "limit_exceeded"
-    assert site.a.call("memory_add", site.memory())["version"] == 1
+    assert site.a.call("memory_propose", site.memory())["status"] == "waits_for_owner"
     held += [site.raw("agent") for _ in range(40)]  # fills the agent socket
     assert len(site.owner.call("agent_list", {})["items"]) == 2  # the owner still gets in
     for wire in held:
@@ -301,7 +302,9 @@ def test_grant_terms_are_enforced_in_the_core(site: Site):
     site.owner.call("provider_add", {"recipient": "provider:acme"})
     get = site.b.call
     assert error_code(get, "memory_get", site.read()) == "not_found"
-    site.grant()
+    site.grant_one()
+    assert error_code(get, "memory_get", site.read()) == "not_found"  # reading alone
+    site.grant_one(action="disclose", recipient=site.PROVIDER)
     assert get("memory_get", site.read())["fields"] == {"body": site.BODY}
     for changes in (
         {"purpose": "other"}, {"purpose": "never registered"}, {"fields": ["title"]},
@@ -311,15 +314,13 @@ def test_grant_terms_are_enforced_in_the_core(site: Site):
         assert error_code(get, "memory_get", site.read(**changes)) == "not_found", changes
     to_provider = site.read(recipient="provider:acme")
     assert error_code(get, "memory_disclose", to_provider) == "not_found"
-    site.grant(action="disclose", recipient="provider:acme")
+    site.grant_one(action="disclose", recipient="provider:acme")
     assert get("memory_disclose", to_provider)["recipient"] == "provider:acme"
     to_agent = site.read(recipient=f"agent:{site.a_id}")
     assert error_code(get, "memory_disclose", to_agent) == "not_found"
     assert error_code(site.a.call, "memory_get", site.read()) == "not_found"  # writer, no grant
 
-    update = {**site.memory(body="v2"), "memory_id": site.d, "expected_version": 1}
-    update.pop("scope")
-    assert site.a.call("memory_update", update)["version"] == 2
+    site.claim(site.d, body="v2")
     assert error_code(get, "memory_get", site.read(version=2)) == "not_found"
     assert get("memory_get", site.read())["version"] == 1
 
@@ -327,8 +328,15 @@ def test_grant_terms_are_enforced_in_the_core(site: Site):
     site.owner.call("agent_provider", provider)
     assert error_code(get, "memory_get", site.read()) == "not_found"
     site.owner.call("agent_provider", {**provider, "model_provider": "provider:acme"})
-    assert get("memory_get", site.read())["version"] == 1  # covered by the disclose grant
+    # The disclose grant names this recipient, but it is from before the declaration.
+    assert error_code(get, "memory_get", site.read()) == "not_found"
+    site.grant_one()
+    assert error_code(get, "memory_get", site.read()) == "not_found"
+    site.grant_one(action="disclose", recipient="provider:acme")
+    assert get("memory_get", site.read())["version"] == 1
     site.owner.call("agent_provider", {**provider, "model_provider": "none"})
+    assert error_code(get, "memory_get", site.read()) == "not_found"
+    site.owner.call("agent_provider", {**provider, "model_provider": site.PROVIDER})
 
     site.grant(fields=["title"], duration_seconds=1)
     assert get("memory_get", site.read(fields=["title"]))
@@ -338,8 +346,8 @@ def test_grant_terms_are_enforced_in_the_core(site: Site):
 
 def test_private_record_changes_nothing_another_agent_sees(site: Site):
     for number in range(4):
-        made = site.a.call("memory_add", site.memory(title=f"决定 {number}"))
-        site.grant(memory_id=made["memory_id"], fields=["title", "body"])
+        made = site.claim(title=f"决定 {number}")
+        site.grant(memory_id=made, fields=["title", "body"])
 
     def observe() -> list[object]:
         seen: list[object] = []
@@ -435,7 +443,7 @@ def test_no_content_is_written_after_a_revocation_returns(site: Site):
 
 
 def test_an_agent_that_stops_reading_cannot_hold_up_revocation(site: Site):
-    big = site.a.call("memory_add", site.memory(body="😀" * 65_536))["memory_id"]
+    big = site.claim(body="😀" * 65_536)
     grant = site.grant(memory_id=big)
     stuck = site.raw("agent", site.b_token)
     stuck.send(request("x", "memory_get", site.read(memory_id=big)), 5)
@@ -467,7 +475,7 @@ def test_audit_failure_closes_access(site: Site):
         with pytest.raises(HearthError) as caught:
             live.call(method, params)
         assert caught.value.code == "unavailable" and site.BODY not in str(caught.value.as_dict())
-    assert error_code(site.a.call, "memory_add", site.memory()) == "unavailable"
+    assert error_code(site.a.call, "memory_propose", site.memory()) == "unavailable"
     assert error_code(site.client("agent", site.b_token).connect) == "unavailable"
     assert error_code(site.owner.call, "memory_get", {"memory_id": site.d}) == "unavailable"
     assert stored(site.db) == data

@@ -14,7 +14,7 @@ from hearth.adapters import portable
 from hearth.contracts import PortableSnapshot
 from hearth.transfer import SNAPSHOT_SCHEMAS
 from tests.harness import stored
-from tests.test_e2e import PURPOSE, SCOPE, Lab, ok, refused
+from tests.test_e2e import PROVIDER, PURPOSE, SCOPE, Lab, ok, refused
 
 
 @pytest.fixture
@@ -163,7 +163,7 @@ def test_round_trip_into_an_empty_database(lab: Lab, tmp_path: Path):
     done = copy.command("grants", credential=credential)
     assert "unauthenticated" in done.stderr
 
-    # Only a new agent and a new approval give access again.
+    # Only a new agent and new approvals, both of them, give access again.
     new_id, new_credential = copy.agent("agent-new")
     read = {"memory_id": memory, "version": 2, "fields": ["body"], "purpose": PURPOSE}
 
@@ -172,10 +172,13 @@ def test_round_trip_into_an_empty_database(lab: Lab, tmp_path: Path):
             return await check(client, "memory_get", **read)
 
     anyio.run(attempt, refused)
-    copy.approve(
+    terms = (
         "--agent", new_id, "--memory", memory, "--version", "2", "--field", "body",
         "--purpose", PURPOSE, "--expires-in", "60",
     )  # fmt: skip
+    copy.approve(*terms)
+    anyio.run(attempt, refused)  # reading alone
+    copy.approve(*terms, "--action", "disclose", "--recipient", PROVIDER)
     assert anyio.run(attempt, ok)["fields"] == {"body": "第二版"}
 
 

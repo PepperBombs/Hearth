@@ -302,10 +302,7 @@ def test_memories_are_listed_edited_and_deleted(entry: Entry, browser: c.Browser
 
 def test_claims_are_confirmed_by_version(entry: Entry, browser: c.Browser) -> None:
     site, path = entry.site, f"/memories/{entry.site.d}"
-    site.a.call("memory_update", {
-        "memory_id": site.d, "expected_version": 1, "kind": "decision", "title": "新说法",
-        "body": "合成的新说法",
-    })  # fmt: skip
+    site.claim(site.d, title="新说法", body="合成的新说法")
     assert browser.do("POST", f"{path}/confirm", {"version": 1}, c.MEMORY)["status"] == (
         "user_confirmed"
     )
@@ -323,6 +320,7 @@ def test_claims_are_confirmed_by_version(entry: Entry, browser: c.Browser) -> No
 def test_requests_are_previewed_then_decided(entry: Entry, browser: c.Browser) -> None:
     site = entry.site
     ask = {"memory_id": site.d, "version": 1, "fields": ["title", "body"], "purpose": site.PURPOSE}
+    site.owner.call("agent_requesting", {"agent_id": site.b_id, "allowed": True})
     first = site.b.call("access_request", ask)["access_request_id"]
     second = site.b.call("access_request", {**ask, "fields": ["title"]})["access_request_id"]
     ghost = {**ask, "memory_id": "mem_" + "0" * 32}
@@ -341,7 +339,14 @@ def test_requests_are_previewed_then_decided(entry: Entry, browser: c.Browser) -
     assert browser.refused("POST", f"/grant-requests/{second}/approve", body) == "invalid_request"
     assert browser.refused("POST", "/grants", body) == "invalid_request"  # not a free proposal
     assert error_code(site.b.call, "memory_get", site.read()) == "not_found"
+    assert preview["still_needed"] == ["disclose"]
     grant = browser.do("POST", f"{path}/approve", body, c.APPROVED)["grant_id"]
+    assert error_code(site.b.call, "memory_get", site.read()) == "not_found"  # reading alone
+    (alone,) = browser.all("/grants", c.GRANTS)
+    assert (alone["gives_access"], alone["still_needed"]) == (False, ["disclose"])
+    disclosed = site.grant_one(
+        fields=["title", "body"], action="disclose", recipient=site.PROVIDER
+    )
     assert site.b.call("memory_get", site.read())["fields"]["body"] == site.BODY
     assert browser.refused("POST", f"{path}/approve", body) == "not_found"
 
@@ -350,15 +355,147 @@ def test_requests_are_previewed_then_decided(entry: Entry, browser: c.Browser) -
         browser.do("POST", f"/grant-requests/{waiting}/deny", {}, c.DENIED)
     assert browser.all("/grant-requests", c.REQUESTS) == []
 
-    shown = browser.all("/grants", c.GRANTS)
-    assert [(g["grant_id"], g["effective_state"], g["memory_title"]) for g in shown] == [
-        (grant, "active", "存储方案")
-    ]
+    shown = {row["grant_id"]: row for row in browser.all("/grants", c.GRANTS)}
+    assert shown.keys() == {grant, disclosed}
+    assert (shown[grant]["effective_state"], shown[grant]["memory_title"]) == ("active", "存储方案")
+    assert all(row["gives_access"] for row in shown.values())
     revoked = browser.do("POST", f"/grants/{grant}/revoke", {}, c.GRANT)
     assert revoked["effective_state"] == "revoked" and revoked["revoked_at"]
     assert error_code(site.b.call, "memory_get", site.read()) == "not_found"
     browser.do("POST", f"/grants/{grant}/revoke", {}, c.GRANT)  # harmless
     assert browser.refused("POST", f"/grants/grt_{'0' * 32}/revoke", {}) == "not_found"
+
+
+def test_proposals_are_reviewed_corrected_and_rejected(entry: Entry, browser: c.Browser) -> None:
+    site = entry.site
+    site.a.call("memory_propose", site.memory(body="改用云数据库"))  # the title of D
+    site.a.call("memory_propose", site.memory(title="会议时间", body="会议排在上午"))
+    site.a.call("memory_propose", site.memory(title="闲聊", body="今天天气不错"))
+    rows = browser.all("/proposals?state=pending&limit=2", c.PROPOSALS)
+    assert [row["title"] for row in rows] == ["闲聊", "会议时间", "存储方案"]
+    assert [row["conflicts"] for row in rows] == [[], [], ["same_title"]]
+    small, meeting, storage = (f"/proposals/{row['proposal_id']}" for row in rows)
+    assert browser.all(f"/proposals?agent_id={site.b_id}", c.PROPOSALS) == []
+
+    # Rejected: nothing is remembered, and it cannot be decided again.
+    count = len(browser.all("/memories", c.MEMORIES))
+    browser.do("POST", f"{small}/reject", {}, c.REJECTED)
+    assert browser.refused("POST", f"{small}/reject", {}) == "already_decided"
+    digest = browser.get(small, c.PROPOSAL)["digest"]
+    decide = {"digest": digest, "revoke_older_grants": False}
+    assert browser.refused("POST", f"{small}/approve", decide) == "already_decided"
+    assert len(browser.all("/memories", c.MEMORIES)) == count
+
+    # Corrected: the owner's words, with where they came from.
+    shown = browser.get(meeting, c.PROPOSAL)
+    assert (shown["body"], shown["conflicts"], shown["current"]) == ("会议排在上午", [], None)
+    for wrong in ({}, {"digest": shown["digest"]}, {**decide, "extra": 1},
+                  {**decide, "digest": shown["digest"], "correction": {}},
+                  {**decide, "digest": shown["digest"], "correction": {"scope": "x"}},
+                  {**decide, "digest": shown["digest"], "replaces_memory_id": site.d}):  # fmt: skip
+        assert browser.refused("POST", f"{meeting}/approve", wrong) == "invalid_request", wrong
+    decide = {
+        "digest": shown["digest"], "revoke_older_grants": False,
+        "correction": {"body": "会议排在上午十点", "evidence": None},
+    }  # fmt: skip
+    saved = browser.do("POST", f"{meeting}/approve", decide, c.SAVED)
+    assert (saved["state"], saved["version"]) == ("corrected", 1)
+    made = browser.get(f"/memories/{saved['memory_id']}", c.MEMORY)
+    assert (made["body"], made["status"]) == ("会议排在上午十点", "user_confirmed")
+    assert made["author"]["kind"] == "owner"
+    assert made["origin"] == {
+        "proposal_id": meeting.removeprefix("/proposals/"), "agent_id": site.a_id,
+        "agent_name": "agent-a", "corrected": True,
+    }  # fmt: skip
+    assert browser.get(meeting, c.PROPOSAL)["body"] == "会议排在上午"  # kept as proposed
+
+    # Saved as the next version of the memory it conflicts with; the old grants are stopped.
+    grants = {site.grant(), *(row["grant_id"] for row in browser.all("/grants", c.GRANTS))}
+    shown = browser.get(storage, c.PROPOSAL)
+    assert [(i["type"], i["memory_id"]) for i in shown["conflicts"]] == [("same_title", site.d)]
+    assert {row["grant_id"] for row in shown["older_grants"]} == grants and len(grants) == 2
+    listed = {row["grant_id"]: row["gives_access"] for row in browser.all("/grants", c.GRANTS)}
+    assert {row["grant_id"]: row["gives_access"] for row in shown["older_grants"]} == listed
+    alone = {"digest": shown["digest"], "revoke_older_grants": True}  # a new memory stops none
+    assert browser.refused("POST", f"{storage}/approve", alone) == "invalid_request"
+    decide = {
+        "digest": shown["digest"], "revoke_older_grants": True, "replaces_memory_id": site.d,
+    }  # fmt: skip
+    saved = browser.do("POST", f"{storage}/approve", decide, c.SAVED)
+    assert (saved["state"], saved["memory_id"], saved["version"]) == ("approved", site.d, 2)
+    assert len(saved["revoked_grants"]) == 2
+    assert not any(row["gives_access"] for row in browser.all("/grants", c.GRANTS))
+    now = browser.get(f"/memories/{site.d}", c.MEMORY)
+    assert (now["author"]["kind"], now["origin"]["corrected"]) == ("agent", False)
+    assert error_code(site.b.call, "memory_get", site.read()) == "not_found"
+
+    events = browser.all(f"/audit?proposal_id={storage.removeprefix('/proposals/')}", c.AUDIT)
+    assert {("agent-a", "proposal.create"), (None, "proposal.approve")} <= {
+        (row["actor_name"], row["action"]) for row in events
+    }
+    assert browser.send("DELETE", f"/api/v1{small}").status == 204
+    assert browser.refused("GET", small) == "not_found"
+
+
+def test_agents_are_allowed_to_propose_and_disabled(entry: Entry, browser: c.Browser) -> None:
+    site = entry.site
+    path, new = f"/agents/{site.b_id}", site.memory(title="新")
+    assert error_code(site.b.call, "memory_propose", new) == "forbidden"
+    change = {"scope": site.SCOPE, "allowed": True}
+    assert browser.do("POST", f"{path}/proposing", change, c.AGENT)["propose_scopes"] == [
+        site.SCOPE
+    ]
+    assert site.b.call("memory_propose", new)["status"] == "waits_for_owner"
+    change["allowed"] = False
+    assert browser.do("POST", f"{path}/proposing", change, c.AGENT)["propose_scopes"] == []
+    assert error_code(site.b.call, "memory_propose", new) == "forbidden"
+    assert len(browser.all("/proposals?state=pending", c.PROPOSALS)) == 1  # it stays
+    assert browser.do("POST", f"{path}/disable", {}, c.AGENT)["status"] == "disabled"
+    assert error_code(site.b.call, "memory_list", {}) == "unauthenticated"
+    assert browser.refused("POST", f"{path}/disable", {}) == "not_found"
+
+
+def test_asking_for_access_is_allowed_and_ends_with_the_recipient(
+    entry: Entry, browser: c.Browser
+) -> None:
+    site = entry.site
+    path = f"/agents/{site.b_id}/requesting"
+    assert error_code(site.b.call, "access_request", site.read()) == "forbidden"
+    assert browser.refused("POST", path, {"allowed": "yes"}) == "invalid_request"
+    assert browser.do("POST", path, {"allowed": True}, c.AGENT)["may_request_access"] is True
+    asked = site.b.call("access_request", site.read())["access_request_id"]
+    preview = browser.get(f"/grant-requests/{asked}", c.REQUEST)["preview"]
+    body = {name: preview[name] for name in ("proposal", "digest")}
+    provider = {"agent_id": site.b_id}
+    site.owner.call("provider_add", {"recipient": "provider:other"})
+    for name in ("provider:other", site.PROVIDER):  # and back
+        site.owner.call("agent_provider", {**provider, "model_provider": name})
+    shown = browser.get(f"/grant-requests/{asked}", c.REQUEST)
+    assert (shown["cannot_approve"], shown["preview"]) == ("recipient_changed", None)
+    assert browser.refused("POST", f"/grant-requests/{asked}/approve", body) == "request_outdated"
+    assert browser.do("POST", path, {"allowed": False}, c.AGENT)["may_request_access"] is False
+    assert error_code(site.b.call, "access_request", site.read()) == "forbidden"
+    assert len(browser.all("/grant-requests", c.REQUESTS)) == 1  # it stays until denied
+    browser.do("POST", f"/grant-requests/{asked}/deny", {}, c.DENIED)
+    assert browser.all("/grants", c.GRANTS) == []
+
+
+def test_nothing_can_be_shared_without_a_declared_recipient(
+    entry: Entry, browser: c.Browser
+) -> None:
+    site = entry.site
+    site.grant()
+    site.owner.call("agent_provider", {"agent_id": site.b_id, "model_provider": "none"})
+    agent = next(a for a in browser.all("/agents", c.AGENTS) if a["agent_id"] == site.b_id)
+    assert agent["recipient_declared"] is False
+    for row in browser.all("/grants", c.GRANTS):
+        assert (row["effective_state"], row["gives_access"]) == ("active", False)
+        assert row["still_needed"] == ["declare_recipient", "approve_again"]
+    terms = {
+        "agent_id": site.b_id, "memory_id": site.d, "version": 1, "fields": ["body"],
+        "purpose": site.PURPOSE, "action": "read", "duration_seconds": 60,
+    }  # fmt: skip
+    assert browser.refused("POST", "/grants/preview", terms) == "recipient_not_declared"
 
 
 def test_a_change_after_the_preview_stops_the_approval(entry: Entry, browser: c.Browser) -> None:
@@ -420,8 +557,11 @@ def test_imported_grants_are_shown_as_inactive(entry: Entry, browser: c.Browser)
         second.site.owner.call("bundle_import", {}, descriptor=source.fileno())
     second.start()
     reader = second.browser()
-    (grant,) = reader.all("/grants", c.GRANTS)
-    assert (grant["effective_state"], grant["approved_at"]) == ("imported_inactive", None)
+    grants = reader.all("/grants", c.GRANTS)
+    assert {row["action"] for row in grants} == {"read", "disclose"}
+    for grant in grants:
+        assert (grant["effective_state"], grant["approved_at"]) == ("imported_inactive", None)
+        assert (grant["gives_access"], grant["still_needed"]) == (False, [])
     imported = reader.get(f"/memories/{site.p}", c.MEMORY)
     assert imported["status"] == "unverified_import"  # it was confirmed only over there
     assert next(row for row in reader.all("/agents", c.AGENTS) if row["status"] == "disabled")

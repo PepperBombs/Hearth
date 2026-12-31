@@ -170,11 +170,15 @@ def test_migration_keeps_every_row_and_registers_nobody(world: World, tmp_path, 
     before, audit = stored(old), table(old, "audit_events")
     assert audit and before["grants"] and "agent_uids" not in before
 
-    assert Database(old).migrate() == 1
+    assert Database(old).migrate() == 2
     after = stored(old)
-    assert after.pop("agent_uids") == []
+    for name in ("agent_uids", "agent_propose_scopes", "proposals"):
+        assert after.pop(name) == []
+    new = {"declaration": 0, "purpose": None, "may_request_access": 0, "told_of_upgrade": 0}
+    before["agents"] = [{**row, **new} for row in before["agents"]]
+    before["grants"] = [{**row, "declaration": -1} for row in before["grants"]]  # ended
     assert after == before
-    added = {"peer_uid": None, "claimed_actor_id": None}
+    added = {"peer_uid": None, "claimed_actor_id": None, "proposal_id": None}
     assert table(old, "audit_events") == [{**row, **added} for row in audit]
     moved = World(**{**vars(world), "path": old})
     assert error_code(session(moved, world.a_token, A_UID).check) == "unauthenticated"

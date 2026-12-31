@@ -92,8 +92,7 @@ class RealEmber(Separated):
         self.launch_gateway()
         self.owner_call("purpose_add", purpose=PURPOSE)
         self.owner_call("provider_add", recipient=PROVIDER)
-        self.ember_id = self.agent("ember")
-        self.owner_call("agent_provider", agent_id=self.ember_id, model_provider=PROVIDER)
+        self.ember_id = self.agent("ember", provider=PROVIDER)
 
     def python(self, role: str, code: str, *args: object) -> list[str]:
         code = f"import sys; sys.path.insert(0, {str(self.root / 'app' / 'lib')!r})\n{code}"

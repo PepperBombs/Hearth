@@ -89,6 +89,9 @@ def test_editing_and_deciding(browser: c.Browser) -> None:
     for row in waiting:
         shown = browser.get(f"/grant-requests/{row['access_request_id']}", c.REQUEST)
         where = f"/grant-requests/{row['access_request_id']}"
+        if shown["cannot_approve"]:
+            old = {"proposal": {"access_request_id": row["access_request_id"]}, "digest": "0"}
+            assert browser.refused("POST", f"{where}/approve", old) == "request_outdated"
         if shown["preview"] is None:
             browser.do("POST", f"{where}/deny", {}, c.DENIED)
         else:
@@ -99,7 +102,61 @@ def test_editing_and_deciding(browser: c.Browser) -> None:
             grant = browser.do("POST", f"{where}/approve", body, c.APPROVED)
             revoke = f"/grants/{grant['grant_id']}/revoke"
             assert browser.do("POST", revoke, {}, c.GRANT)["state"] == "revoked"
-    assert len(waiting) == 3 and browser.all("/grant-requests", c.REQUESTS) == []
+    assert [row["cannot_approve"] for row in waiting] == [None, None, None, "upgrade"]
+    assert browser.all("/grant-requests", c.REQUESTS) == []
+
+
+def test_proposals_and_agents(browser: c.Browser) -> None:
+    rows = browser.all("/proposals?limit=3", c.PROPOSALS)
+    waiting = [row for row in rows if row["state"] == "pending"]
+    assert {row["state"] for row in rows} == {"pending", "approved", "rejected"}
+    assert {kind for row in waiting for kind in row["conflicts"]} == set(c.CONFLICTS)
+    kinds = set()
+    for row in rows:
+        path = f"/proposals/{row['proposal_id']}"
+        shown = browser.get(path, c.PROPOSAL)
+        assert sorted({item["type"] for item in shown["conflicts"]}) == row["conflicts"]
+        listed = {row["grant_id"]: row["gives_access"] for row in browser.all("/grants", c.GRANTS)}
+        for grant in shown["older_grants"]:
+            assert grant["gives_access"] == listed[grant["grant_id"]]
+            kinds.add(grant["gives_access"])
+        decide = {"digest": shown["digest"], "revoke_older_grants": True}
+        if row["state"] != "pending":
+            assert browser.refused("POST", f"{path}/approve", decide) == "already_decided"
+    assert kinds == {True, False}
+    first, other, *_ = (row for row in waiting if row["target_memory_id"])
+    path, stale = f"/proposals/{first['proposal_id']}", f"/proposals/{other['proposal_id']}"
+    before = browser.get(stale, c.PROPOSAL)["digest"]
+    decide = {"digest": browser.get(path, c.PROPOSAL)["digest"], "revoke_older_grants": False}
+    fixed = {**decide, "correction": {"title": "Handover"}}
+    saved = browser.do("POST", f"{path}/approve", fixed, c.SAVED)
+    made = browser.get(f"/memories/{saved['memory_id']}", c.MEMORY)
+    assert made["origin"]["corrected"] is True and made["author"]["kind"] == "owner"
+    late = {"digest": before, "revoke_older_grants": False}
+    assert browser.refused("POST", f"{stale}/approve", late) == "conflict"
+    browser.do("POST", f"{stale}/reject", {}, c.REJECTED)
+    assert browser.send("DELETE", f"/api/v1{stale}").status == 204
+    same = next(row for row in waiting if row["conflicts"] == ["same_title"])
+    path = f"/proposals/{same['proposal_id']}"
+    shown = browser.get(path, c.PROPOSAL)
+    decide = {
+        "digest": shown["digest"], "revoke_older_grants": True, "replaces_memory_id": MEMORY,
+    }  # fmt: skip
+    saved = browser.do("POST", f"{path}/approve", decide, c.SAVED)
+    assert (saved["memory_id"], saved["version"]) == (MEMORY, 2) and saved["revoked_grants"]
+
+    agents = {row["name"]: row for row in browser.all("/agents", c.AGENTS)}
+    path = f"/agents/{agents['editor']['agent_id']}"
+    change = {"scope": "personal", "allowed": True}
+    assert "personal" in browser.do("POST", f"{path}/proposing", change, c.AGENT)["propose_scopes"]
+    allowed = {"allowed": True}
+    assert browser.do("POST", f"{path}/requesting", allowed, c.AGENT)["may_request_access"]
+    assert browser.do("POST", f"{path}/disable", {}, c.AGENT)["status"] == "disabled"
+    terms = {
+        "agent_id": agents["agent-a"]["agent_id"], "memory_id": MEMORY, "version": 1,
+        "fields": ["title"], "purpose": fixture.SHARED, "action": "read", "duration_seconds": 60,
+    }  # fmt: skip
+    assert browser.refused("POST", "/grants/preview", terms) == "recipient_not_declared"
 
 
 def test_owner_shares_a_memory_with_ember(browser: c.Browser) -> None:

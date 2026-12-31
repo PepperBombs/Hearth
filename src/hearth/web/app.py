@@ -86,6 +86,8 @@ _IDS = {
     "{memory}": "(mem_[0-9a-f]{32})",
     "{grant}": "(grt_[0-9a-f]{32})",
     "{request}": "(acc_[0-9a-f]{32})",
+    "{proposal}": "(prp_[0-9a-f]{32})",
+    "{agent}": "(agt_[0-9a-f]{32})",
     "{conversation}": "(conv_[0-9a-f]{32})",
 }
 
@@ -119,6 +121,28 @@ def routes(owner: Owner, ember: Ember) -> list[Route]:
         Route("GET", "/status", status),
         Route("GET", "/scopes", lambda c: owner.scopes(c.query), paged),
         Route("GET", "/agents", lambda c: owner.agents(c.query), paged),
+        Route("POST", "/agents/{agent}/proposing", lambda c: owner.proposing(c.ids[0], c.body)),
+        Route("POST", "/agents/{agent}/requesting", lambda c: owner.requesting(c.ids[0], c.body)),
+        Route(
+            "POST", "/agents/{agent}/disable", lambda c: owner.disable(c.ids[0], c.body),
+            withdraws=True,
+        ),
+        Route(
+            "GET", "/proposals", lambda c: owner.proposals(c.query), paged | {"state", "agent_id"},
+        ),
+        Route("GET", "/proposals/{proposal}", lambda c: owner.proposal(c.ids[0])),
+        Route(
+            "POST", "/proposals/{proposal}/approve",
+            lambda c: owner.approve_proposal(c.ids[0], c.body), withdraws=True,
+        ),
+        Route(
+            "POST", "/proposals/{proposal}/reject",
+            lambda c: owner.reject_proposal(c.ids[0], c.body),
+        ),
+        Route(
+            "DELETE", "/proposals/{proposal}", lambda c: owner.delete_proposal(c.ids[0]),
+            status=204,
+        ),
         Route(
             "GET", "/memories", lambda c: owner.memories(c.query),
             paged | {"q", "status", "scope", "kind"},
@@ -167,7 +191,7 @@ def routes(owner: Owner, ember: Ember) -> list[Route]:
         Route("POST", "/grant-requests/{request}/deny", lambda c: owner.deny(c.ids[0], c.body)),
         Route(
             "GET", "/audit", lambda c: owner.audit(c.query),
-            paged | {"actor", "result", "action", "memory_id", "grant_id"},
+            paged | {"actor", "result", "action", "memory_id", "grant_id", "proposal_id"},
         ),
         Route(
             "GET", "/ember/conversations",

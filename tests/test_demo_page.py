@@ -17,14 +17,16 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import anyio
 import pytest
+from mcp import Client
 
 from hearth.ember.agent import Limits
 from isolation import demo_data
 from isolation import environment as env
 from tests.chrome import Chrome, Page, installed
 from tests.test_demo import REPO, Demo, place
-from tests.test_demo_real import CODE, KEPT, PRIVATE, write_as_agent
+from tests.test_demo_real import CODE, KEPT, PRIVATE, as_owner, write_as_agent
 
 PROGRAM = installed()
 MODEL_DIR = os.environ.get("HEARTH_EMBER_MODEL_DIR")
@@ -104,13 +106,13 @@ class Owner:
             f"document.querySelector('.doc')?.innerText.includes({json.dumps(title)})"
         )
 
-    def approve(self, number: int, body: str) -> None:
+    def approve(self, number: int, body: str, purpose: str = "ember chat") -> None:
         self.page.until(
             "document.querySelector('#sheet.official')?.innerText"
             f".includes('this is number {number}')"
         )
         shown = str(self.page.run("document.querySelector('#sheet').innerText"))
-        assert body in shown and "ember chat" in shown
+        assert body in shown and purpose in shown
         self.page.click("Approve", "#sheet")
 
     def tab(self, name: str) -> None:
@@ -170,6 +172,65 @@ class Owner:
             self.page.screenshot(Path(SHOTS) / f"{name}.png")
 
 
+def approvals(demo: Demo) -> dict[str, tuple[str, str]]:
+    """The sample agent's approvals that were not withdrawn: action to number and memory."""
+    rows = json.loads(as_owner(demo, "grants"))
+    agents = {row["agent_id"]: row["name"] for row in json.loads(as_owner(demo, "agents"))}
+    return {
+        row["action"]: (row["grant_id"], row["memory_id"]) for row in rows
+        if agents[row["agent_id"]] == demo_data.AGENT and row["revoked_at"] is None
+    }  # fmt: skip
+
+
+def check_both_approvals(demo: Demo, owner: Owner) -> None:
+    """The owner has approved reading, and nothing else. Asked is the agent, not the page,
+    and each time by a new process with a new session."""
+    text = next(row[3] for row in demo_data.OWNED if row[2] == demo_data.REQUESTED)
+    held = approvals(demo)
+    assert list(held) == ["read"]
+    memory = held["read"][1]
+
+    def reads() -> bool:
+        async def ask() -> bool:
+            async with Client(demo.client(demo_data.AGENT)) as client:
+                got = await client.call_tool("memory_get", {"memory_id": memory, "version": 1})
+                hits = await client.call_tool("memory_search", {"query": demo_data.REQUESTED})
+                shown = json.dumps([got.structured_content, hits.structured_content])
+                assert got.structured_content is not None and hits.structured_content is not None
+                if got.is_error:
+                    assert got.structured_content["error"]["code"] == "not_found"
+                    assert hits.structured_content["items"] == [] and text not in shown
+                    return False
+                assert got.structured_content["fields"]["body"] == text
+                assert [item["memory_id"] for item in hits.structured_content["items"]] == [memory]
+                return True
+
+        return anyio.run(ask)
+
+    def add_the_other(to: str) -> None:
+        owner.visit(f"#/data/{to}")
+        owner.page.click("Add the other approval", ".detail")
+        owner.approve(2, text, demo_data.AGENT_PURPOSE)
+        owner.page.shows("You can stop sharing at any time")
+
+    def withdraw(grant: str) -> None:
+        owner.visit(f"#/data/{grant}")
+        owner.page.click("Stop sharing", ".detail")
+        owner.page.click("Stop sharing", "#sheet")
+        owner.page.shows("Sharing stopped.")
+
+    assert not reads()  # one approval
+    add_the_other(held["read"][0])
+    assert reads()  # both
+    withdraw(held["read"][0])
+    held = approvals(demo)
+    assert list(held) == ["disclose"] and not reads()
+    add_the_other(held["disclose"][0])
+    assert reads()
+    withdraw(held["disclose"][0])
+    assert list(approvals(demo)) == ["read"] and not reads()
+
+
 def test_the_page_before_any_model_is_there(place: Demo, chrome: Chrome) -> None:
     place.web = REPO / "web"
     assert place.start().returncode == 0, place.output
@@ -188,11 +249,13 @@ def test_the_page_before_any_model_is_there(place: Demo, chrome: Chrome) -> None
     owner.page.click("Review and approve", ".detail")
     owner.page.until("document.querySelector('#sheet.official') !== null")
     owner.page.click("Approve", "#sheet")
-    owner.page.shows("You can stop sharing at any time")
+    owner.page.shows("Approved, but one more is needed")  # an agent needs both, as Ember does
+    owner.page.click("Leave it for now", "#sheet")
 
     owner.tab("Sharing")
     owner.page.until("document.querySelectorAll('.row').length === 3")
     assert sorted(row.count("Stopped") > 0 for row in owner.rows()) == [False, True, True]
+    check_both_approvals(place, owner)
     owner.tab("Activity")
     owner.page.until("document.querySelector('#rows').innerText.includes('stopped sharing')")
     shown = owner.page.run("document.querySelector('#rows').innerText")
@@ -222,7 +285,7 @@ def move(demo: Demo, source: str, target: str) -> None:
 
 @needs_model
 def test_the_seven_steps_in_the_page(real: Demo, chrome: Chrome) -> None:
-    write_as_agent(real)  # 1. the agent writes two claims and cannot read them back
+    write_as_agent(real)  # 1. the agent proposes two, the owner accepts, and it cannot read them
     owner = Owner(chrome, real)
     owner.sign_in()
     owner.page.click("Add a memory")

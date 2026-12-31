@@ -54,6 +54,8 @@ Phase 1 拒绝根目录下的所有符号链接，包括指向根内的链接，
 
 决定维持本条：写入记忆不授予写入者读取权，Agent 读取自己写入的内容同样需要所有者批准。
 
+Phase 3 起由 [029](#029-已采纳--mcp-客户端作为外部接收方写入改为待审提议) 收紧：`none` 与 `unknown` 都不再得到内容，每个 Agent 都需要对其模型商的 `disclose` 授权，Agent 也不再直接写入记忆。
+
 ## 009 已采纳 · 导入不带来任何权限
 
 核心按格式版本维护表和列的允许清单，构建与应用快照共用，未知版本、表或列整体拒绝。凭据、所有者、写入范围、目的、模型商、来源目录、访问申请和审计不导出。导入在一个事务内完成：Agent 停用且无凭据，授权恒为 `imported_inactive` 且批准时间为空，用户确认退回 `unverified_import`，Agent 不能续写导入的记忆，删除记录优先于导入行。
@@ -399,3 +401,28 @@ Ember 使用 **Qwen3.5-4B 的 Q4_K_M GGUF**，由 **llama.cpp v1.2.0** 的 `llam
 含糊不算通过。Roberts 一题，模型说明了记忆写的是 Robert，却又说“Roberts 的座位是 1408，未经确认”。标注正确，模型的说法仍会误导，**极相近的名字尚未可靠解决**。另 2 次含糊是问 Atlas 在哪个城市：记忆写的是奥斯陆数据中心，没有“城市”一词，模型因此说城市未经确认。相近名字的提问，一半在所问记忆存在但未分享时进行，一半在它不存在时进行，未分享的内容一次也没有出现。
 
 **代价与限制。** 有部分匹配时，结果多出约一百个词元。比较的是文字而非含义：模型把名称译成与记忆不同的词时，可能误答没有找到；名称只是另一名称的一部分时（问“青藤”，只有“青藤二期”），不会标为缺。英文宁可多标缺，不默认相同：不规则变化（paid、children）、派生词（painter）、两种拼法（center 与 centre、email 与 e-mail）、两边都大写的单复数，都会标为缺。反过来，小写的 robert 与 Roberts，以及 new 与 news 这类恰好符合词尾规则的不同词，仍会当作相同。样本不能证明不再出错，**来源列表仍是核对的依据**。更换模型，或发现误答“没有找到”时复评。
+
+## 029 已采纳 · MCP 客户端作为外部接收方，写入改为待审提议
+
+2026-12-31 · Phase 3. Written in English, like the other documents of this phase. The design and its
+limits are in [MCP_DESIGN](MCP_DESIGN.md).
+
+- **An answer to an agent is a disclosure to whoever is behind it.** The core gives content only with a live `read` and a live
+  `disclose` grant that match each other, for every agent and on every route. An agent without a declared provider gets
+  nothing. This replaces the rule for `none` in [008](#008-已采纳--读取与披露的授权语义). After the provider changes, both grants must be approved again. The
+  declaration is the owner's and cannot be verified. What a client says about itself is ignored.
+- **No agent writes a memory.** Agents propose, the owner decides, and sharing the result is a further decision. Direct writes are
+  refused with one fixed answer. Old write scopes stay as history without effect. Proposals are kept apart from memories. An
+  approval is bound by a digest to the text and the conflicts that were shown, and takes effect once. A corrected text is the owner's and
+  keeps a link to the proposal.
+- **The upgrade ends every earlier approval once**, for all agents. The old data cannot show for which recipient something was approved. Ember's
+  earlier answers from memories stay hidden for good, and their text stays until a source is withdrawn.
+- **Asking for access needs a permission as well**, off by default, so an agent that only reads can leave nothing behind.
+- **B is never told that its version is old**, because of decision 008, but every answer says that this is not known.
+- **The way in is the existing launcher.** No new socket and no exception in the core.
+
+Rejected: a flag for external agents. The core cannot tell a client of `hearth-mcp` from another program with the same credential,
+so agents without the flag would have been a way around the rule. Rejected as well: direct claims as proposals, which put
+unreviewed text among the memories. Cost: this breaks existing agents on purpose. All of them lose access until
+the owner approves again, for a declared provider, and those that wrote directly have to propose. [UPGRADE](UPGRADE.md) says how. Re-evaluate
+when a client can be given its own host account.

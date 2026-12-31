@@ -12,19 +12,23 @@ import sys
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 import anyio
 import pytest
 from mcp import Client, StdioServerParameters
 from mcp_types import TextContent
 
+from hearth.client import CoreClient
 from tests.harness import SRC, CoreProcess
+from tests.history import old_claim
 
 PURPOSE = "project handover"
 SCOPE = "project:hearth"
 BODY = "项目决定采用本地存储"
 SECRET = "私人决定：合成的秘密内容"
 MISSING = "mem_" + "f" * 32
+PROVIDER = "provider:lab"  # declared behind every agent of the lab
 
 
 class Lab:
@@ -38,6 +42,7 @@ class Lab:
         self.core.init(self.owner_file)
         self.core.start()
         self.owner("purpose-add", PURPOSE)
+        self.owner("provider-add", PROVIDER)
 
     def command(self, *args: str, credential: Path | None = None, stdin: str = ""):
         env = {
@@ -60,8 +65,9 @@ class Lab:
     def agent(self, name: str, *extra: str) -> tuple[str, Path]:
         path = self.root / f"{name}.credential"
         created = self.owner(
-            "agent-add", "--name", name, "--provider", "none", "--credential-out", str(path), *extra
-        )
+            "agent-add", "--name", name, "--provider", PROVIDER, "--credential-out", str(path),
+            *extra,
+        )  # fmt: skip
         return created["agent_id"], path
 
     def approve(self, *args: str) -> tuple[dict, str]:
@@ -70,6 +76,17 @@ class Lab:
         decoder = json.JSONDecoder()
         shown, end = decoder.raw_decode(done.stdout)
         return shown["approve"], json.loads(done.stdout[end:])["grant_id"]
+
+    def share(self, agent_id: str, memory: str, *fields: str, seconds: int = 3600) -> list[str]:
+        """Both approvals that an agent needs: reading, and disclosing to its provider."""
+        terms = ["--agent", agent_id, "--memory", memory, "--version", "1", "--purpose", PURPOSE,
+                 "--expires-in", str(seconds)]  # fmt: skip
+        terms += [item for field in fields for item in ("--field", field)]
+        disclose = ("--action", "disclose", "--recipient", PROVIDER)
+        return [self.approve(*terms)[1], self.approve(*terms, *disclose)[1]]
+
+    def owner_client(self) -> CoreClient:
+        return CoreClient(self.core.owner_socket, "owner", self.owner_file.read_text().strip())
 
     @asynccontextmanager
     async def session(self, credential: Path):
@@ -122,31 +139,37 @@ def add_private(lab: Lab) -> str:
 
 
 def test_share_read_revoke_and_restart(lab: Lab) -> None:
-    a_id, a = lab.agent("agent-a", "--write-scope", SCOPE)
-    b_id, b = lab.agent("agent-b")
+    a_id, a = lab.agent("agent-a", "--propose-scope", SCOPE)
+    b_id, b = lab.agent("agent-b", "--may-request-access")
     private = add_private(lab)
-    decision = {"kind": "decision", "title": "存储方案", "body": BODY}
+    decision: dict[str, Any] = {"kind": "decision", "title": "存储方案", "body": BODY}
+    # Written by A when agents could still write.
+    shared, kept = (old_claim(lab.db, a_id, scope=SCOPE, **decision) for _ in range(2))
 
-    async def write() -> tuple[str, str]:
+    async def write() -> None:
         async with lab.session(a) as client:
             tools = {tool.name for tool in (await client.list_tools()).tools}
             assert tools == {
-                "memory_add", "memory_update", "memory_get", "memory_search", "memory_list",
-                "memory_disclose", "access_request",
+                "memory_get", "memory_search", "memory_list",
+                "memory_propose", "memory_propose_update",
             }  # fmt: skip
-            first = await ok(client, "memory_add", scope=SCOPE, **decision)
-            second = await ok(client, "memory_add", scope=SCOPE, **decision)
-            assert first["assertion_status"] == "agent_claim"
+            for assertion in ({}, {"assertion": "user_confirmed"}):
+                written = await refused(
+                    client, "memory_add", scope=SCOPE, **decision, **assertion
+                )
+                assert written["error"]["code"] == "propose_instead"
             confirm = await refused(
-                client, "memory_add", scope=SCOPE, **decision, assertion="user_confirmed"
+                client, "memory_propose", scope=SCOPE, **decision, assertion="user_confirmed"
             )
-            assert confirm["error"]["code"] == "forbidden"
-            for name in ("grant_approve", "grant-approve", "memory_confirm"):
-                attempt = await refused(client, name, agent=b_id, memory=first["memory_id"])
+            assert confirm["error"]["code"] == "invalid_request"
+            for name in ("grant_approve", "grant-approve", "memory_confirm", "proposal_approve"):
+                attempt = await refused(client, name, agent=b_id, memory=shared)
                 assert attempt["error"]["code"] == "forbidden"
-            return first["memory_id"], second["memory_id"]
 
-    shared, kept = anyio.run(write)
+    anyio.run(write)
+    assert {row["asserted_status"] for row in lab.owner("memory-history", shared)} == {
+        "agent_claim"
+    }
 
     # The owner command rejects both agents' credentials, for themselves or each other.
     for credential in (a, b):
@@ -177,11 +200,20 @@ def test_share_read_revoke_and_restart(lab: Lab) -> None:
     shown, grant = lab.approve("--request", request)
     assert (shown["recipient"], shown["version"]) == (f"agent:{b_id}", 1)
     assert shown["purpose"] == PURPOSE and shown["expires_at"]
-    assert shown["content"] == {"body": BODY}
-    _, kept_grant = lab.approve(
-        "--agent", b_id, "--memory", kept, "--version", "1", "--field", "title",
+    assert shown["content"] == {"body": BODY} and shown["still_needed"] == ["disclose"]
+
+    async def reading_alone() -> None:
+        async with lab.session(b) as client:
+            await refused(client, "memory_get", memory_id=shared, **read)
+
+    anyio.run(reading_alone)
+    shown, disclosed = lab.approve(
+        "--agent", b_id, "--memory", shared, "--version", "1", "--field", "body",
         "--purpose", PURPOSE, "--expires-in", "3600",
+        "--action", "disclose", "--recipient", PROVIDER,
     )  # fmt: skip
+    assert shown["still_needed"] == []
+    kept_grants = lab.share(b_id, kept, "title")
 
     async def after_approval() -> None:
         async with lab.session(b) as client:
@@ -208,12 +240,8 @@ def test_share_read_revoke_and_restart(lab: Lab) -> None:
     anyio.run(after_approval)
 
     async def update_then_revoke() -> None:
-        async with lab.session(a) as writer, lab.session(b) as reader:
-            updated = await ok(
-                writer, "memory_update", memory_id=shared, expected_version=1,
-                **{**decision, "body": "新的决定"},
-            )  # fmt: skip
-            assert updated["version"] == 2
+        async with lab.session(b) as reader:
+            old_claim(lab.db, a_id, memory_id=shared, **{**decision, "body": "新的决定"})
             await refused(reader, "memory_get", memory_id=shared, **{**read, "version": 2})
             await ok(reader, "memory_get", memory_id=shared, **read)
             await anyio.to_thread.run_sync(lab.owner, "grant-revoke", grant)
@@ -237,12 +265,14 @@ def test_share_read_revoke_and_restart(lab: Lab) -> None:
     history = lab.owner("memory-history", shared)
     assert [row["body"] for row in history] == [BODY, "新的决定"]
     states = {row["grant_id"]: row["state"] for row in lab.owner("grants")}
-    assert states == {grant: "revoked", kept_grant: "active"}
+    assert states == {
+        grant: "revoked", disclosed: "active", **dict.fromkeys(kept_grants, "active"),
+    }  # fmt: skip
 
     audit = lab.owner("audit")
     reasons = {(row["actor_id"], row["action"], row["result"], row["reason"]) for row in audit}
     assert (a_id, "tool.call", "denied", "tool_not_available") in reasons
-    assert (a_id, "memory.add", "denied", "agent_cannot_confirm") in reasons
+    assert (a_id, "memory.add", "denied", "direct_write_removed") in reasons
     # Refused at the handshake, before any owner method could be named.
     for agent_id in (a_id, b_id):
         wrong = (agent_id, "session.start", "denied", "agent_credential_on_wrong_channel")
@@ -284,10 +314,7 @@ def test_private_record_is_not_inferable_over_mcp(lab: Lab) -> None:
 def test_grant_expires_in_a_running_session(lab: Lab) -> None:
     b_id, b = lab.agent("agent-b")
     memory = add_private(lab)
-    lab.approve(
-        "--agent", b_id, "--memory", memory, "--version", "1", "--field", "body",
-        "--purpose", PURPOSE, "--expires-in", "4",
-    )  # fmt: skip
+    lab.share(b_id, memory, "body", seconds=4)
     deadline = time.monotonic() + 4
     read = {"memory_id": memory, "version": 1, "fields": ["body"], "purpose": PURPOSE}
 
@@ -327,3 +354,30 @@ def test_approval_screen_escapes_terminal_control(lab: Lab) -> None:
     for char in "\x1b\u202e\x9b":
         assert char not in done.stdout
     assert "\\u202e" in done.stdout
+
+
+def test_stopping_older_grants_says_which_ones(lab: Lab) -> None:
+    """Only those of the memory that the text becomes a version of, and nothing silently."""
+    a_id, _ = lab.agent("agent-a", "--propose-scope", SCOPE)
+    b_id, _ = lab.agent("agent-b")
+    memory = lab.owner(
+        "memory-add", "--scope", SCOPE, "--kind", "fact", "--title", "Same", "--body-file", "-",
+        stdin="old",
+    )["memory_id"]  # fmt: skip
+    grants = lab.share(b_id, memory, "body")
+    agent = CoreClient(
+        lab.core.agent_socket, "agent", (lab.root / "agent-a.credential").read_text().strip()
+    )
+    text = {"scope": SCOPE, "kind": "fact", "title": "Same", "body": "new"}
+    agent.call("memory_propose", text)
+    (row,) = lab.owner("proposals")
+    approve = ("proposal-approve", row["proposal_id"], "--stop-older-grants")
+    done = lab.command(*approve, stdin="approve\n")
+    assert done.returncode != 0 and "would stop nothing" in done.stderr
+    assert lab.owner("proposals")[0]["state"] == "pending"
+    done = lab.command(*approve, "--next-version-of", memory, stdin="approve\n")
+    assert done.returncode == 0, done.stderr
+    shown, end = json.JSONDecoder().raw_decode(done.stdout)
+    assert shown["approve"]["older_grants_stopped"] == grants
+    assert shown["approve"]["older_grants_kept_on_their_version"] == []
+    assert json.loads(done.stdout[end:])["revoked_grants"] == grants

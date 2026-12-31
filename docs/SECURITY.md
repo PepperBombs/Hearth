@@ -27,7 +27,7 @@ Phase 1 与 1.5 已实现下列策略的一部分，见末节。核心已是独�
 **已实现并有自动测试**
 
 - 身份只来自凭据，库中只存 SHA-256。Agent 与所有者凭据不能互换通道。批准只在所有者命令中进行，先展示接收方、接收链、版本、内容、目的和有效期，批准内容与展示内容绑定。MCP 无批准类工具，也不使用 elicitation。
-- 默认拒绝，每次读取都复核。写入记忆不授予写入者读取权。拒绝与不存在返回相同错误。数据、授权、代次和审计在同一事务提交，策略或审计不可用时拒绝。
+- 默认拒绝，每次读取都复核。Agent 不能写入记忆，只能提案，批准提案也不授予提案者读取权。拒绝与不存在返回相同错误。数据、授权、代次和审计在同一事务提交，策略或审计不可用时拒绝。
 - 撤权、过期、版本更新、目的、字段、接收方和模型商变化均使旧授权失效。交付关口在写锁内复核。
 - 删除清除正文、历史和来源，并停用授权，只留标识与摘要。相同来源路径、相同文件内容和旧包都不能带回。
 - 来源目录须由所有者批准。所有者命令逐级打开目录并传入描述符，核心核对它当前的路径等于批准的路径。扫描以描述符逐级进行，中途替换为链接也不能越出根目录。导入规则见[决策 009](DECISIONS.md)。
@@ -61,6 +61,17 @@ Phase 1 与 1.5 已实现下列策略的一部分，见末节。核心已是独�
 - 小模型会出错：可能不搜索、误读、把一件事物的内容说成另一件的，也可能复述记忆中的恶意文字。来源列表说明它读到了什么，不证明回答正确。来源未经确认时，说明由服务加上，不依靠模型。
 - 推理进程的内存和主机的交换空间可能残留旧提示。同一 uid 的进程和宿主管理员不受限制。
 - 一轮中的每次核对都会写入读取审计，因此审计中 Ember 的读取次数多于用户的提问次数。这些行的 `released` 表示核心把记忆放行给 Ember，**不表示**回答已放行或交付给用户：核对之后回答仍可能被扣留。
+
+**Outside MCP clients (Phase 3)**
+
+- Every agent needs two live approvals for the same version, fields and purpose: `read` for itself and `disclose` for its declared provider.
+  Without a declared provider it gets nothing. A change of provider ends all access. See [decision 029](DECISIONS.md) and [MCP_DESIGN](MCP_DESIGN.md).
+- Agents cannot write. A proposal changes no memory, search result or export until the owner approves it, and approving shares nothing.
+- Proposing and asking for access are permissions of their own, off by default. A refusal is the same whatever exists.
+- The declared provider cannot be checked. A client that uses another one without the owner's knowledge keeps its access.
+- A client under the owner's account can start the launcher for any agent or for the owner. Separate users for agents protect against mistakes
+  of a server process and against credentials that lie around, **not** against a hostile client under that account.
+- Withdrawal ends what the core gives out. What a client, its history or its provider already has stays there.
 
 **已知限制**
 

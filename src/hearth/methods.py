@@ -36,7 +36,8 @@ _FIELDS: Schema = {
 }
 _PURPOSE: Schema = {
     "type": "string",
-    "description": "Declared purpose. It must equal the approved one. It is audited, not proven.",
+    "description": "Declared purpose. It must equal the approved one. It is audited, not proven."
+    " Without it the one the owner set for this agent is used.",
 }
 _CONTENT: dict[str, Schema] = {
     "kind": {"type": "string", "enum": list(model.KINDS)},
@@ -44,13 +45,6 @@ _CONTENT: dict[str, Schema] = {
     "body": _STRING,
     "evidence": {"type": "string", "description": "Where this came from."},
     "occurred_at": {"type": "string", "description": "ISO 8601 time with offset."},
-}
-_AGENT_CONTENT: dict[str, Schema] = {
-    **_CONTENT,
-    "assertion": {
-        "type": "string",
-        "description": "agent_claim (default) or inference. Agents cannot confirm for the owner.",
-    },
 }
 _PAGING: dict[str, Schema] = {
     "purpose": _PURPOSE,
@@ -70,38 +64,44 @@ def _object(required: list[str], properties: dict[str, Schema]) -> Schema:
 
 
 AGENT_METHODS: dict[str, Method] = {
-    "memory_add": Method(
-        _object(["scope", "kind", "title", "body"], {"scope": _STRING, **_AGENT_CONTENT}),
-        writes=True,
-        description="Record a new memory as your claim or inference.",
-    ),
-    "memory_update": Method(
-        _object(
-            ["memory_id", "expected_version", "kind", "title", "body"],
-            {"memory_id": _STRING, "expected_version": _POSITIVE, **_AGENT_CONTENT},
-        ),
-        writes=True,
-        description="Add a version to a memory you wrote."
-        " Fails if expected_version is not current.",
-    ),
     "memory_get": Method(
-        _object(
-            ["memory_id", "version", "fields", "purpose"],
-            {"memory_id": _STRING, "version": _POSITIVE, "fields": _FIELDS, "purpose": _PURPOSE},
-        ),
-        description="Read approved fields of one memory version.",
+        {
+            **_object(
+                ["memory_id", "version"],
+                {
+                    "memory_id": _STRING, "version": _POSITIVE, "fields": _FIELDS,
+                    "purpose": _PURPOSE,
+                    # Asks about old approvals instead, and never gets content. For Ember.
+                    "before_upgrade": {"const": True},
+                },
+            ),
+            "dependentRequired": {"before_upgrade": ["fields"]},
+        },  # fmt: skip
+        description="Read one memory version: every field you may receive, or only those you name.",
     ),
     "memory_search": Method(
-        _object(["query", "purpose"], {"query": _STRING, **_PAGING}),
-        description="Find text in approved memories. Terms separated by spaces must all match."
-        " Works for one- and two-character Chinese words.",
+        _object(
+            ["query"],
+            {
+                "query": _STRING,
+                "match": {
+                    "type": "string",
+                    "enum": ["all", "any"],
+                    "description": "all (default): every word. any: if nothing has every word,"
+                    " what has a part of them, with the words it lacks.",
+                },
+                **_PAGING,
+            },
+        ),
+        description="Find text in approved memories. Works for one- and two-character Chinese"
+        " words.",
     ),
     "memory_list": Method(
-        _object(["purpose"], _PAGING), description="List approved memories, newest first."
+        _object([], _PAGING), description="List approved memories, newest first."
     ),
     "memory_disclose": Method(
         _object(
-            ["memory_id", "version", "fields", "purpose", "recipient"],
+            ["memory_id", "version", "fields", "recipient"],
             {
                 "memory_id": _STRING,
                 "version": _POSITIVE,
@@ -115,7 +115,7 @@ AGENT_METHODS: dict[str, Method] = {
     ),
     "access_request": Method(
         _object(
-            ["memory_id", "version", "fields", "purpose"],
+            ["memory_id", "version", "fields"],
             {
                 "memory_id": _STRING,
                 "version": _POSITIVE,
@@ -127,10 +127,36 @@ AGENT_METHODS: dict[str, Method] = {
             },
         ),
         writes=True,
-        description="Ask the owner for access. This grants nothing, and the reply does not say"
-        " whether the memory exists.",
+        description="Ask the owner for access, if the owner allows you to ask. This grants"
+        " nothing, and the reply does not say whether the memory exists.",
+    ),
+    "memory_propose": Method(
+        _object(["scope", "kind", "title", "body"], {"scope": _STRING, **_CONTENT}),
+        writes=True,
+        description="Propose a new memory. The owner decides. The reply does not say whether"
+        " something similar exists.",
+    ),
+    "memory_propose_update": Method(
+        _object(
+            ["memory_id", "base_version", "kind", "title", "body"],
+            {
+                "memory_id": _STRING,
+                "base_version": _POSITIVE,
+                **_CONTENT,
+                "purpose": _PURPOSE,
+            },
+        ),
+        writes=True,
+        description="Propose a change to a memory version you can read. The owner decides.",
+    ),
+    "agent_profile": Method(
+        _object([], {}), description="Your own registration: name, purpose, what you may ask for."
     ),
 }
+
+# Agents used to write memories with these. The names still get an answer, which is always
+# the same one and comes before anything in the call is looked at.
+REMOVED_WRITES = {"memory_add": "memory.add", "memory_update": "memory.update"}
 
 
 def _cursor(*items: Schema) -> dict[str, Schema]:
@@ -149,6 +175,15 @@ _AGENT: dict[str, Schema] = {"agent_id": _STRING}
 _MEMORY: dict[str, Schema] = {"memory_id": _STRING}
 _LABEL: dict[str, Schema] = {"root_label": _STRING}
 _REQUEST: dict[str, Schema] = {"access_request_id": _STRING}
+_PROPOSED: dict[str, Schema] = {"proposal_id": _STRING}
+# Only what the owner changes. null removes an optional field.
+_CORRECTION: dict[str, Schema] = {
+    "kind": _STRING,
+    "title": _STRING,
+    "body": _STRING,
+    "evidence": {"type": ["string", "null"]},
+    "occurred_at": {"type": ["string", "null"]},
+}
 _TERMS: dict[str, Schema] = {
     **_AGENT,
     **_MEMORY,
@@ -176,7 +211,9 @@ OWNER_METHODS: dict[str, Method] = {
             {
                 "name": _STRING,
                 "model_provider": _STRING,
-                "write_scopes": {"type": "array", "items": _STRING},
+                "purpose": _STRING,
+                "propose_scopes": {"type": "array", "items": _STRING},
+                "may_request_access": {"type": "boolean"},
                 "uid": _UID,
             },
         ),
@@ -189,6 +226,19 @@ OWNER_METHODS: dict[str, Method] = {
     "agent_provider": Method(
         _object(["agent_id", "model_provider"], {**_AGENT, "model_provider": _STRING}),
         writes=True,
+    ),
+    "agent_purpose": Method(
+        _object(["agent_id", "purpose"], {**_AGENT, "purpose": _STRING}), writes=True
+    ),
+    "agent_proposing": Method(
+        _object(
+            ["agent_id", "scope", "allowed"],
+            {**_AGENT, "scope": _STRING, "allowed": {"type": "boolean"}},
+        ),
+        writes=True,
+    ),
+    "agent_requesting": Method(
+        _object(["agent_id", "allowed"], {**_AGENT, "allowed": {"type": "boolean"}}), writes=True
     ),
     "agent_list": Method(_object([], _cursor(_STRING))),
     "purpose_add": Method(_object(["purpose"], {"purpose": _STRING}), writes=True),
@@ -214,6 +264,24 @@ OWNER_METHODS: dict[str, Method] = {
         writes=True,
     ),
     "memory_delete": Method(_object(["memory_id"], _MEMORY), writes=True),
+    "proposal_list": Method(_object([], _cursor(_STRING, _STRING))),
+    "proposal_get": Method(_object(["proposal_id"], _PROPOSED)),
+    # The digest binds the decision to exactly what proposal_get returned.
+    "proposal_approve": Method(
+        _object(
+            ["proposal_id", "digest", "revoke_older_grants"],
+            {
+                **_PROPOSED,
+                "digest": _STRING,
+                "revoke_older_grants": {"type": "boolean"},
+                "replaces_memory_id": _STRING,
+                "correction": {**_object([], _CORRECTION), "minProperties": 1},
+            },
+        ),
+        writes=True,
+    ),
+    "proposal_reject": Method(_object(["proposal_id"], _PROPOSED), writes=True),
+    "proposal_delete": Method(_object(["proposal_id"], _PROPOSED), writes=True),
     "request_list": Method(_object([], _cursor(_STRING, _STRING))),
     "request_deny": Method(_object(["access_request_id"], _REQUEST), writes=True),
     "request_preview": Method(_object(["access_request_id"], _REQUEST)),

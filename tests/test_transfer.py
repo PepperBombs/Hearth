@@ -9,7 +9,7 @@ import pytest
 from hearth.contracts import MarkdownRecord, PortableSnapshot, ScanIssue
 from hearth.owner_service import OwnerService, initialize
 from hearth.storage import Database
-from tests.conftest import PURPOSE, SCOPE, World, decision, error_code
+from tests.conftest import PURPOSE, SCOPE, World, error_code
 
 
 def record(uri: str, body: str, **changes) -> MarkdownRecord:
@@ -102,9 +102,10 @@ def test_deleting_one_copy_keeps_the_other_portable(world, notes):
 def test_snapshot_round_trip_restores_data_but_no_authority(world, notes):
     notes(record("a.md", "甲", front_matter={"标签": ["x", 1]}))
     world.owner.set_assertion(world.d, 1, "user_confirmed")
-    world.a.update_memory(memory_id=world.d, expected_version=1, **decision(body="v2"))
+    world.claim(world.d, body="v2")
     world.grant()
     world.owner.revoke_grant(world.grant())
+    world.owner.set_requesting(world.b_id, True)
     world.b.request_access(memory_id=world.p, version=1, fields=["body"], purpose=PURPOSE)
     snapshot = world.owner.export_snapshot()
     text = json.dumps(snapshot.tables)
@@ -115,7 +116,7 @@ def test_snapshot_round_trip_restores_data_but_no_authority(world, notes):
 
     target = empty_owner(world)
     report = target.import_snapshot(snapshot)
-    assert (report.created, report.inactive_grants) == (3, 2)
+    assert (report.created, report.inactive_grants) == (3, 4)  # reading and disclosing, twice
     back = target.export_snapshot().tables
     ignored = {"asserted_status", "state"}
     for table, rows in snapshot.tables.items():
@@ -126,6 +127,8 @@ def test_snapshot_round_trip_restores_data_but_no_authority(world, notes):
     assert {row["state"] for row in target.list_grants()} == {"imported_inactive"}
     assert {row["approved_at"] for row in target.list_grants()} == {None}
     assert {row["status"] for row in target.list_agents()} == {"disabled"}
+    may = [(row["propose_scopes"], row["may_request_access"]) for row in target.list_agents()]
+    assert may == [([], False)] * 2  # both had one of these permissions
     assert {row["asserted_status"] for row in back["memory_versions"]} == {
         "unverified_import",
         "agent_claim",
@@ -139,7 +142,8 @@ def test_reimport_changes_no_live_authority(world):
     snapshot = world.owner.export_snapshot()
     world.owner.revoke_grant(grant)
     world.owner.import_snapshot(snapshot)
-    assert world.owner.list_grants()[0]["state"] == "revoked"
+    states = {row["grant_id"]: row["state"] for row in world.owner.list_grants()}
+    assert states.pop(grant) == "revoked" and list(states.values()) == ["active"]
     assert error_code(world.read) == "not_found"
 
 

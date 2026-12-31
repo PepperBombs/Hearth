@@ -28,6 +28,14 @@ from .credentials import (
 from .errors import HearthError
 
 APPROVAL_WORD = "approve"
+STOPPED = (
+    "New access has stopped. What was already delivered cannot be recalled: a client may keep"
+    " it in its history or have passed it on."
+)
+DECLARED = (
+    "The recipient is your own declaration; Hearth cannot check it. Earlier grants of this agent"
+    " no longer give access. Approve reading and disclosing again."
+)
 AUDIT_PAGE = 1000
 Command = Callable[[CoreClient, argparse.Namespace], object]
 
@@ -67,6 +75,16 @@ def _run(method: str, **names: str) -> Command:
     )
 
 
+def _told(command: Command, text: str) -> Command:
+    """Say what the change means, beside the output that programs read."""
+
+    def run(core: CoreClient, args: argparse.Namespace) -> None:
+        command(core, args)
+        print(text, file=sys.stderr)
+
+    return run
+
+
 def _list(core: CoreClient, method: str, **params: Any) -> list[dict[str, Any]]:
     """All pages. Each page is a transaction of its own."""
     page = core.call(method, params)
@@ -97,6 +115,8 @@ def _show_preview(preview: dict[str, Any]) -> None:
                 "action": proposal["action"],
                 "recipient": proposal["recipient"],
                 "recipient_chain": preview["recipient_chain"],
+                "recipient_note": "the provider is declared by you; Hearth cannot check it",
+                "still_needed": preview["still_needed"],
                 "purpose": proposal["purpose"],
                 "purpose_note": "declared by the agent; Hearth cannot prove how data is used",
                 "scope": preview["scope"],
@@ -131,13 +151,65 @@ def _approve(core: CoreClient, args: argparse.Namespace) -> None:
         }
         preview = core.call("grant_preview", _given(terms))
     _show_preview(preview)
-    print(f"Type '{APPROVAL_WORD}' to approve exactly this: ", end="", file=sys.stderr, flush=True)
-    sys.stdout.flush()
-    if sys.stdin.readline().strip() != APPROVAL_WORD:
-        raise SystemExit("Not approved. No grant was created.")
+    _confirm("Not approved. No grant was created.")
     # The core creates the grant only if the digest still matches what was shown.
     _show(
         core.call("grant_approve", {"proposal": preview["proposal"], "digest": preview["digest"]})
+    )
+
+
+def _confirm(refusal: str) -> None:
+    print(f"Type '{APPROVAL_WORD}' to approve exactly this: ", end="", file=sys.stderr, flush=True)
+    sys.stdout.flush()
+    if sys.stdin.readline().strip() != APPROVAL_WORD:
+        raise SystemExit(refusal)
+
+
+def _accept(core: CoreClient, args: argparse.Namespace) -> None:
+    """Show a proposal, then save it as it is or with what the owner changes."""
+    shown = core.call("proposal_get", {"proposal_id": args.proposal})
+    correction = _given(
+        {
+            "kind": args.kind,
+            "title": args.title,
+            "body": None if args.body_file is None else Path(args.body_file).read_text("utf-8"),
+            "evidence": args.evidence,
+            "occurred_at": args.occurred_at,
+        }
+    )
+    becomes = args.next_version_of or shown["target_memory_id"]
+    stopped = [
+        grant["grant_id"]
+        for grant in shown["older_grants"]
+        if args.stop_older_grants and grant["memory_id"] == becomes
+    ]
+    if args.stop_older_grants and shown["older_grants"] and not stopped:
+        raise SystemExit(
+            "--stop-older-grants would stop nothing: every grant listed under older_grants is for"
+            " a memory that this approval leaves alone. Use --next-version-of to save the text as"
+            " its next version, or grant-revoke to stop a grant."
+        )
+    kept = [g["grant_id"] for g in shown["older_grants"] if g["grant_id"] not in stopped]
+    decision = {
+        "your_changes": correction,
+        "saved_as_next_version_of": becomes,
+        "older_grants_stopped": stopped,
+        "older_grants_kept_on_their_version": kept,
+        "shared_with": "nobody; sharing is a separate approval",
+    }
+    _show({"approve": {name: shown[name] for name in shown if name != "digest"} | decision})
+    _confirm("Not approved. The proposal keeps waiting.")
+    _show(
+        core.call(
+            "proposal_approve",
+            {
+                "proposal_id": args.proposal,
+                "digest": shown["digest"],
+                "revoke_older_grants": args.stop_older_grants,
+                **({"correction": correction} if correction else {}),
+                **_given({"replaces_memory_id": args.next_version_of}),
+            },
+        )
     )
 
 
@@ -186,7 +258,9 @@ def _register(core: CoreClient, args: argparse.Namespace) -> None:
                 {
                     "name": args.name,
                     "model_provider": args.provider,
-                    "write_scopes": args.write_scope,
+                    "purpose": args.purpose,
+                    "propose_scopes": args.propose_scope,
+                    "may_request_access": args.may_request_access,
                     "uid": args.uid,
                 }
             ),
@@ -273,14 +347,24 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument(
         "--provider",
         required=True,
-        help="model provider behind the agent: none, unknown or provider:<name>",
+        help="who receives what the agent reads: provider:<name>. With none or unknown it"
+        " gets no content, which is enough for an agent that only proposes",
     )
-    sub.add_argument("--write-scope", action="append", default=[])
+    sub.add_argument("--purpose", help="used when a call of the agent names none")
+    sub.add_argument(
+        "--propose-scope", action="append", default=[], help="where it may propose; repeatable"
+    )
+    sub.add_argument("--may-request-access", action="store_true", help="let it ask you for access")
     sub.add_argument("--uid", type=int, help="the only uid it may connect from; see agent-bind")
     sub.add_argument("--credential-out", type=Path, required=True)
     sub = command("agent-rotate", _rotate, "agent", help="replace an agent credential")
     sub.add_argument("--credential-out", type=Path, required=True)
-    command("agent-disable", _run("agent_disable", agent_id="agent"), "agent", help="disable")
+    command(
+        "agent-disable",
+        _told(_run("agent_disable", agent_id="agent"), STOPPED),
+        "agent",
+        help="end its credential, its grants and its permission to propose",
+    )
     sub = command(
         "agent-bind",
         _run("agent_bind", agent_id="agent", uid="uid"),
@@ -297,11 +381,37 @@ def _parser() -> argparse.ArgumentParser:
     command("status", _status, help="show whether the core keeps agents apart")
     command(
         "agent-provider",
-        _run("agent_provider", agent_id="agent", model_provider="provider"),
+        _told(_run("agent_provider", agent_id="agent", model_provider="provider"), DECLARED),
         "agent",
         "provider",
-        help="change the model provider behind an agent",
+        help="declare who is behind an agent; both approvals are needed again after a change",
     )
+    command(
+        "agent-purpose",
+        _run("agent_purpose", agent_id="agent", purpose="purpose"),
+        "agent",
+        "purpose",
+        help="set the purpose used when a call names none",
+    )
+    sub = command(
+        "agent-proposing",
+        _run("agent_proposing", agent_id="agent", scope="scope", allowed="allowed"),
+        "agent",
+        help="let an agent propose in one scope, or stop it",
+    )
+    sub.add_argument("--scope", required=True)
+    choice = sub.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--allow", dest="allowed", action="store_true")
+    choice.add_argument("--withdraw", dest="allowed", action="store_false")
+    sub = command(
+        "agent-requesting",
+        _run("agent_requesting", agent_id="agent", allowed="allowed"),
+        "agent",
+        help="let an agent ask you for access, or stop it; asking grants nothing",
+    )
+    choice = sub.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--allow", dest="allowed", action="store_true")
+    choice.add_argument("--withdraw", dest="allowed", action="store_false")
     command("agents", lambda c, a: _show(_list(c, "agent_list")), help="list agents")
     command("purpose-add", _run("purpose_add", purpose="purpose"), "purpose", help="register")
     command("provider-add", _run("provider_add", recipient="provider"), "provider", help="register")
@@ -361,6 +471,41 @@ def _parser() -> argparse.ArgumentParser:
         sub.add_argument("--version", type=int, required=True)
     command("memory-delete", _run("memory_delete", memory_id="memory"), "memory", help="delete")
 
+    command("proposals", lambda c, a: _show(_list(c, "proposal_list")), help="what agents propose")
+    command(
+        "proposal-show",
+        lambda c, a: _show(c.call("proposal_get", {"proposal_id": a.proposal})),
+        "proposal",
+        help="one proposal with its conflicts",
+    )
+    sub = command(
+        "proposal-approve",
+        _accept,
+        "proposal",
+        help="show a proposal, then make it a memory; shares nothing",
+    )
+    sub.add_argument("--kind", choices=model.KINDS, help="correct it, as the ones below")
+    sub.add_argument("--title")
+    sub.add_argument("--body-file", help="UTF-8 file")
+    sub.add_argument("--evidence")
+    sub.add_argument("--occurred-at")
+    sub.add_argument("--next-version-of", metavar="MEMORY", help="one listed under same_title")
+    choice = sub.add_mutually_exclusive_group()
+    choice.add_argument("--stop-older-grants", action="store_true", help="on older versions")
+    choice.add_argument("--keep-older-grants", dest="stop_older_grants", action="store_false")
+    command(
+        "proposal-reject",
+        _run("proposal_reject", proposal_id="proposal"),
+        "proposal",
+        help="refuse; nothing is remembered",
+    )
+    command(
+        "proposal-delete",
+        _run("proposal_delete", proposal_id="proposal"),
+        "proposal",
+        help="remove its text for good; a memory made from it stays",
+    )
+
     command("requests", lambda c, a: _show(_list(c, "request_list")), help="pending requests")
     command(
         "request-deny", _run("request_deny", access_request_id="request"), "request", help="refuse"
@@ -376,7 +521,12 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--recipient")
     sub.add_argument("--expires-in", type=int, metavar="SECONDS")
     command("grants", lambda c, a: _show(_list(c, "grant_list")), help="list grants")
-    command("grant-revoke", _run("grant_revoke", grant_id="grant"), "grant", help="revoke")
+    command(
+        "grant-revoke",
+        _told(_run("grant_revoke", grant_id="grant"), STOPPED),
+        "grant",
+        help="stop new access; what was delivered stays with the client",
+    )
     sub = command("audit", _audit, help="audit log")
     sub.add_argument("--after", type=int, default=0)
     sub.add_argument("--limit", type=int, default=1000)

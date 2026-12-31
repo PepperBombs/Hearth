@@ -11,7 +11,16 @@ from hearth.agent_service import AgentService
 from hearth.errors import HearthError, StorageError
 from hearth.owner_service import OwnerService
 from hearth.storage import Database
-from tests.conftest import D_BODY, D_TITLE, P_BODY, PURPOSE, SCOPE, decision, error_code
+from tests.conftest import (
+    D_BODY,
+    D_TITLE,
+    P_BODY,
+    PROVIDER,
+    PURPOSE,
+    SCOPE,
+    decision,
+    error_code,
+)
 
 NOWHERE = "mem_" + "0" * 32
 
@@ -86,38 +95,36 @@ def test_rotated_and_disabled_credentials_stop_working(world):
 # -- memory and versions ----------------------------------------------------------
 
 
-def test_agent_writes_are_claims_with_provenance(world):
+def test_old_claims_keep_their_provenance_and_agents_write_no_more(world):
     record = world.owner.get_memory(world.d)
     assert record["kind"] == "decision"
     assert record["assertion_status"] == "agent_claim"
     assert record["author"] == f"agent:{world.a_id}"
-    for call in (
-        lambda: world.a.add_memory(scope=SCOPE, **decision(assertion="user_confirmed")),
-        lambda: world.a.update_memory(
-            memory_id=world.d, expected_version=1, **decision(assertion="user_confirmed")
-        ),
-    ):
-        assert error_code(call) == "forbidden"
-        assert world.last_audit()["reason"] == "agent_cannot_confirm"
+    for action in ("memory.add", "memory.update"):
+        assert error_code(world.a.refuse_write, action) == "propose_instead"
+        row = world.last_audit()
+        assert (row["action"], row["reason"]) == (action, "direct_write_removed")
     assert world.owner.get_memory(world.d)["version"] == 1
 
 
-def test_write_scope_and_ownership_are_enforced(world):
-    assert error_code(world.a.add_memory, scope="health", **decision()) == "forbidden"
-    assert error_code(world.b.add_memory, scope=SCOPE, **decision()) == "forbidden"
-    update = {"expected_version": 1, **decision()}
+def test_propose_scope_and_readability_are_enforced(world):
+    assert error_code(world.a.propose_memory, scope="health", **decision()) == "forbidden"
+    assert error_code(world.b.propose_memory, scope=SCOPE, **decision()) == "forbidden"
+    update = {"base_version": 1, **decision()}
+    # Not even for the one it once wrote itself: it cannot read it.
     others = {
-        error_code(world.a.update_memory, memory_id=item, **update) for item in (world.p, NOWHERE)
+        error_code(world.a.propose_update, memory_id=item, **update, purpose=PURPOSE)
+        for item in (world.d, world.p, NOWHERE)
     }
     assert others == {"not_found"}
 
 
 def test_stale_update_conflicts_and_changes_nothing(world):
-    world.a.update_memory(memory_id=world.d, expected_version=1, **decision(body="v2"))
+    world.claim(world.d, body="v2")
     before = world.owner.history(world.d)
     stale = decision(body="lost")
     assert (
-        error_code(world.a.update_memory, memory_id=world.d, expected_version=1, **stale)
+        error_code(world.owner.update_memory, memory_id=world.d, expected_version=1, **stale)
         == "version_conflict"
     )
     assert world.owner.history(world.d) == before
@@ -127,9 +134,9 @@ def test_stale_update_conflicts_and_changes_nothing(world):
     ]
 
 
-def test_agent_update_does_not_displace_a_confirmed_version(world):
+def test_an_old_claim_does_not_displace_a_confirmed_version(world):
     world.owner.set_assertion(world.d, 1, "user_confirmed")
-    world.a.update_memory(memory_id=world.d, expected_version=1, **decision(body="v2"))
+    world.claim(world.d, body="v2")
     states = [row["assertion_status"] for row in world.owner.history(world.d)]
     assert states == ["user_confirmed", "agent_claim"]
     world.owner.set_assertion(world.d, 2, "user_confirmed")
@@ -138,7 +145,7 @@ def test_agent_update_does_not_displace_a_confirmed_version(world):
 
 
 def test_late_confirmation_restores_an_older_version(world):
-    world.a.update_memory(memory_id=world.d, expected_version=1, **decision(body="v2"))
+    world.claim(world.d, body="v2")
     world.owner.set_assertion(world.d, 1, "user_confirmed")
     states = [row["assertion_status"] for row in world.owner.history(world.d)]
     assert states == ["user_confirmed", "agent_claim"]
@@ -181,7 +188,7 @@ def test_granted_fields_and_version_only(world):
 def test_new_version_is_not_covered_and_not_hinted(world):
     world.grant(fields=["body", "assertion_status"])
     before = world.read(fields=["body", "assertion_status"])["fields"]
-    world.a.update_memory(memory_id=world.d, expected_version=1, **decision(body="v2 决定"))
+    world.claim(world.d, body="v2 决定")
     assert error_code(world.read, version=2) == "not_found"
     assert world.last_audit()["reason"] == "version_not_granted"
     assert world.read(fields=["body", "assertion_status"])["fields"] == before
@@ -273,14 +280,18 @@ def disclose(world, recipient, **changes):
     return b.deliver(b.prepare_disclosure(**{**values, **changes}, recipient=recipient))
 
 
-def test_reading_does_not_permit_disclosing(world):
+def test_reading_alone_gives_nothing_and_does_not_permit_disclosing(world):
     world.owner.add_provider("provider:acme")
     world.owner.add_provider("provider:other")
-    world.grant()
+    world.grant_one()
+    assert error_code(world.read) == "not_found"
+    assert world.last_audit()["reason"] == "provider_not_approved"
+    assert error_code(disclose, world, PROVIDER) == "not_found"
+    world.grant_one(action="disclose", recipient=PROVIDER)
     assert world.read()
     assert error_code(disclose, world, "provider:acme") == "not_found"
     assert world.last_audit()["reason"] == "no_disclose_grant"
-    world.grant(action="disclose", recipient="provider:acme", fields=["body"])
+    world.grant_one(action="disclose", recipient="provider:acme", fields=["body"])
     assert disclose(world, "provider:acme")["fields"] == {"body": D_BODY}
     assert error_code(disclose, world, "provider:acme", fields=["title"]) == "not_found"
     assert error_code(disclose, world, "provider:other") == "not_found"
@@ -290,9 +301,11 @@ def test_reading_does_not_permit_disclosing(world):
 
 def test_disclosing_alone_does_not_permit_reading(world):
     world.owner.add_provider("provider:acme")
-    world.grant(action="disclose", recipient="provider:acme")
+    for recipient in (PROVIDER, "provider:acme"):
+        world.grant_one(action="disclose", recipient=recipient)
     assert error_code(world.read) == "not_found"
-    assert error_code(disclose, world, "provider:acme") == "not_found"
+    for recipient in (PROVIDER, "provider:acme"):
+        assert error_code(disclose, world, recipient) == "not_found"
 
 
 def test_model_provider_behind_the_agent_needs_its_own_approval(world):
@@ -301,9 +314,11 @@ def test_model_provider_behind_the_agent_needs_its_own_approval(world):
     world.grant()
     world.owner.set_model_provider(world.b_id, "provider:acme")
     assert error_code(world.read) == "not_found"
-    assert world.last_audit()["reason"] == "provider_not_approved"
+    assert world.last_audit()["reason"] == "approved_for_earlier_recipient"
     assert world.b.search_memories(query="决定", purpose=PURPOSE)["total"] == 0
-    world.grant(action="disclose", recipient="provider:acme", fields=["body"])
+    world.grant_one(action="disclose", recipient="provider:acme", fields=["body"])
+    assert error_code(world.read) == "not_found"  # the read grant was for the earlier one
+    world.grant_one()
     assert world.read()["fields"] == {"body": D_BODY}
     assert error_code(world.read, fields=["title"]) == "not_found"
     world.owner.set_model_provider(world.b_id, "provider:other")
@@ -317,9 +332,9 @@ def test_disclosing_to_an_agent_covers_the_provider_behind_it(world):
     third = world.owner.register_agent(name="agent-c", model_provider="provider:acme")
     recipient = f"agent:{third['agent_id']}"
     world.grant()
-    world.grant(action="disclose", recipient=recipient)
+    world.grant_one(action="disclose", recipient=recipient)
     assert error_code(disclose, world, recipient) == "not_found"
-    world.grant(action="disclose", recipient="provider:acme")
+    world.grant_one(action="disclose", recipient="provider:acme")
     assert disclose(world, recipient)["recipient"] == recipient
 
 
@@ -329,7 +344,8 @@ def test_disclosing_to_an_agent_covers_the_provider_behind_it(world):
 def test_agent_service_offers_no_approval_methods():
     public = {name for name in dir(AgentService) if not name.startswith("_")}
     assert public == {
-        "add_memory", "update_memory", "prepare_read", "prepare_disclosure", "deliver",
+        "propose_memory", "propose_update", "refuse_write", "profile",
+        "prepare_read", "prepare_disclosure", "deliver",
         "search_memories", "list_memories", "request_access", "reject", "check",
         "principal_kind",
     }  # fmt: skip
@@ -337,6 +353,8 @@ def test_agent_service_offers_no_approval_methods():
 
 def test_request_grants_nothing_and_cannot_delegate(world):
     ask = {"version": 1, "fields": ["body"], "purpose": PURPOSE}
+    world.owner.set_requesting(world.a_id, True)
+    world.owner.set_requesting(world.b_id, True)
     replies = [world.b.request_access(memory_id=item, **ask) for item in (world.d, NOWHERE)]
     assert replies[0].keys() == replies[1].keys()
     assert {reply["status"] for reply in replies} == {"recorded"}
@@ -351,9 +369,12 @@ def test_request_grants_nothing_and_cannot_delegate(world):
     preview = world.owner.preview_grant(proposal)
     assert preview.content == {"body": D_BODY}
     assert preview.recipient_chain[0]["recipient"] == other
+    assert preview.still_needed == ["disclose"]
     world.owner.approve_grant(preview)
-    assert world.read()["fields"] == {"body": D_BODY}
     assert error_code(world.owner.approve_grant, preview) == "not_found"
+    assert error_code(world.read) == "not_found"
+    world.grant_one(action="disclose", recipient=PROVIDER)
+    assert world.read()["fields"] == {"body": D_BODY}
     missing = world.owner.proposal_from_request(replies[1]["access_request_id"])
     assert error_code(world.owner.preview_grant, missing) == "not_found"
     world.owner.deny_access_request(replies[1]["access_request_id"])
@@ -369,7 +390,7 @@ def test_approval_is_bound_to_what_was_shown(world):
     )  # fmt: skip
     widened = replace(preview, proposal=replace(preview.proposal, fields=("title", "body")))
     assert error_code(world.owner.approve_grant, widened) == "conflict"
-    world.a.update_memory(memory_id=world.d, expected_version=1, **decision(body="v2"))
+    world.claim(world.d, body="v2")
     assert error_code(world.owner.approve_grant, preview) == "conflict"
     assert world.owner.list_grants() == []
 
@@ -408,8 +429,7 @@ def test_search_does_not_match_fields_that_were_not_granted(world):
 
 def test_private_record_changes_nothing_b_can_see(world):
     for number in range(4):
-        memory = world.a.add_memory(scope=SCOPE, **decision(title=f"决定 {number}"))
-        world.grant(memory["memory_id"])
+        world.grant(world.claim(title=f"决定 {number}"))
         world.clock.advance(1)
 
     def observe() -> list:
@@ -439,8 +459,7 @@ def test_private_record_changes_nothing_b_can_see(world):
 def test_cursor_is_bound_to_query_and_result_set(world):
     grants = []
     for _ in range(3):
-        memory = world.a.add_memory(scope=SCOPE, **decision())
-        grants.append(world.grant(memory["memory_id"]))
+        grants.append(world.grant(world.claim()))
     cursor = world.b.search_memories(query="决定", purpose=PURPOSE, limit=1)["next_cursor"]
     assert (
         error_code(world.b.search_memories, query="本地", purpose=PURPOSE, cursor=cursor)
@@ -495,7 +514,7 @@ def test_domain_change_rolls_back_when_audit_fails(world):
     )
     assert error_code(world.owner.revoke_grant, grant) == "unavailable"
     assert (
-        error_code(world.a.update_memory, memory_id=world.d, expected_version=1, **decision())
+        error_code(world.owner.update_memory, memory_id=world.d, expected_version=1, **decision())
         == "unavailable"
     )
     world.sql("DROP TRIGGER audit_full")
@@ -504,7 +523,7 @@ def test_domain_change_rolls_back_when_audit_fails(world):
 
 
 def test_delete_removes_content_history_and_access(world):
-    world.a.update_memory(memory_id=world.d, expected_version=1, **decision(body="第二版独特文本"))
+    world.claim(world.d, body="第二版独特文本")
     world.grant()
     prepared = world.b.prepare_read(memory_id=world.d, version=1, fields=["body"], purpose=PURPOSE)
     world.owner.delete_memory(world.d)

@@ -19,7 +19,9 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
+import anyio
 import pytest
+from mcp import Client, StdioServerParameters
 
 from isolation import demo, demo_data
 from isolation import environment as env
@@ -70,6 +72,15 @@ class Demo:
         browser = c.Browser(self.port)
         assert browser.login(found[1]).status == 200
         return browser
+
+    def client(self, name: str) -> StdioServerParameters:
+        """As the printed configuration says, from a directory that has nothing to do with it."""
+        shown = self.run("client-config", name, "--client", "generic")
+        assert shown.returncode == 0 and "credential" not in shown.stdout, self.output
+        found = json.loads(shown.stdout)["mcpServers"]["hearth"]
+        return StdioServerParameters(
+            command=found["command"], args=found["args"], env=found["env"], cwd="/"
+        )
 
     def supervisor(self) -> int:
         return int(json.loads((self.home / "run.json").read_text())["pid"])
@@ -257,3 +268,68 @@ def test_the_data_stays_outside_the_repository(tmp_path: Path) -> None:
     (tmp_path / "home").mkdir()  # exists, and is not ours
     with pytest.raises(demo.DemoError, match="not a directory of this demo"):
         demo._prepare_home(demo.Place(tmp_path / "home"))
+
+
+def test_a_client_of_your_own(place: Demo) -> None:
+    """Registered, started as its configuration says, and disconnected; without any page."""
+    browser = place.started()
+    ask = ("--provider", "provider:lab", "--purpose", "project work")
+    assert place.run("connect", "laptop", *ask, "--propose-scope", "project:demo").returncode == 0
+    assert "can read nothing yet" in place.output and "not checked" in place.output
+    assert place.run("connect", "second", *ask).returncode == 1
+    assert demo_data.AGENT in place.output and "disconnect" in place.output
+    assert place.run("connect", "laptop", *ask).returncode == 1
+    assert place.run("disconnect", "ember").returncode == 1  # not one of the two
+
+    async def use() -> None:
+        async with Client(place.client("laptop")) as client:
+            tools = [tool.name for tool in (await client.list_tools()).tools]
+            assert "memory_propose" in tools and "access_request" not in tools
+            wish = {"scope": "project:demo", "kind": "decision", "title": "发布日", "body": "周四"}
+            assert not (await client.call_tool("memory_propose", wish)).is_error
+            found = await client.call_tool("memory_search", {"query": "发布日"})
+            assert (found.structured_content or {})["items"] == []
+
+    anyio.run(use)
+    (row,) = browser.all("/proposals", c.PROPOSALS)
+    assert (row["agent_name"], row["title"]) == ("laptop", "发布日")
+
+    # Room for the second one, which gets its own identity and credential.
+    assert place.run("disconnect", demo_data.AGENT).returncode == 0, place.output
+    assert place.run("connect", "second", *ask).returncode == 0, place.output
+    assert place.run("connect", "third", *ask).returncode == 1
+
+    async def both() -> None:
+        async with Client(place.client("laptop")) as one, Client(place.client("second")) as other:
+            assert len((await one.list_tools()).tools) > len((await other.list_tools()).tools)
+
+    anyio.run(both)
+
+    # Without the setting the core's own user is expected, and it is another one here.
+    where = demo.Place(place.home)
+    line = demo._role_command(where, "agent-a", "hearth-mcp")
+    at = line.index("--") + 1
+    line[at:at] = ["/usr/bin/env", "-u", "HEARTH_CORE_UID"]
+    first = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
+    done = subprocess.run(line, cwd=REPO, input=json.dumps(first) + "\n", capture_output=True,
+                          text=True, timeout=30)  # fmt: skip
+    assert done.returncode == 1 and "HEARTH_CORE_UID is not set" in done.stderr
+    assert "The credential was not sent." in json.loads(done.stdout)["error"]["message"]
+
+    # A client that stays connected keeps nothing in use when the demo stops.
+    found = place.client("laptop")
+    left = subprocess.Popen([found.command, *found.args], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)  # fmt: skip
+    assert left.stdin is not None and left.stdout is not None
+    left.stdin.write(json.dumps(first | {"params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "x", "version": "1"}}}).encode() + b"\n")  # fmt: skip
+    left.stdin.flush()
+    assert b"result" in left.stdout.readline()
+    assert place.run("stop").returncode == 0, place.output
+    left.wait(10)
+    left.communicate()
+    done = subprocess.run([found.command, *found.args], input=json.dumps(first) + "\n",
+                          capture_output=True, text=True, timeout=30)  # fmt: skip
+    assert done.returncode == 1
+    assert "the demo is not running" in json.loads(done.stdout)["error"]["message"]

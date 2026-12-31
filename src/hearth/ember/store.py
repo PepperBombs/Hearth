@@ -3,6 +3,11 @@
 Retrieved memories are never stored, only which versions an answer depended on.
 The text of an answer is stored once it is complete, and erased for good when
 one of its sources is found withdrawn.
+
+An answer from before version 2 that depended on a memory does not say which approval it
+rested on, so no approval can show it again. It stays hidden, and its text stays until one of
+the approvals of that time is found withdrawn. It is erased apart from the later answers, which
+rest on later approvals.
 """
 
 from __future__ import annotations
@@ -24,12 +29,13 @@ from ..errors import HearthError
 from ..protocol import Message
 from .memory import Ref
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MAX_CONVERSATIONS = 1000
 MAX_MESSAGES = 400  # per conversation
 MESSAGE_PAGE = 40
 TITLE_CHARS = 30
 WITHDRAWN = "sources_withdrawn"
+OLD = "made_before_upgrade"
 
 _SCHEMA = """
 CREATE TABLE conversations (
@@ -46,7 +52,8 @@ CREATE TABLE messages (
     text TEXT NOT NULL,
     stop_reason TEXT,
     withdrawn INTEGER NOT NULL DEFAULT 0 CHECK (withdrawn = 0 OR text = ''),
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    old INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX messages_by_conversation ON messages (conversation_id, seq);
 CREATE TABLE sources (
@@ -57,6 +64,10 @@ CREATE TABLE sources (
     PRIMARY KEY (message_id, memory_id, version, fields)
 );
 CREATE INDEX sources_by_memory ON sources (memory_id, version);
+"""
+_FROM_1 = """
+ALTER TABLE messages ADD COLUMN old INTEGER NOT NULL DEFAULT 0;
+UPDATE messages SET old = 1 WHERE message_id IN (SELECT message_id FROM sources)
 """
 
 
@@ -72,6 +83,7 @@ class Entry:
     text: str
     stop_reason: str | None
     withdrawn: bool
+    old: bool  # and dependent on a memory
     created_at: str
     refs: tuple[Ref, ...]
 
@@ -108,8 +120,8 @@ class Store:
             self._conn.execute(f"PRAGMA {pragma}").fetchall()
         with self._transaction() as conn:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
-                for statement in _SCHEMA.split(";"):
+            if version in (0, 1):
+                for statement in (_FROM_1 if version else _SCHEMA).split(";"):
                     conn.execute(statement)
                 conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             elif version != SCHEMA_VERSION:
@@ -226,23 +238,26 @@ class Store:
                 (text, stop_reason, message_id),
             )
 
-    def withdraw(self, ref: Ref) -> int:
-        """Erase every answer, in all conversations, that depended on ``ref``."""
+    def withdraw(self, ref: Ref, old: bool = False) -> int:
+        """Erase every answer, in all conversations, that depended on ``ref``: those from
+        before the upgrade, or those since."""
         with self._transaction() as conn:
             done = conn.execute(
-                "UPDATE messages SET text = '', withdrawn = 1 WHERE withdrawn = 0 AND message_id"
+                "UPDATE messages SET text = '', withdrawn = 1 WHERE withdrawn = 0"
+                " AND old = ? AND message_id"
                 " IN (SELECT message_id FROM sources"
                 " WHERE memory_id = ? AND version = ? AND fields = ?)",
-                (ref.memory_id, ref.version, json.dumps(ref.fields)),
+                (old, ref.memory_id, ref.version, json.dumps(ref.fields)),
             )
             return done.rowcount
 
-    def refs(self) -> list[Ref]:
-        """Every source an answer that still stands depends on."""
+    def refs(self, old: bool = False) -> list[Ref]:
+        """Every source that an answer still depends on, before the upgrade or since."""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT DISTINCT s.memory_id, s.version, s.fields FROM sources s"
-                " JOIN messages m USING (message_id) WHERE m.withdrawn = 0"
+                " JOIN messages m USING (message_id) WHERE m.withdrawn = 0 AND m.old = ?",
+                (old,),
             ).fetchall()
         return [Ref(row[0], row[1], tuple(json.loads(row[2]))) for row in rows]
 
@@ -275,7 +290,7 @@ class Store:
             return [
                 Entry(
                     row["seq"], row["message_id"], row["role"], row["text"], row["stop_reason"],
-                    bool(row["withdrawn"]), row["created_at"],
+                    bool(row["withdrawn"]), bool(row["old"]), row["created_at"],
                     tuple(
                         Ref(item["memory_id"], item["version"], tuple(json.loads(item["fields"])))
                         for item in self._conn.execute(

@@ -1,5 +1,5 @@
 // Plain-language names for every code the contract can return. Unknown codes are shown as they are.
-import { h, icon } from './dom.js';
+import { h, icon, visible } from './dom.js';
 
 export const KINDS = [
   ['fact', 'Fact'], ['event', 'Event'], ['preference', 'Preference'], ['decision', 'Decision'], ['goal', 'Goal'],
@@ -19,6 +19,12 @@ export const FIELDS = [
 export const GRANT_STATES = [
   ['active', 'Active'], ['expired', 'Expired'], ['revoked', 'Stopped'], ['imported_inactive', 'Imported, not active'],
 ];
+export const PROPOSAL_STATES = [
+  ['pending', 'Waiting for you'], ['approved', 'Approved'], ['corrected', 'Approved with your changes'], ['rejected', 'Rejected'],
+];
+export const AGENT_STATES = [['active', 'Turned on'], ['disabled', 'Turned off']];
+// Said wherever the owner stops sharing.
+export const STOPS = 'This ends new access. What an agent has already received stays with it and can’t be taken back.';
 export const RESULTS = [['allowed', 'Done'], ['released', 'Content sent'], ['denied', 'Denied']];
 export const ACTORS = [['owner', 'You'], ['agent', 'Agents'], ['unknown', 'Unidentified']];
 
@@ -28,7 +34,10 @@ export const nameIn = (list, key) => list.find(([k]) => k === key)?.[1] ?? Strin
 export const kindName = (k) => nameIn(KINDS, k);
 // For use inside a sentence: "title, text and status". Unknown codes keep their spelling.
 export const fieldNames = (fields) => listed((fields || []).map((f) => FIELDS.find(([k]) => k === f)?.[1].toLowerCase() ?? f));
-export const quote = (title) => (title ? `“${title}”` : 'a memory');
+// Text written from right to left must not reorder the words around it.
+const RTL = /[\u0590-\u08ff\u200f\u061c\ufb1d-\ufdff\ufe70-\ufefe\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+const apart = (s) => (RTL.test(s) ? `\u2068${s}\u2069` : s);
+export const quote = (title) => (title ? `“${apart(visible(title).replace(/\s+/g, ' '))}”` : 'a memory');
 
 export function statusBadge(status) {
   const hit = STATUSES.find(([k]) => k === status);
@@ -38,8 +47,23 @@ export const statusLine = (status) => STATUSES.find(([k]) => k === status)?.[3] 
 
 export function grantBadge(grant) {
   const s = grant.effective_state;
+  if (s === 'active' && !grant.gives_access) return h('span', { class: `badge ${grant.ended_by ? '' : 'warn'}` }, grant.ended_by ? 'Ended' : grant.still_needed.length ? 'Not enough yet' : 'No access');
   return h('span', { class: 'badge ' + ({ active: 'ok', revoked: 'bad' }[s] || '') }, nameIn(GRANT_STATES, s));
 }
+// Why an approval that nobody stopped gives nothing. `name` is the agent.
+export function whyNoAccess(g, name = g.agent_name) {
+  const needs = g.still_needed;
+  if (needs.includes('declare_recipient')) return `Nobody is declared as the recipient behind ${name}, so it gets nothing. Declare one in the command line first, then approve again.`;
+  if (g.ended_by === 'recipient_changed') return `This ended when you declared another recipient for ${name}. Declaring the first one again doesn’t bring it back. To share, approve again.`;
+  if (g.ended_by === 'upgrade') return 'You approved this before the upgrade, so it doesn’t count any more. To share, approve again.';
+  if (g.ended_by || needs.includes('approve_again')) return 'This approval doesn’t count any more. To share, approve again.';
+  if (needs.includes('read')) return `On its own this gives ${name} nothing. You still need to approve that ${name} reads it.`;
+  if (needs.includes('disclose')) return `On its own this gives ${name} nothing. You still need to approve sending it to the model behind ${name}.`;
+  return `${name} is turned off or can’t use this, so it gets nothing.`;
+}
+export const proposalBadge = (p) => h('span', { class: 'badge ' + ({ pending: 'warn', approved: 'ok', corrected: 'ok' }[p.state] || '') }, nameIn(PROPOSAL_STATES, p.state));
+export const agentBadge = (a) => h('span', { class: 'badge ' + (a.status === 'active' ? 'ok' : '') }, nameIn(AGENT_STATES, a.status));
+export const proposalTitle = (p) => `${p.agent_name} wants to ${p.target_memory_id ? 'change' : 'add'} ${quote(p.title)}`;
 export function resultBadge(result) {
   return h('span', { class: 'badge ' + (result === 'denied' ? 'bad' : result === 'released' ? 'warn' : '') }, nameIn(RESULTS, result));
 }
@@ -67,9 +91,11 @@ export function receiver(x, agent) {
   return name;
 }
 export const isOwnModel = (recipient, agent) => isProvider(recipient) && agent?.model_provider === recipient;
-export const grantTitle = (g) => (g.action === 'disclose'
-  ? `${g.agent_name} can send ${quote(g.memory_title)} to ${g.recipient_name || g.recipient}`
-  : `${g.agent_name} can read ${quote(g.memory_title)}`);
+// “Can” only where it is true. Anything else is an approval that gives nothing now.
+export const grantTitle = (g) => {
+  const what = g.action === 'disclose' ? `send ${quote(g.memory_title)} to ${g.recipient_name || g.recipient}` : `read ${quote(g.memory_title)}`;
+  return g.gives_access ? `${g.agent_name} can ${what}` : `Approval for ${g.agent_name} to ${what}`;
+};
 export const requestTitle = (r) => (r.action === 'disclose'
   ? `${r.agent_name} wants to send ${quote(r.memory_title)} to ${r.recipient_name || r.recipient}`
   : `${r.agent_name} wants to read ${quote(r.memory_title)}`);
@@ -90,6 +116,12 @@ const ACTIONS = {
   'access.request': ['asked for access to a memory', 'ask for access to a memory'], 'access.review': ['looked at a request', 'look at a request'],
   'access.list': ['looked at the requests', 'look at the requests'], 'access.deny': ['denied a request', 'deny a request'],
   'audit.read': ['looked at the activity', 'look at the activity'], 'core.status': ['checked the data service', 'check the data service'],
+  'proposal.create': ['proposed a memory', 'propose a memory'], 'proposal.list': ['looked at the proposals', 'look at the proposals'],
+  'proposal.review': ['looked at a proposal', 'look at a proposal'], 'proposal.approve': ['approved a proposal', 'approve a proposal'],
+  'proposal.reject': ['rejected a proposal', 'reject a proposal'], 'proposal.delete': ['deleted a proposal', 'delete a proposal'],
+  'agent.set_proposing': ['changed where an agent may propose', 'change where an agent may propose'],
+  'agent.set_requesting': ['changed whether an agent may ask for access', 'change whether an agent may ask for access'],
+  'agent.set_purpose': ['set the purpose of an agent', 'set the purpose of an agent'], 'agent.profile': ['looked at its own settings', 'look at its own settings'],
   'session.start': ['connected to Hearth', 'connect to Hearth'],
   'agent.list': ['looked at the list of agents', 'look at the list of agents'], 'agent.register': ['registered an agent', 'register an agent'],
   'agent.disable': ['turned off an agent', 'turn off an agent'], 'agent.set_provider': ['changed the model behind an agent', 'change the model behind an agent'],
@@ -105,6 +137,7 @@ const ACTIONS = {
 export const ACTION_FILTERS = [
   ['memory.read.deliver', 'Read by an agent'], ['memory.disclose.deliver', 'Sent to a model'], ['memory.search', 'Search'],
   ['memory.add', 'Add'], ['memory.update', 'Edit'], ['memory.assert', 'Confirm or mark as wrong'], ['memory.delete', 'Delete'],
+  ['proposal.create', 'Propose'], ['proposal.approve', 'Approve a proposal'], ['proposal.reject', 'Reject a proposal'],
   ['access.request', 'Request'], ['access.deny', 'Deny a request'], ['grant.approve', 'Approve sharing'], ['grant.revoke', 'Stop sharing'],
 ];
 const REASONS = {
@@ -117,6 +150,10 @@ const REASONS = {
   shown_to_owner: 'Shown to you', request_recorded: 'Recorded, waiting for you', user_confirmed: 'Marked as confirmed by you', disputed: 'Marked as wrong',
   changed_since_preview: 'The content changed after the preview', stale_expected_version: 'The content had already changed', version_conflict: 'The content had already changed', already_inactive: 'It was already inactive',
   grant_epoch_changed: 'Permissions had just changed', authorized_set_evaluated: 'Only searched approved content', recipient_chain_unknown: 'Unclear who would receive the content',
+  waits_for_owner: 'Waiting for you', corrected_by_owner: 'Approved by you, with your changes', rejected_by_owner: 'Rejected by you', already_decided: 'It was already decided', already_waiting: 'The same proposal was already waiting',
+  changed_since_review: 'Something changed after you looked', proposal_missing: 'There is no such proposal', too_many_proposals: 'Too many of its proposals are waiting', too_many_pending_requests: 'Too many of its requests are waiting',
+  proposing_allowed: 'You allowed this', proposing_withdrawn: 'You withdrew this', proposing_not_allowed: 'It may not propose there', requesting_allowed: 'You allowed this', requesting_withdrawn: 'You withdrew this', requesting_not_allowed: 'It may not ask for access',
+  recipient_not_declared: 'No recipient is declared behind it', approved_for_earlier_recipient: 'Approved for an earlier recipient', approval_ended_by_upgrade: 'Approved before the upgrade', request_outdated: 'The request is from before a change', direct_write_removed: 'Agents can only propose, not write',
   scope_not_writable: 'Can’t write to this category', invalid_request: 'The request wasn’t valid', limit_exceeded: 'Limit reached', internal_error: 'Internal error',
 };
 export const reasonName = (r) => REASONS[r] || r || 'Not stated';

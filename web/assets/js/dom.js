@@ -45,6 +45,8 @@ export const ICON = {
   select: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM8.700 12.200l2.300 2.300 4.300-4.600',
   gear: 'M4.500 7h9M17.500 7h2M4.500 12h2M10.500 12h9M4.500 17h7M15.500 17h4M15.500 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM8.500 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM13.500 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z',
   hearth: 'M3 5.500h18M5 5.500v14h14v-14M9 19.500V15a3 3 0 0 1 6 0v4.500',
+  proposal: 'M4 13.500h4.500l1.500 2.500h4l1.500-2.500H20M6.500 5.500h11l2.500 8V18a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 18v-4.500Z',
+  agent: 'M8 9.500h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2ZM12 9.500V6.200M12 6.200a1.300 1.300 0 1 0 0-2.600 1.300 1.300 0 0 0 0 2.600ZM9.800 13.300v1.200M14.200 13.300v1.200M3.700 12.700v2.600M20.300 12.700v2.600',
   shared: 'M9.500 11.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM4 18.500c.4-2.800 2.600-4.500 5.500-4.500s5.100 1.700 5.500 4.500M15.500 5.800a3 3 0 0 1 0 5.400M17.300 14.400c1.500.7 2.400 2.200 2.700 4.100',
   ask: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM9.800 10a2.300 2.300 0 1 1 3.400 2c-.8.4-1.2.9-1.2 1.700M12 16.300v.01',
   memory: 'M7.500 4.500h9A1.500 1.500 0 0 1 18 6v13.500l-6-4-6 4V6a1.500 1.500 0 0 1 1.500-1.500Z',
@@ -89,11 +91,24 @@ export const brief = (t) => (!t ? '' : !readable(t) ? String(t) : daysAgo(t) ===
 const number = new Intl.NumberFormat('en-US');
 export const count = (n, one, many = `${one}s`) => `${number.format(n)} ${n === 1 ? one : many}`;
 
+// Characters that cannot be seen and can reorder, hide or smuggle text: shown as a code instead.
+// Marks that Arabic, Hebrew, Indian scripts and emoji need stay as they are.
+const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u200b\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}]/gu;
+export const visible = (s) => String(s ?? '').replace(/\r\n?/g, '\n').replace(HIDDEN, (c) => `[U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}]`);
+export const hasHidden = (...texts) => texts.some((s) => String(s ?? '').search(HIDDEN) >= 0);
+
 // Whole words for scripts with spaces, single characters for Chinese, Japanese and Korean.
 const pieces = (s) => s.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])[\p{L}\p{M}\p{N}’'])+|[^]/gu) || [];
-/* Minimal diff. Returns a list of { op: 'same'|'ins'|'del', text }. */
-export function diffParts(a, b) {
-  const A = pieces(a), B = pieces(b);
+/* Minimal diff. Returns a list of { op: 'same'|'ins'|'del', text }, or null if it would take longer than `most`. */
+export function diffParts(a, b, most = Infinity) {
+  let A = pieces(a), B = pieces(b);
+  let from = 0, end = 0;
+  while (from < A.length && from < B.length && A[from] === B[from]) from++;
+  while (end < A.length - from && end < B.length - from && A[A.length - 1 - end] === B[B.length - 1 - end]) end++;
+  const before = A.slice(0, from), after = A.slice(A.length - end);
+  A = A.slice(from, A.length - end);
+  B = B.slice(from, B.length - end);
+  if (A.length * B.length > most) return null;
   const L = Array.from({ length: A.length + 1 }, () => new Uint16Array(B.length + 1));
   for (let i = A.length - 1; i >= 0; i--) {
     for (let j = B.length - 1; j >= 0; j--) {
@@ -105,12 +120,14 @@ export function diffParts(a, b) {
     const p = out[out.length - 1];
     if (p && p.op === op) p.text += c; else out.push({ op, text: c });
   };
+  before.forEach((c) => add('same', c));
   let i = 0, j = 0;
   while (i < A.length || j < B.length) {
     if (i < A.length && j < B.length && A[i] === B[j]) { add('same', A[i++]); j++; }
     else if (i < A.length && (j >= B.length || L[i + 1][j] >= L[i][j + 1])) add('del', A[i++]);
     else add('ins', B[j++]);
   }
+  after.forEach((c) => add('same', c));
   return out;
 }
 

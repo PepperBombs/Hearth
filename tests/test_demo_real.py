@@ -82,28 +82,43 @@ def content(project: str, code: str) -> dict[str, str]:
     }  # fmt: skip
 
 
-def write_as_agent(where: Demo) -> tuple[str, str]:
-    """Step 1, by A, which also tries to approve for itself."""
+def as_owner(where: Demo, *arguments: str, text: str = "") -> str:
+    done = demo._role(demo.Place(where.home), "owner", "hearth-owner", *arguments, text=text)
+    assert done.returncode == 0, done.stderr
+    return str(done.stdout)
 
-    async def run() -> tuple[str, str]:
+
+def write_as_agent(where: Demo) -> tuple[str, str]:
+    """Step 1: A proposes and finds no way to approve for itself. The owner accepts."""
+    agents = {row["name"]: row["agent_id"] for row in json.loads(as_owner(where, "agents"))}
+    writer = agents[demo_data.AGENT]
+    as_owner(where, "agent-proposing", writer, "--scope", demo_data.SCOPE, "--allow")
+
+    async def run() -> None:
         line = demo._role_command(demo.Place(where.home), "agent-a", "hearth-mcp")
         server = StdioServerParameters(command=line[0], args=line[1:], cwd=demo.REPO)
         async with Client(server) as client:
-            made = []
             for project, code in (("青藤", CODE), ("银杏", KEPT)):
-                row = await ok(
-                    client, "memory_add", scope=demo_data.SCOPE, **content(project, code)
-                )
-                made.append(str(row["memory_id"]))
-            await refused(
-                client, "memory_get", memory_id=made[0], version=1, fields=["body"],
-                purpose=demo_data.AGENT_PURPOSE,
-            )  # fmt: skip
+                await ok(client, "memory_propose", scope=demo_data.SCOPE, **content(project, code))
             tools = {tool.name for tool in (await client.list_tools()).tools}
             assert not any("approve" in name or "grant" in name for name in tools)
-            return made[0], made[1]
 
-    return anyio.run(run)
+    anyio.run(run)
+    made = {}
+    for row in json.loads(as_owner(where, "proposals")):
+        said = as_owner(where, "proposal-approve", row["proposal_id"], text="approve\n")
+        _, end = json.JSONDecoder().raw_decode(said)
+        made[row["title"]] = json.loads(said[end:])["memory_id"]
+
+    async def read_back() -> None:
+        line = demo._role_command(demo.Place(where.home), "agent-a", "hearth-mcp")
+        server = StdioServerParameters(command=line[0], args=line[1:], cwd=demo.REPO)
+        async with Client(server) as client:
+            await refused(client, "memory_get", memory_id=shared, version=1)
+
+    shared, kept = (str(made[content(name, "")["title"]]) for name in ("青藤", "银杏"))
+    anyio.run(read_back)
+    return shared, kept
 
 
 def test_the_seven_steps_with_the_real_model(real: Demo, monkeypatch) -> None:
@@ -111,7 +126,7 @@ def test_the_seven_steps_with_the_real_model(real: Demo, monkeypatch) -> None:
     talk = Talk(real.started())
     assert talk.browser.get("/status", c.STATUS)["model"]["state"] == "ok"
 
-    # 1. A writes D. P is the owner's alone. B can read neither.
+    # 1. A proposes D and the owner accepts it. P is the owner's alone. B can read neither.
     shared, kept = write_as_agent(real)
     private = talk.browser.do(
         "POST", "/memories", {"scope": demo_data.SCOPE, **content("白桦", PRIVATE)}, c.MEMORY, 201

@@ -139,16 +139,16 @@ def test_a_core_that_stops_running_is_noticed_and_asked_nothing(stub) -> None:
     made.runs = False
     before = time.monotonic()
     # It runs no more, so not even the request goes out, and a write surely did not happen.
-    assert error_code(core.call, "memory_add", {}) == "unavailable"
+    assert error_code(core.call, "memory_propose", {}) == "unavailable"
     assert time.monotonic() - before < SOON and made.requests == []
     # It takes the write and then says nothing. Whether it happened is not known.
     made.runs = True
     core = CoreClient(made.path, "agent", "x")
     core.connect()
     made.answer = lambda _: setattr(made, "runs", False)
-    assert error_code(core.call, "memory_add", {}) == "outcome_unknown"
+    assert error_code(core.call, "memory_propose", {}) == "outcome_unknown"
     assert time.monotonic() - before < 2 * SOON
-    assert [asked["method"] for asked in made.requests] == ["memory_add"]  # not sent again
+    assert [asked["method"] for asked in made.requests] == ["memory_propose"]  # not sent again
 
 
 def test_waiting_for_another_thread_is_limited_too(stub) -> None:
@@ -170,6 +170,28 @@ def test_waiting_for_another_thread_is_limited_too(stub) -> None:
     release.set()
     first.join(10)
     assert not first.is_alive() and core.waiting() == 0
+
+
+def test_who_waits_for_a_turn_learns_at_once_that_the_core_does_not_run(
+    stub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also if somebody else has the turn, as when a later request got it first."""
+    made = stub(lambda _: None)
+    core = CoreClient(made.path, "agent", "x")
+    core.connect()
+    monkeypatch.setattr(client_module, "SILENCE_SECONDS", 6.0)
+    with ThreadPoolExecutor(4) as pool:
+        first = pool.submit(error_code, core.call, "memory_list", {})
+        wait_until(lambda: len(made.requests) == 1)  # it has the turn for six seconds
+        others = [pool.submit(error_code, core.call, "memory_propose", {}) for _ in range(3)]
+        time.sleep(0.3)
+        made.runs = False
+        monkeypatch.setattr(client_module, "SILENCE_SECONDS", 0.3)
+        assert core.is_alive() is False
+        assert [other.result(2) for other in others] == ["unavailable"] * 3
+        assert not first.done()
+        assert first.result(10) == "unavailable"
+    assert [asked["method"] for asked in made.requests] == ["memory_list"]
 
 
 def test_who_has_no_time_left_does_not_speak_for_others(stack: Stack) -> None:

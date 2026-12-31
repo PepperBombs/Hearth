@@ -33,6 +33,7 @@ CONTENT = ("kind", "title", "body", "evidence", "occurred_at")
 AUDIT_CHUNK = 500
 AUDIT_SCAN = 5000  # rows looked at for one page before the browser has to ask again
 NAMES_SECONDS = 10.0
+CANNOT_APPROVE = ("recipient_not_declared", "request_outdated")
 
 # The core gives up by itself after 15 seconds at its gate and 5 at the database, so one
 # call gets a little more. A core that does not run at all is noticed after 3, or after 6
@@ -128,15 +129,75 @@ class Owner:
     def agents(self, query: Params) -> Json:
         rows = list(self.core.rows("agent_list"))
         self._remember_names(rows)
-        items = [
-            {
-                **{name: row[name] for name in ("agent_id", "name", "status", "model_provider")},
-                "is_ember": row["name"] == EMBER_NAME,
-                "purpose": PURPOSE if row["name"] == EMBER_NAME else None,
-            }
-            for row in rows
-        ]
+        items = [self._agent(row) for row in rows]
         return _page(items, query, lambda row: [row["agent_id"]], reverse=False)
+
+    @staticmethod
+    def _agent(row: Json) -> Json:
+        names = ("agent_id", "name", "status", "model_provider", "recipient_declared",
+                 "propose_scopes", "may_request_access", "former_write_scopes")  # fmt: skip
+        ember = row["name"] == EMBER_NAME
+        return {
+            **{name: row[name] for name in names},
+            "is_ember": ember,
+            "purpose": PURPOSE if ember else row["purpose"],
+        }
+
+    def _agent_now(self, agent_id: str) -> Json:
+        found = (row for row in self.core.rows("agent_list") if row["agent_id"] == agent_id)
+        return self._agent(next(found))
+
+    def proposing(self, agent_id: str, body: Json) -> Json:
+        fields_of(body, {"scope", "allowed"})
+        self.core.call("agent_proposing", agent_id=agent_id, **body)
+        return _after_write(lambda: self._agent_now(agent_id))
+
+    def requesting(self, agent_id: str, body: Json) -> Json:
+        fields_of(body, {"allowed"})
+        self.core.call("agent_requesting", agent_id=agent_id, **body)
+        return _after_write(lambda: self._agent_now(agent_id))
+
+    def disable(self, agent_id: str, body: Json) -> Json:
+        fields_of(body, set())
+        self.core.call("agent_disable", agent_id=agent_id)
+        return _after_write(lambda: self._agent_now(agent_id))
+
+    # -- proposals ---------------------------------------------------------------------
+
+    def proposals(self, query: Params) -> Json:
+        rows = list(self.core.rows("proposal_list"))
+        names = ("state", "agent_id")
+        rows = [row for row in rows if all(row[k] == query[k] for k in names if k in query)]
+        return _page(rows, query, lambda row: [row["created_at"], row["proposal_id"]], reverse=True)
+
+    def proposal(self, proposal_id: str) -> Json:
+        row = self.core.call("proposal_get", proposal_id=proposal_id)
+        about = ("type", "memory_id", "version", "title", "status", "proposal_id", "agent_id")
+        conflicts = [
+            {
+                **{name: item.get(name) for name in about},
+                "agent_name": self._agent_name(item.get("agent_id")),
+            }
+            for item in row["conflicts"]
+        ]
+        older = [
+            {**grant, "recipient_name": self._party_name(grant["recipient"])}
+            for grant in row["older_grants"]
+        ]
+        return {**row, "conflicts": conflicts, "older_grants": older}
+
+    def approve_proposal(self, proposal_id: str, body: Json) -> Json:
+        """The core compares the digest with what it would show now, and decides once."""
+        fields_of(body, {"digest", "revoke_older_grants"}, {"correction", "replaces_memory_id"})
+        return self.core.call("proposal_approve", proposal_id=proposal_id, **body)
+
+    def reject_proposal(self, proposal_id: str, body: Json) -> Json:
+        fields_of(body, set())
+        self.core.call("proposal_reject", proposal_id=proposal_id)
+        return {"proposal_id": proposal_id, "state": "rejected"}
+
+    def delete_proposal(self, proposal_id: str) -> None:
+        self.core.call("proposal_delete", proposal_id=proposal_id)
 
     def _remember_names(self, rows: list[Json]) -> None:
         self._names = {row["agent_id"]: row["name"] for row in rows}
@@ -170,6 +231,7 @@ class Owner:
                 "name": self._agent_name(author) if kind == "agent" else None,
             },
             "status": row["asserted_status"],
+            "origin": row.get("origin"),
         }
 
     def memories(self, query: Params) -> Json:
@@ -192,7 +254,7 @@ class Owner:
                     key = [last["created_at"], last["memory_id"]]
                     return {"items": items, "next_cursor": cursor_text(key)}
                 shown = self._memory(row)
-                for name in ("body", "evidence", "occurred_at"):
+                for name in ("body", "evidence", "occurred_at", "origin"):
                     del shown[name]
                 items.append({**shown, "snippet": search.snippet(terms, row["body"])})
             if page["next"] is None:
@@ -320,7 +382,7 @@ class Owner:
     def _request(self, row: Json) -> Json:
         names = ("access_request_id", "agent_id", "agent_name", "memory_id", "version", "fields",
                  "purpose", "action", "recipient", "duration_seconds", "state",
-                 "created_at")  # fmt: skip
+                 "created_at", "cannot_approve")  # fmt: skip
         return {
             **{name: row[name] for name in names},
             "recipient_name": self._party_name(row["recipient"]),
@@ -343,7 +405,7 @@ class Owner:
             shown = self.core.call("request_preview", access_request_id=request_id)
             preview = self._preview(shown)
         except WebError as error:
-            if error.code not in ("not_found", "invalid_request"):
+            if error.code not in ("not_found", "invalid_request", *CANNOT_APPROVE):
                 raise
         return {**self._request(row), "preview": preview}
 
@@ -361,7 +423,8 @@ class Owner:
         """Newest first, although the core only reads forward from a number."""
         limit = limit_of(query, 200)
         names = {"actor": "actor_kind", "result": "result", "action": "action",
-                 "memory_id": "memory_id", "grant_id": "grant_id"}  # fmt: skip
+                 "memory_id": "memory_id", "grant_id": "grant_id",
+                 "proposal_id": "proposal_id"}  # fmt: skip
         wanted = {names[k]: value for k, value in query.items() if k in names}
         if "cursor" in query:
             upper = int(cursor_key(query["cursor"], int)[0])
@@ -393,7 +456,7 @@ class Owner:
     def _event(self, row: Json) -> Json:
         names = ("seq", "occurred_at", "request_id", "actor_kind", "actor_id", "action",
                  "memory_id", "version", "grant_id", "purpose", "recipient", "result", "reason",
-                 "claimed_actor_id")  # fmt: skip
+                 "claimed_actor_id", "proposal_id")  # fmt: skip
         agent = row["actor_id"] if row["actor_kind"] == "agent" else None
         return {
             **{name: row[name] for name in names},

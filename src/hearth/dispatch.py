@@ -14,7 +14,7 @@ from .agent_service import AgentService
 from .contracts import BundleError
 from .core import Service
 from .errors import MESSAGES, HearthError
-from .methods import METHODS, Method
+from .methods import METHODS, REMOVED_WRITES, Method
 from .owner_service import ApprovalPreview, GrantProposal, OwnerService
 from .protocol import Channel, Message, Request
 
@@ -32,6 +32,8 @@ _VALIDATORS = {
 
 def checked(service: Service, channel: Channel, request: Request, descriptors: int) -> Method:
     """Refuse, with an audit row, anything outside this socket's allowlist."""
+    if isinstance(service, AgentService) and request.method in REMOVED_WRITES:
+        service.refuse_write(REMOVED_WRITES[request.method])
     method = METHODS[channel].get(request.method)
     if method is None:
         service.reject("forbidden", "tool_not_available")
@@ -54,13 +56,14 @@ def _disclose(agent: AgentService, **params: Any) -> Message:
 
 
 AGENT: dict[str, Callable[..., Message]] = {
-    "memory_add": AgentService.add_memory,
-    "memory_update": AgentService.update_memory,
     "memory_get": _get,
     "memory_search": AgentService.search_memories,
     "memory_list": AgentService.list_memories,
     "memory_disclose": _disclose,
     "access_request": AgentService.request_access,
+    "memory_propose": AgentService.propose_memory,
+    "memory_propose_update": AgentService.propose_update,
+    "agent_profile": AgentService.profile,
 }
 
 
@@ -142,6 +145,9 @@ OWNER: dict[str, Callable[..., Message]] = {
     "agent_bind": lambda o, **p: _done(o.bind_agent(**p)),
     "agent_unbind": lambda o, agent_id: _done(o.unbind_agent(agent_id)),
     "agent_provider": lambda o, **p: _done(o.set_model_provider(**p)),
+    "agent_purpose": lambda o, **p: _done(o.set_agent_purpose(**p)),
+    "agent_proposing": lambda o, **p: _done(o.set_proposing(**p)),
+    "agent_requesting": lambda o, **p: _done(o.set_requesting(**p)),
     "agent_list": lambda o, cursor=None: _ascending(o.list_agents(), cursor, "agent_id"),
     "purpose_add": lambda o, purpose: _done(o.add_purpose(purpose)),
     "provider_add": lambda o, recipient: _done(o.add_provider(recipient)),
@@ -154,6 +160,13 @@ OWNER: dict[str, Callable[..., Message]] = {
     "memory_search": _search,
     "memory_assert": lambda o, **p: _done(o.set_assertion(**p)),
     "memory_delete": lambda o, memory_id: _done(o.delete_memory(memory_id)),
+    "proposal_list": lambda o, cursor=None: _ascending(
+        o.list_proposals(), cursor, "created_at", "proposal_id"
+    ),
+    "proposal_get": OwnerService.get_proposal,
+    "proposal_approve": OwnerService.accept_proposal,
+    "proposal_reject": lambda o, proposal_id: _done(o.reject_proposal(proposal_id)),
+    "proposal_delete": lambda o, proposal_id: _done(o.delete_proposal(proposal_id)),
     "request_list": lambda o, cursor=None: _ascending(
         o.list_access_requests(), cursor, "created_at", "access_request_id"
     ),

@@ -43,6 +43,9 @@ const ERROR_TEXT = {
   not_found: 'We couldn’t find this. It may have been deleted or already handled.',
   version_conflict: 'This was just changed elsewhere. Your changes are not saved yet.',
   conflict: 'The content changed while you were looking. Nothing was done.',
+  already_decided: 'This was already decided. Nothing was done now.',
+  recipient_not_declared: 'Nobody is declared as the recipient behind this agent, so nothing can be approved for it. Declare one in the command line first.',
+  request_outdated: 'This request can’t be approved any more. The agent has to ask again, so you can only deny it.',
   conversation_busy: 'An answer is still in progress in this chat.',
   invalid_request: 'Something you entered isn’t valid. Check it and try again.',
   outcome_unknown: 'The request was sent, but no result came back, so we don’t know if it worked. It may still happen.',
@@ -73,7 +76,7 @@ const endAll = (which) => { for (const r of [...underWay]) if (which(r)) r.end('
 export const abandonReads = () => endAll((r) => r.read);
 
 // `changes`: the call writes something, so a lost answer means the outcome is unknown.
-async function request(path, { method = 'GET', body, signal, stream = false, changes = method !== 'GET', wait = changes ? WAIT.write : WAIT.read, latest = false } = {}) {
+async function request(path, { method = 'GET', body, signal, stream = false, changes = method !== 'GET', wait = changes ? WAIT.write : WAIT.read, latest = false, lasting = false } = {}) {
   const isLogin = path === '/session' && method === 'POST';
   const headers = { Accept: stream ? 'text/event-stream' : 'application/json' };
   if (token && !isLogin) headers['X-Hearth-CSRF'] = token;
@@ -85,7 +88,7 @@ async function request(path, { method = 'GET', body, signal, stream = false, cha
   let why = null;
   let timer = null;
   const mine = {
-    read: method === 'GET' && path !== '/status' && path !== '/session',
+    read: !lasting && method === 'GET' && path !== '/status' && path !== '/session',
     place,
     end(reason) { why ||= reason; abort.abort(); },
     allow(ms) { clearTimeout(timer); timer = setTimeout(() => mine.end('late'), ms); },
@@ -164,11 +167,11 @@ async function pageOf(path, params, make, { limit = 100, cursor = null } = {}) {
 }
 
 // Everything, up to a cap that keeps one request from hanging the page.
-async function collect(path, params, make, { limit = 100, maxPages = 20 } = {}) {
+async function collect(path, params, make, { limit = 100, maxPages = 20, lasting = false } = {}) {
   const out = [];
   let cursor = null;
   for (let n = 0; n < maxPages; n++) {
-    const data = await request(path + queryString({ ...params, limit, cursor }));
+    const data = await request(path + queryString({ ...params, limit, cursor }), { lasting });
     out.push(...(Array.isArray(data?.items) ? data.items : []).map(make));
     cursor = data?.next_cursor || null;
     if (!cursor) break;
@@ -281,12 +284,50 @@ function normalizeMemory(raw) {
     occurred_at: o.occurred_at || null,
     created_at: o.created_at || null,
     superseded_by: o.superseded_by ?? null,
+    origin: o.origin ? { ...o.origin, agent_name: shownName(o.origin.agent_name) || 'an agent' } : null,
   };
 }
 
 /* ---------- grants ---------- */
 export const listGrants = ({ effective_state, memory_id, agent_id } = {}) => collect('/grants', { effective_state, memory_id, agent_id }, normalizeGrant);
-export const listAgents = () => collect('/agents', {}, (x) => ({ ...x, name: shownName(x.name) }));
+export const listAgents = () => collect('/agents', {}, normalizeAgent);
+
+/* ---------- agents ---------- */
+function normalizeAgent(x) {
+  return {
+    ...x, id: x.agent_id, type: 'agent', name: shownName(x.name) || x.agent_id, recipient_declared: x.recipient_declared === true,
+    propose_scopes: Array.isArray(x.propose_scopes) ? x.propose_scopes : [], may_request_access: x.may_request_access === true,
+    former_write_scopes: Array.isArray(x.former_write_scopes) ? x.former_write_scopes : [],
+  };
+}
+export const setProposing = (id, scope, allowed) => request(at('agents', id, 'proposing'), { method: 'POST', body: { scope, allowed } });
+export const setRequesting = (id, allowed) => request(at('agents', id, 'requesting'), { method: 'POST', body: { allowed } });
+export const disableAgent = (id) => request(at('agents', id, 'disable'), { method: 'POST', body: {} });
+
+/* ---------- proposals ---------- */
+export const listProposals = ({ state } = {}, cursor) => pageOf('/proposals', { state }, normalizeProposal, { cursor });
+// `lasting`: also wanted after the owner has gone to another page.
+export const waitingProposals = (lasting = false) => collect('/proposals', { state: 'pending' }, normalizeProposal, { lasting });
+export const allProposals = () => collect('/proposals', {}, normalizeProposal);
+export const getProposal = async (id) => normalizeProposal(await request(at('proposals', id)));
+export const rejectProposal = (id) => request(at('proposals', id, 'reject'), { method: 'POST', body: {} });
+// The digest goes back exactly as it came: it binds the decision to what was shown.
+export const approveProposal = (id, { digest, revokeOlder = false, correction = null, replaces = null }) => request(at('proposals', id, 'approve'), {
+  method: 'POST',
+  body: { digest, revoke_older_grants: revokeOlder, ...(correction ? { correction } : {}), ...(replaces ? { replaces_memory_id: replaces } : {}) },
+});
+
+function normalizeProposal(raw) {
+  const o = raw && typeof raw === 'object' ? raw : {};
+  const text = (v) => (typeof v === 'string' ? v : '');
+  const named = (x) => ({ ...x, agent_name: shownName(x.agent_name) || x.agent_id || '' });
+  return {
+    ...o, id: o.proposal_id || '', type: 'proposal', agent_name: shownName(o.agent_name) || o.agent_id || 'An agent',
+    title: text(o.title), body: text(o.body), evidence: o.evidence ?? null, occurred_at: o.occurred_at || null, state: text(o.state) || 'pending',
+    conflicts: (Array.isArray(o.conflicts) ? o.conflicts : []).map((x) => (typeof x === 'string' ? { type: x } : named(x))),
+    older_grants: (Array.isArray(o.older_grants) ? o.older_grants : []).map((x) => ({ ...named(x), gives_access: x.gives_access === true })), current: o.current ?? null,
+  };
+}
 
 // A preview changes nothing, so losing its answer is an ordinary failure.
 export const previewGrant = async (input) => readPreview(await request('/grants/preview', { method: 'POST', body: input, changes: false }));
@@ -328,6 +369,9 @@ function normalizeGrant(raw) {
     approved_at: o.approved_at || null,
     expires_at: o.expires_at || null,
     revoked_at: o.revoked_at || null,
+    gives_access: effective === 'active' && o.gives_access !== false,
+    still_needed: Array.isArray(o.still_needed) ? o.still_needed : [],
+    ended_by: o.ended_by || null,
   };
 }
 
@@ -374,6 +418,7 @@ function normalizeGrantRequest(raw) {
     state: o.state || o.status || 'pending',
     created_at: o.created_at || null,
     duration_seconds: o.duration_seconds ?? null,
+    cannot_approve: o.cannot_approve || null,
     preview,
   };
 }
@@ -396,6 +441,7 @@ function normalizeAudit(raw) {
     memory_id: o.memory_id || '',
     version: o.version ?? null,
     grant_id: o.grant_id || '',
+    proposal_id: o.proposal_id || '',
     purpose: o.purpose || '',
     recipient: o.recipient || '',
     recipient_name: partyName(o.recipient, o.recipient_name),

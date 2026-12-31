@@ -6,7 +6,8 @@ Mostly English, with two Chinese items, so that Chinese search and mixed text ca
 from __future__ import annotations
 
 NOTICE = "Synthetic sample, not a real record"
-AGENT = "notes-agent"  # writes claims and asks for access, so that both can be seen
+AGENT = "notes-agent"  # has written claims and asks for access, so that both can be seen
+AGENT_PROVIDER = "provider:sample-notes"  # nobody: this agent has no model behind it
 AGENT_PURPOSE = "project handover"
 SCOPE = "project:demo"
 
@@ -28,7 +29,8 @@ OWNED = (
 )  # fmt: skip
 REQUESTED = "January goal"  # the agent asks to read this one
 
-# kind, title, body, assertion; written by the agent
+# kind, title, body, assertion; claims of the agent that the owner brings along in a bundle.
+# Agents cannot write any more, but such claims are in people's databases, and look like this.
 CLAIMED = (
     ("decision", "Storage plan",
      "The project decided to use local storage and no cloud database.", "agent_claim"),
