@@ -256,7 +256,8 @@ async function lookUp(app, p, how) {
 }
 
 function settled(app, p, r) {
-  app.ui.editing = null;
+  app.ui.editing = app.ui.note = null;
+  if (app.ui.detail?.id === p.id) app.ui.detail.state = r.state; // the owner's own doing, not news to them
   shutSheet();
   app.refresh();
   if (r.done === 'rejected') { toast('Rejected. No memory was made or changed.'); return; }

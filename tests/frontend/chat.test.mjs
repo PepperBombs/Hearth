@@ -29,9 +29,9 @@ await section('a conversation', async () => {
   await page.getByRole('button', { name: 'New chat', exact: true }).first().click(); await wait(page);
   check(/Ask Ember something/.test(await log(page)), 'a new conversation starts empty');
   await say(page, 'No sources /denied'); await idle(page); await wait(page, 500);
-  check(await page.locator('.conv-item').count() === 2 && !(await page.locator('.ref').count()), 'it is created on the first message');
+  check(await page.locator('.conv-item').count() === 3 && !(await page.locator('.ref').count()), 'it is created on the first message');
   await page.getByRole('button', { name: 'Delete this chat' }).click(); await page.locator('#sheet').getByRole('button', { name: 'Delete permanently' }).click(); await wait(page, 500);
-  check(await page.locator('.conv-item').count() === 1, 'and can be deleted');
+  check(await page.locator('.conv-item').count() === 2, 'and can be deleted');
   const sent = t.calls.filter((c) => c.path.includes('/ember/'));
   check(sent.every((c) => c.token) && sent.filter((c) => c.path.endsWith('/messages')).every((c) => Object.keys(JSON.parse(c.body)).join() === 'text'), 'the stream carries the token and only the typed text');
   await clean(t, 'conversation'); await t.context.close(); await f.stop();

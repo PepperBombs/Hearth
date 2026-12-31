@@ -70,6 +70,7 @@ await section('a new memory, approved as it is', async () => {
   await inSheet(page, 'Approve'); await said(page, /It is a memory now/);
   same(JSON.parse(decisions(t)[0].body), { digest, revoke_older_grants: false }, 'exactly what was shown is approved');
   check(/confirmed by you\. It is version 1, and this version is shared with nobody/.test(await sheet(page)), 'the result says the same');
+  await says(page, /You approved this as it was proposed/); check(!(await page.locator('#note').count()), 'the owner’s own decision is not reported as a change by someone else');
   await inSheet(page, 'Open the memory'); await says(page, /Came from/); const m = await doc(page);
   check(/^Backup time/.test(m) && /Confirmed by you/.test(m) && /Nobody but you can see version 1/.test(m), 'the memory is confirmed and not shared', m);
   check(/A proposal by editor, as it was proposed/.test(m), 'and says where it came from');
@@ -143,7 +144,7 @@ await section('rejecting', async () => {
   const t = await start(BACKUP); const { page } = t; const before = (await api(page, 'GET', '/memories?q=backup')).items.length;
   await act(page, 'Reject'); check(/No memory is made or changed/.test(await sheet(page)), 'it says what rejecting does');
   await inSheet(page, 'Keep it waiting'); check(!decisions(t, 'reject').length, 'nothing happens without an answer');
-  await act(page, 'Reject'); await inSheet(page, 'Reject'); await says(page, /You rejected this/);
+  await act(page, 'Reject'); await inSheet(page, 'Reject'); await says(page, /You rejected this/); check(!(await page.locator('#note').count()), 'and is the owner’s own doing');
   check((await api(page, 'GET', '/memories?q=backup')).items.length === before && /every night at two/.test(await doc(page)), 'no memory is made and the text stays with the proposal');
   await clean(t, 'rejecting'); await t.end();
 });
@@ -186,6 +187,12 @@ await section('something changed meanwhile', async () => {
   await api(u.page, 'POST', `/proposals/${BACKUP}/reject`, {}); await api(u.page, 'PATCH', `/memories/${id('mem', 1)}`, { expected_version: 1, body: 'Newer' });
   await inSheet(u.page, 'Approve'); await says(u.page, /nothing was approved/); await approve(u.page);
   check(!(await u.page.locator('#sheet input:checked').count()), 'earlier choices do not count for the new state'); await u.end();
+});
+
+await section('loaded again after a change', async () => {
+  const t = await start(BACKUP); const { page } = t; await api(page, 'POST', '/memories', { scope: 'project:demo', kind: 'fact', title: 'Backup time', body: 'Mine' });
+  await page.getByRole('button', { name: 'Reload' }).click(); await says(page, /changed since you opened it/); check(/already have a memory with this title/.test(await doc(page)), 'a reload that shows something new says so');
+  await at(page, CHINESE); await says(page, /上午/); check(!(await page.locator('#note').count()), 'and only there'); await clean(t, 'reload'); await t.end();
 });
 
 await section('no answer to an approval', async () => {

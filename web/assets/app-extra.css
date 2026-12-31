@@ -283,6 +283,7 @@ body.login-mode .view { background: var(--ground); }
 .facts-more .facts { margin-top: 0; }
 .official > .sheet > .confirm-quote { max-height: 32vh; overflow-y: auto; gap: 8px; }
 .official > .sheet > .confirm-quote p { color: var(--ink); }
+.sheet .callout + p { margin-top: 12px; }
 .sheet .outcome strong { color: var(--ink); font-weight: 600; }
 .sheet .err { margin-top: 10px; }
 .sheet .err:empty { display: none; }
