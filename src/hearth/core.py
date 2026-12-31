@@ -8,7 +8,7 @@ import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import TypedDict
+from typing import NoReturn, TypedDict
 
 from . import model
 from .audit import AuditContext
@@ -37,14 +37,31 @@ def issue_credential(conn: sqlite3.Connection, kind: str, principal_id: str, now
 
 
 class Service:
-    """Base for the two entry points. The credential is the only identity input."""
+    """Base for the two entry points. The credential is the only identity input.
+
+    With ``separated``, an agent's credential also counts only from the uid the
+    owner registered for that agent. ``peer_uid`` comes from the kernel. One
+    instance serves one session, which ends when that registration changes.
+    """
 
     principal_kind: str
+    _refused_action: str  # audit name of a call that matched no use case
 
-    def __init__(self, database: Database, token: str, *, clock: Clock = utc_now) -> None:
+    def __init__(
+        self,
+        database: Database,
+        token: str,
+        *,
+        clock: Clock = utc_now,
+        peer_uid: int | None = None,
+        separated: bool = False,
+    ) -> None:
         self._db = database
         self._token_hash = hash_token(token)
         self._clock = clock
+        self._peer_uid = peer_uid
+        self._separated = separated
+        self._binding_id: str | None = None
 
     def _authenticate(self, conn: sqlite3.Connection, ctx: AuditContext) -> None:
         row = conn.execute(
@@ -53,7 +70,11 @@ class Service:
         ).fetchone()
         if row is None:
             raise Refusal("unauthenticated", "credential_unknown")
-        ctx.actor_kind, ctx.actor_id = row["principal_kind"], row["principal_id"]
+        unproven = self._unproven(conn, row) if self._separated else None
+        if unproven is None:
+            ctx.actor_kind, ctx.actor_id = row["principal_kind"], row["principal_id"]
+        else:
+            ctx.claimed_actor_id = row["principal_id"]
         if row["revoked_at"] is not None:
             raise Refusal("unauthenticated", "credential_revoked")
         if row["principal_kind"] != self.principal_kind:
@@ -64,6 +85,25 @@ class Service:
             ).fetchone()
             if agent is None or agent["status"] != "active":
                 raise Refusal("unauthenticated", "agent_disabled")
+        if unproven is not None:
+            raise Refusal("unauthenticated", unproven)
+
+    def _unproven(self, conn: sqlite3.Connection, credential: sqlite3.Row) -> str | None:
+        """Why this peer is not shown to be the principal of the credential."""
+        if credential["principal_kind"] == "owner":
+            # The owner's socket has already checked the uid; an agent's has not.
+            return None if self.principal_kind == "owner" else "owner_uid_not_proven"
+        binding = conn.execute(
+            "SELECT uid, binding_id FROM agent_uids WHERE agent_id = ?",
+            (credential["principal_id"],),
+        ).fetchone()
+        if binding is None:
+            return "agent_uid_not_registered"
+        if self._peer_uid is None or binding["uid"] != self._peer_uid:
+            return "agent_uid_mismatch"
+        if self._binding_id is None:
+            self._binding_id = binding["binding_id"]
+        return None if self._binding_id == binding["binding_id"] else "agent_uid_registered_anew"
 
     @contextmanager
     def _operation(self, action: str) -> Iterator[tuple[sqlite3.Connection, AuditContext]]:
@@ -72,7 +112,9 @@ class Service:
         A refusal rolls everything back and then audits the denial. If the
         policy or audit tables cannot be used, the caller gets ``unavailable``.
         """
-        ctx = AuditContext(model.new_id("req"), action, format_time(self._clock()))
+        ctx = AuditContext(
+            model.new_id("req"), action, format_time(self._clock()), peer_uid=self._peer_uid
+        )
         try:
             try:
                 with self._db.transaction() as conn:
@@ -87,6 +129,20 @@ class Service:
         except (sqlite3.Error, StorageError):
             raise HearthError("unavailable", ctx.request_id) from None
 
+    # -- transport hooks ---------------------------------------------------------
+
+    def reject(self, code: str, reason: str) -> NoReturn:
+        """Audit a call that the transport refused before it reached a use case."""
+        with self._operation(self._refused_action):
+            raise Refusal(code, reason)
+        raise AssertionError("a refusal always raises")
+
+    def check(self) -> str:
+        """Fail unless the credential, policy store and audit log are usable."""
+        with self._operation("session.start") as (conn, ctx):
+            ctx.record(conn, "allowed", "authenticated")
+            return ctx.principal_id
+
     @staticmethod
     def _registered_purpose(conn: sqlite3.Connection, ctx: AuditContext, purpose: str) -> bool:
         """Only owner-registered purposes reach the audit log."""
@@ -95,6 +151,17 @@ class Service:
         if known:
             ctx.purpose = purpose
         return known is not None
+
+
+def record_refusal(
+    database: Database, reason: str, *, clock: Clock = utc_now, peer_uid: int | None = None
+) -> None:
+    """Audit a connection that was refused before it presented a credential."""
+    ctx = AuditContext(
+        model.new_id("req"), "session.start", format_time(clock()), peer_uid=peer_uid
+    )
+    with database.transaction() as conn:
+        ctx.record(conn, "denied", reason)
 
 
 class Content(TypedDict):

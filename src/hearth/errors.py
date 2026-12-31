@@ -10,6 +10,9 @@ MESSAGES = {
     "version_conflict": "The expected version is not current. Nothing was changed.",
     "conflict": "The request conflicts with stored state. Nothing was changed.",
     "limit_exceeded": "A limit was reached. Nothing was changed.",
+    "invalid_bundle": "The bundle was not accepted. Nothing was changed.",
+    "outcome_unknown": "The connection was lost before the result arrived. The change may or may"
+    " not have been made. Check the stored state before repeating it.",
     "unavailable": "The service cannot complete the request safely.",
     "internal_error": "The request failed.",
 }
@@ -18,14 +21,18 @@ MESSAGES = {
 class HearthError(Exception):
     """What a caller may see. The precise reason is only in the audit log."""
 
-    def __init__(self, code: str, request_id: str | None = None) -> None:
-        super().__init__(MESSAGES[code])
+    def __init__(
+        self, code: str, request_id: str | None = None, *, message: str | None = None
+    ) -> None:
+        """``message`` may only add a fixed reason code to the text for ``code``."""
+        self.message = MESSAGES[code] if message is None else message
+        super().__init__(self.message)
         self.code = code
         self.request_id = request_id
 
     def as_dict(self) -> dict[str, object]:
         return {
-            "error": {"code": self.code, "message": MESSAGES[self.code]},
+            "error": {"code": self.code, "message": self.message},
             "request_id": self.request_id,
         }
 

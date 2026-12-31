@@ -1,51 +1,42 @@
-"""Where the core calls the file adapters.
+"""Where the core uses the file adapters, on descriptors the owner passed in.
 
-They are loaded on use, so a build without them still runs the core and fails
-those commands with ``AdapterNotImplementedError``.
+The core never opens a path a client sent. File access happens outside any
+transaction, so a slow disk cannot hold up other callers.
 """
 
 from __future__ import annotations
 
-import importlib
 import os
+import stat
 from pathlib import Path
-from types import ModuleType
 
-from .errors import HearthError
+from .adapters import markdown, portable
 from .owner_service import OwnerService
 from .transfer import ScanReport, SnapshotReport
 
 
-class AdapterNotImplementedError(NotImplementedError):
-    """The requested file adapter is not part of this build."""
-
-
-def _adapter(name: str) -> ModuleType:
-    module = f"hearth.adapters.{name}"
-    try:
-        return importlib.import_module(module)
-    except ModuleNotFoundError as error:
-        # A missing third-party dependency inside an adapter is a real fault.
-        if error.name not in ("hearth.adapters", module):
-            raise
-        raise AdapterNotImplementedError(f"{module} is not implemented in this build") from None
-
-
-def import_markdown(owner: OwnerService, root_label: str) -> ScanReport:
-    """Scan a folder the owner authorised. The authorisation is checked first."""
-    root = Path(owner.source_root_path(root_label))
-    if os.path.realpath(root) != str(root):
-        # Replaced by a link. This gives a clear refusal; the scan itself opens
-        # the path without following links, so a later swap is refused as well.
-        raise HearthError("forbidden")
-    records = _adapter("markdown").scan(root, canonical=True)
+def import_markdown(owner: OwnerService, root_label: str, root_fd: int) -> ScanReport:
+    """Scan the folder the owner authorised. The authorisation is checked first."""
+    authorized = owner.source_root_path(root_label)
+    if not stat.S_ISDIR(os.fstat(root_fd).st_mode):
+        owner.reject("invalid_request", "descriptor_not_directory")
+    if markdown.descriptor_path(root_fd) != Path(authorized):
+        # Moved, replaced, or never the approved folder.
+        owner.reject("forbidden", "source_root_differs")
+    records = list(markdown.scan_fd(root_fd))
     return owner.import_markdown(root_label=root_label, records=records)
 
 
-def export_bundle(owner: OwnerService, destination: Path) -> None:
-    adapter = _adapter("portable")
-    adapter.write_bundle(owner.export_snapshot(), destination)
+def export_bundle(owner: OwnerService, fd: int) -> None:
+    _require_file(owner, fd)
+    portable.write_bundle_fd(owner.export_snapshot(), fd)
 
 
-def import_bundle(owner: OwnerService, source: Path) -> SnapshotReport:
-    return owner.import_snapshot(_adapter("portable").read_bundle(source))
+def import_bundle(owner: OwnerService, fd: int) -> SnapshotReport:
+    _require_file(owner, fd)
+    return owner.import_snapshot(portable.read_bundle_fd(fd))
+
+
+def _require_file(owner: OwnerService, fd: int) -> None:
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        owner.reject("invalid_request", "descriptor_not_regular_file")

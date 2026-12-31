@@ -13,6 +13,7 @@ import pytest
 from hearth.adapters import portable
 from hearth.contracts import PortableSnapshot
 from hearth.transfer import SNAPSHOT_SCHEMAS
+from tests.harness import stored
 from tests.test_e2e import PURPOSE, SCOPE, Lab, ok, refused
 
 
@@ -24,8 +25,7 @@ def lab(tmp_path: Path) -> Lab:
 def start(root: Path) -> Lab:
     root.mkdir()
     lab = Lab(root)
-    lab.owner("init", "--credential-out", str(lab.owner_file))
-    lab.owner("purpose-add", PURPOSE)
+    lab.initialize()
     return lab
 
 
@@ -194,7 +194,7 @@ def test_tampered_bundle_leaves_the_database_unchanged(lab: Lab, tmp_path: Path)
     bundle = tmp_path / "export.zip"
     lab.owner("export", str(bundle))
     copy = start(tmp_path / "two")
-    before = copy.db.read_bytes()
+    before = stored(copy.db)
     with zipfile.ZipFile(bundle) as archive:
         entries = {name: archive.read(name) for name in archive.namelist()}
     for name in entries:
@@ -205,7 +205,7 @@ def test_tampered_bundle_leaves_the_database_unchanged(lab: Lab, tmp_path: Path)
             for key, value in entries.items():
                 archive.writestr(key, data if key == name else value)
         assert copy.command("import", str(broken)).returncode == 1
-        assert copy.db.read_bytes() == before, name
+        assert stored(copy.db) == before, name
 
 
 def _resealed(damage):

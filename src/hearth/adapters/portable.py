@@ -29,8 +29,9 @@ import stat
 import tempfile
 import zipfile
 import zlib
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from hearth.contracts import BundleError, PortableSnapshot
 
@@ -83,34 +84,55 @@ _INTEGRITY_KEYS = frozenset({"algorithm", "content_digest"})
 def write_bundle(snapshot: PortableSnapshot, destination: Path) -> None:
     """Write ``snapshot`` atomically to ``destination`` (mode 0600, no overwrite)."""
 
+    with staged_bundle(destination) as fd:
+        write_bundle_fd(snapshot, fd)
+
+
+def write_bundle_fd(snapshot: PortableSnapshot, fd: int) -> None:
+    """Write ``snapshot`` to an empty, private regular file. Does not close ``fd``.
+
+    The caller publishes the file only after this returns.
+    """
+
+    file_stat = _regular_file(fd)
+    if file_stat.st_size:
+        raise BundleError("destination_not_empty", "destination file is not empty")
+    if file_stat.st_mode & 0o077:
+        raise BundleError("destination_not_private", "destination file must have mode 0600")
+    manifest_bytes, table_entries = _build_bundle_parts(snapshot)
+    try:
+        os.lseek(fd, 0, os.SEEK_SET)
+        with os.fdopen(fd, "wb", closefd=False) as handle:
+            _write_zip_entries(handle, manifest_bytes, table_entries)
+            handle.flush()
+            os.fsync(fd)
+    except Exception as exc:
+        raise BundleError("write_failed", f"failed to write bundle: {type(exc).__name__}") from exc
+
+
+@contextmanager
+def staged_bundle(destination: Path) -> Iterator[int]:
+    """Yield a new 0600 file, published as ``destination`` only on success.
+
+    Nothing is ever overwritten, and a failure inside the block leaves no file.
+    """
+
     dest = Path(destination)
     if "\x00" in str(dest):
         raise BundleError("invalid_destination", "destination contains a NUL byte")
     if os.path.lexists(dest):
         raise BundleError("destination_exists", "destination already exists")
-    parent = dest.parent if str(dest.parent) else Path(".")
-    if not parent.exists() or not parent.is_dir():
+    parent = dest.parent
+    if not parent.is_dir():
         raise BundleError("invalid_destination", "destination parent is not a directory")
 
-    manifest_bytes, table_entries = _build_bundle_parts(snapshot)
-
-    temp_path: str | None = None
     try:
-        fd, temp_path = tempfile.mkstemp(
-            prefix=f".{dest.name}.",
-            suffix=".tmp",
-            dir=str(parent),
-        )
-        try:
-            os.fchmod(fd, 0o600)
-            with os.fdopen(fd, "wb") as handle:
-                fd = -1
-                _write_zip_entries(handle, manifest_bytes, table_entries)
-                handle.flush()
-                os.fsync(handle.fileno())
-        finally:
-            if fd >= 0:
-                os.close(fd)
+        # mkstemp creates the file with mode 0600.
+        fd, temp_path = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=str(parent))
+    except OSError as exc:
+        raise BundleError("write_failed", f"could not create bundle: {exc.strerror or exc}") from exc
+    try:
+        yield fd
         try:
             os.link(temp_path, dest)
         except FileExistsError as exc:
@@ -126,53 +148,62 @@ def write_bundle(snapshot: PortableSnapshot, destination: Path) -> None:
                 os.close(dir_fd)
         except OSError:
             pass
-    except BundleError:
-        raise
-    except Exception as exc:  # pragma: no cover - defensive wrapper
-        raise BundleError("write_failed", f"failed to write bundle: {type(exc).__name__}") from exc
     finally:
-        if temp_path is not None:
-            try:
-                os.unlink(temp_path)
-            except FileNotFoundError:
-                pass
-            except OSError:
-                pass
+        os.close(fd)
+        try:
+            os.unlink(temp_path)
+        except OSError:
+            pass
 
 
 def read_bundle(source: Path) -> PortableSnapshot:
     """Validate and read a portable snapshot bundle, returning nothing partial."""
 
+    fd = open_bundle(source)
+    try:
+        return read_bundle_fd(fd)
+    finally:
+        os.close(fd)
+
+
+def open_bundle(source: Path) -> int:
+    """Open a bundle for reading without blocking on a FIFO. The caller closes it."""
+
     src = Path(source)
     if "\x00" in str(src):
         raise BundleError("invalid_source", "source path contains a NUL byte")
     try:
-        fd = os.open(src, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK)
+        return os.open(src, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK)
     except FileNotFoundError as exc:
         raise BundleError("not_found", "bundle does not exist") from exc
     except IsADirectoryError as exc:
         raise BundleError("not_a_file", "bundle source is a directory") from exc
     except OSError as exc:
         raise BundleError("read_failed", f"could not open bundle: {exc.strerror or exc}") from exc
+
+
+def read_bundle_fd(fd: int) -> PortableSnapshot:
+    """Validate and read the bundle behind ``fd``. Does not close ``fd``."""
+
+    if _regular_file(fd).st_size > MAX_BUNDLE_BYTES:
+        raise BundleError("too_large", f"bundle exceeds {MAX_BUNDLE_BYTES} bytes")
     try:
-        try:
-            source_stat = os.fstat(fd)
-        except OSError as exc:
-            raise BundleError("read_failed", "could not inspect bundle") from exc
-        if not stat.S_ISREG(source_stat.st_mode):
-            raise BundleError("not_a_file", "bundle source is not a regular file")
-        if source_stat.st_size > MAX_BUNDLE_BYTES:
-            raise BundleError("too_large", f"bundle exceeds {MAX_BUNDLE_BYTES} bytes")
-        try:
-            handle = os.fdopen(fd, "rb")
-            fd = -1
-        except OSError as exc:
-            raise BundleError("read_failed", "could not open bundle stream") from exc
-        with handle:
-            return _read_bundle_handle(handle)
-    finally:
-        if fd >= 0:
-            os.close(fd)
+        os.lseek(fd, 0, os.SEEK_SET)
+        handle = os.fdopen(fd, "rb", closefd=False)
+    except OSError as exc:
+        raise BundleError("read_failed", "could not open bundle stream") from exc
+    with handle:
+        return _read_bundle_handle(handle)
+
+
+def _regular_file(fd: int) -> os.stat_result:
+    try:
+        file_stat = os.fstat(fd)
+    except OSError as exc:
+        raise BundleError("read_failed", "could not inspect bundle") from exc
+    if not stat.S_ISREG(file_stat.st_mode):
+        raise BundleError("not_a_file", "bundle is not a regular file")
+    return file_stat
 
 
 def _read_bundle_handle(handle: Any) -> PortableSnapshot:

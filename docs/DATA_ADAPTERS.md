@@ -7,7 +7,8 @@
 `hearth.adapters.markdown.scan(root)` 逐条产出 `MarkdownRecord` 或 `ScanIssue`。坏文件不会中断扫描。
 
 - 只读，按相对根目录的 POSIX 路径排序，处理 `.md` 与 `.markdown`，严格 UTF-8。单文件上限 1 MiB，最多 10,000 个文件，目录深度上限 64。
-- 根目录默认解析一次。核心传入 `canonical=True`，此时从 `/` 起逐级打开，任何一级是链接都拒绝。之后以目录描述符逐级打开。根目录下的符号链接一律不跟随：指向根外记 `symlink_escape`，指向根内记 `symlink_rejected`。
+- 根目录默认解析一次。传入 `canonical=True` 时从 `/` 起逐级打开，任何一级是链接都拒绝。之后以目录描述符逐级打开。根目录下的符号链接一律不跟随：指向根外记 `symlink_escape`，指向根内记 `symlink_rejected`。
+- 核心使用 `scan_fd(root_fd)`，规则和结果相同。根目录由所有者命令用 `open_root` 逐级打开后传入，适配器不关闭它。
 - 其他问题码：`invalid_utf8`、`invalid_front_matter`、`file_too_large`、`non_regular_file`、`too_deep`、`too_many_files`、`directory_unreadable`、`read_failed`、`stat_failed`、`root_unavailable`、`root_not_directory`、`invalid_root`。
 - `content_hash` 是原始字节的 SHA-256，`modified_at` 为带微秒和 `Z` 的 UTC 时间。
 - Front matter 支持 YAML 的安全子集，上限 16,384 字符，拒绝标签、锚点、别名和重复键。标题依次取 front matter 的 `title`、第一个标题（任意级别）、文件名。Front matter 是不可信数据，其中的状态或授权字段不起作用。
@@ -28,7 +29,7 @@
 
 ## 可迁移包
 
-`write_bundle(snapshot, destination)` 先写同目录的 0600 临时文件，同步后以硬链接发布，目标存在则拒绝。不支持硬链接的文件系统会返回 `write_failed`。`read_bundle(source)` 校验容器、路径、版本、大小、行数和摘要，全部通过才返回。压缩包上限 256 MiB，解压后上限 512 MiB。
+`write_bundle(snapshot, destination)` 先写同目录的 0600 临时文件，同步后以硬链接发布，目标存在则拒绝。不支持硬链接的文件系统会返回 `write_failed`。`read_bundle(source)` 校验容器、路径、版本、大小、行数和摘要，全部通过才返回。`write_bundle_fd` 与 `read_bundle_fd` 作用于已打开的文件，规则相同，不关闭描述符。写入要求空的 0600 普通文件，由 `staged_bundle` 新建并在成功后发布。压缩包上限 256 MiB，解压后上限 512 MiB。
 
 ```text
 manifest.json
@@ -45,4 +46,4 @@ tables/00001.jsonl
 
 ## 测试
 
-`tests/test_markdown.py` 与 `tests/test_portable.py` 单独测试适配器，`tests/test_adapter_hardening.py` 覆盖接入时发现的缺陷，`tests/test_integration.py` 通过所有者命令测试完整路径。均用合成数据和真实契约文件。
+`tests/test_markdown.py` 与 `tests/test_portable.py` 单独测试适配器，`tests/test_adapter_descriptors.py` 测试描述符入口，`tests/test_adapter_hardening.py` 覆盖接入时发现的缺陷，`tests/test_integration.py` 通过所有者命令测试完整路径。均用合成数据和真实契约文件。

@@ -43,14 +43,16 @@ def test_create_never_overwrites(world):
 
 def test_migration_backs_up_and_failure_changes_nothing(world, monkeypatch):
     real = storage._migrations()
-    broken = [*real, (2, "CREATE TABLE extra (x);\nINSERT INTO missing VALUES (1);\n")]
+    following = len(real) + 1
+    broken = [*real, (following, "CREATE TABLE extra (x);\nINSERT INTO missing VALUES (1);\n")]
     monkeypatch.setattr(storage, "_migrations", lambda: broken)
     with pytest.raises(sqlite3.Error):
         Database(world.path).migrate()
-    assert world.sql("PRAGMA user_version") == [(1,)]
+    assert world.sql("PRAGMA user_version") == [(len(real),)]
     assert world.sql("SELECT name FROM sqlite_master WHERE name = 'extra'") == []
 
-    monkeypatch.setattr(storage, "_migrations", lambda: [*real, (2, "CREATE TABLE extra (x);\n")])
+    working = [*real, (following, "CREATE TABLE extra (x);\n")]
+    monkeypatch.setattr(storage, "_migrations", lambda: working)
     assert Database(world.path).migrate() == 1
     backups = sorted(world.path.parent.glob("*.bak"))
     assert len(backups) == 2 and all(item.stat().st_mode & 0o777 == 0o600 for item in backups)

@@ -29,6 +29,7 @@ MAX_BODY = 65_536
 MAX_EVIDENCE = 2_000
 MAX_QUERY = 200
 MAX_PAGE = 20
+MAX_UID = 2**32 - 2  # the last one means "no user" to the kernel
 MAX_PENDING_REQUESTS = 50
 MAX_GRANT_SECONDS = 366 * 24 * 3600
 

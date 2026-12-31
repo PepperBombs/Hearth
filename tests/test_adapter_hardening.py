@@ -12,6 +12,7 @@ from hearth import contracts
 from hearth.adapters import markdown, portable
 from hearth.adapters.markdown_parser import parse_document
 from hearth.contracts import MarkdownRecord, PortableSnapshot, ScanIssue
+from tests.conftest import error_code
 
 
 def summary(items) -> dict[str, str]:
@@ -92,7 +93,8 @@ def test_canonical_root_is_opened_without_following_links(tmp_path: Path, part: 
     assert summary(markdown.scan(root, canonical=True)) == {".": "root_unavailable"}
 
 
-def test_root_swapped_after_the_core_check_is_not_scanned(world, tmp_path: Path, monkeypatch):
+def test_only_the_authorized_root_is_scanned(world, tmp_path: Path):
+    """The core compares where the descriptor is now with what the owner approved."""
     from hearth import integration
 
     notes, other = tmp_path / "notes", tmp_path / "other"
@@ -102,14 +104,15 @@ def test_root_swapped_after_the_core_check_is_not_scanned(world, tmp_path: Path,
     world.owner.authorize_source_root(root_label="notes", path=str(notes), scope="project:hearth")
     before = len(world.owner.search_memories())
 
-    def swap_after_check(name: str):
-        notes.rmdir()
-        notes.symlink_to(other)
-        return markdown
-
-    monkeypatch.setattr(integration, "_adapter", swap_after_check)
-    report = integration.import_markdown(world.owner, "notes")
-    assert (report.created, report.issues[0].code) == (0, "root_unavailable")
+    approved, wrong = (os.open(path, os.O_RDONLY) for path in (notes, other))
+    notes.rmdir()
+    notes.symlink_to(other)
+    for descriptor in (approved, wrong):
+        assert error_code(integration.import_markdown, world.owner, "notes", descriptor) == (
+            "forbidden"
+        )
+        assert world.last_audit()["reason"] == "source_root_differs"
+        os.close(descriptor)  # still open: the core side never closes the caller's copy
     assert len(world.owner.search_memories()) == before
 
 

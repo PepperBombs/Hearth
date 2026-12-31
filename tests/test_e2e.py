@@ -1,4 +1,4 @@
-"""End to end over real processes: MCP stdio servers and the owner command.
+"""End to end over real processes: the core, MCP stdio servers and the owner command.
 
 Every ``async with session(...)`` starts a new server process and ends it.
 """
@@ -18,7 +18,8 @@ import pytest
 from mcp import Client, StdioServerParameters
 from mcp_types import TextContent
 
-SRC = str(Path(__file__).parents[1] / "src")
+from tests.harness import SRC, CoreProcess
+
 PURPOSE = "project handover"
 SCOPE = "project:hearth"
 BODY = "项目决定采用本地存储"
@@ -30,14 +31,20 @@ class Lab:
     def __init__(self, root: Path) -> None:
         self.root = root
         self.db = root / "data" / "hearth.db"
+        self.core = CoreProcess(self.db.parent, root / "run")
         self.owner_file = root / "owner.credential"
+
+    def initialize(self) -> None:
+        self.core.init(self.owner_file)
+        self.core.start()
+        self.owner("purpose-add", PURPOSE)
 
     def command(self, *args: str, credential: Path | None = None, stdin: str = ""):
         env = {
             "PATH": os.environ["PATH"],
             "PYTHONPATH": SRC,
             "PYTHONUTF8": "1",
-            "HEARTH_DB": str(self.db),
+            "HEARTH_OWNER_SOCKET": str(self.core.owner_socket),
             "HEARTH_OWNER_CREDENTIAL_FILE": str(credential or self.owner_file),
         }
         return subprocess.run(
@@ -71,7 +78,7 @@ class Lab:
             args=["-m", "hearth.mcp_server"],
             env={
                 "PYTHONPATH": SRC,
-                "HEARTH_DB": str(self.db),
+                "HEARTH_AGENT_SOCKET": str(self.core.agent_socket),
                 "HEARTH_AGENT_CREDENTIAL_FILE": str(credential),
             },
         )
@@ -103,8 +110,7 @@ async def refused(client: Client, tool: str, **arguments) -> dict:
 @pytest.fixture
 def lab(tmp_path: Path) -> Lab:
     lab = Lab(tmp_path)
-    lab.owner("init", "--credential-out", str(lab.owner_file))
-    lab.owner("purpose-add", PURPOSE)
+    lab.initialize()
     return lab
 
 
@@ -216,6 +222,8 @@ def test_share_read_revoke_and_restart(lab: Lab) -> None:
             assert gone["total"] == 0
 
     anyio.run(update_then_revoke)
+    lab.core.stop()
+    lab.core.start()
 
     async def after_restart() -> None:
         async with lab.session(b) as client:
@@ -235,9 +243,10 @@ def test_share_read_revoke_and_restart(lab: Lab) -> None:
     reasons = {(row["actor_id"], row["action"], row["result"], row["reason"]) for row in audit}
     assert (a_id, "tool.call", "denied", "tool_not_available") in reasons
     assert (a_id, "memory.add", "denied", "agent_cannot_confirm") in reasons
-    assert (a_id, "access.review", "denied", "agent_credential_on_wrong_channel") in reasons or (
-        a_id, "grant.preview", "denied", "agent_credential_on_wrong_channel",
-    ) in reasons  # fmt: skip
+    # Refused at the handshake, before any owner method could be named.
+    for agent_id in (a_id, b_id):
+        wrong = (agent_id, "session.start", "denied", "agent_credential_on_wrong_channel")
+        assert wrong in reasons
     assert (b_id, "memory.read.deliver", "released", "grant_valid") in reasons
     assert (b_id, "memory.read.prepare", "denied", "grant_revoked") in reasons
     assert (b_id, "memory.read.prepare", "denied", "version_not_granted") in reasons
@@ -296,7 +305,7 @@ def test_server_refuses_to_start_with_an_owner_credential(lab: Lab) -> None:
         [sys.executable, "-m", "hearth.mcp_server"],
         env={
             "PYTHONPATH": SRC,
-            "HEARTH_DB": str(lab.db),
+            "HEARTH_AGENT_SOCKET": str(lab.core.agent_socket),
             "HEARTH_AGENT_CREDENTIAL_FILE": str(lab.owner_file),
         },
         input="", capture_output=True, text=True, timeout=30,

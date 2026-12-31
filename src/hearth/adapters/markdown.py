@@ -46,8 +46,10 @@ __all__ = [
     "ParsedMarkdown",
     "extract_links",
     "extract_tags",
+    "open_root",
     "parse_markdown",
     "scan",
+    "scan_fd",
 ]
 
 
@@ -97,7 +99,7 @@ def scan(root: Path, *, canonical: bool = False) -> Iterator[MarkdownRecord | Sc
         return
 
     try:
-        root_fd = _open_root(root_real)
+        root_fd = open_root(root_real)
     except OSError as exc:
         yield ScanIssue(source_uri=".", code="root_unavailable", message=_safe_message(exc))
         return
@@ -107,7 +109,35 @@ def scan(root: Path, *, canonical: bool = False) -> Iterator[MarkdownRecord | Sc
         os.close(root_fd)
 
 
-def _scan_root(root_fd: int, root_real: Path) -> Iterator[MarkdownRecord | ScanIssue]:
+def scan_fd(root_fd: int) -> Iterator[MarkdownRecord | ScanIssue]:
+    """Scan the directory behind ``root_fd`` under the same rules as ``scan``.
+
+    The caller opened and authorized the directory and keeps the descriptor:
+    it is not closed here. Its path is only used to label rejected symlinks.
+    """
+
+    try:
+        root_stat = os.fstat(root_fd)
+        if not stat.S_ISDIR(root_stat.st_mode):
+            yield ScanIssue(".", "root_not_directory", "root is not a directory")
+            return
+        os.lseek(root_fd, 0, os.SEEK_SET)  # the offset is shared with the sender
+    except OSError as exc:
+        yield ScanIssue(source_uri=".", code="root_unavailable", message=_safe_message(exc))
+        return
+    yield from _scan_root(root_fd, descriptor_path(root_fd))
+
+
+def descriptor_path(fd: int) -> Path | None:
+    """Where an open directory is now, according to the kernel (Linux only)."""
+    try:
+        path = Path(os.readlink(f"/proc/self/fd/{fd}"))
+    except OSError:
+        return None
+    return path if path.is_absolute() else None
+
+
+def _scan_root(root_fd: int, root_real: Path | None) -> Iterator[MarkdownRecord | ScanIssue]:
     """Walk and read relative to open directory descriptors.
 
     Paths are never reopened by name from the top, so replacing a directory
@@ -140,7 +170,7 @@ def _scan_root(root_fd: int, root_real: Path) -> Iterator[MarkdownRecord | ScanI
                 continue
 
             if stat.S_ISLNK(entry_stat.st_mode):
-                escapes = _escapes_root(os.path.join(root_real, source_uri), root_real)
+                escapes = _escapes_root(entry.name, directory_fd, prefix, root_real)
                 code = "symlink_escape" if escapes else "symlink_rejected"
                 issues.append(_FoundIssue(source_uri, code, _SYMLINK_MESSAGE))
                 continue
@@ -205,9 +235,13 @@ def _issue_sort_key(item: object) -> tuple[str, str]:
     return ("", "")
 
 
-def _escapes_root(candidate: str, root_real: Path) -> bool:
+def _escapes_root(name: str, directory_fd: int, prefix: str, root_real: Path | None) -> bool:
+    """Label a rejected link. Unknown counts as escaping; neither is followed."""
+    if root_real is None:
+        return True
     try:
-        resolved = Path(os.path.realpath(candidate))
+        target = os.readlink(name, dir_fd=directory_fd)
+        resolved = Path(os.path.realpath(os.path.join(root_real, prefix, target)))
     except OSError:
         return True
     return not _is_relative_to(resolved, root_real)
@@ -235,14 +269,20 @@ def _open_failure(exc: OSError) -> tuple[str, str]:
     return "read_failed", _safe_message(exc)
 
 
-def _open_root(path: Path) -> int:
-    """Open an absolute directory from ``/``, refusing a link at every step."""
+def open_root(path: Path) -> int:
+    """Open an absolute directory from ``/``, refusing a link at every step.
+
+    The directories above it only need to be searchable, as with any path.
+    """
     if not path.is_absolute() or ".." in path.parts:
         raise OSError(errno.EINVAL, "root path is not canonical")
-    directory_fd = os.open("/", _DIRECTORY_FLAGS)
-    for part in path.parts[1:]:
+    passing = _DIRECTORY_FLAGS | getattr(os, "O_PATH", 0)
+    parts = path.parts[1:]
+    directory_fd = os.open("/", passing if parts else _DIRECTORY_FLAGS)
+    for position, part in enumerate(parts, 1):
+        flags = passing if position < len(parts) else _DIRECTORY_FLAGS
         try:
-            child_fd = os.open(part, _DIRECTORY_FLAGS, dir_fd=directory_fd)
+            child_fd = os.open(part, flags, dir_fd=directory_fd)
         finally:
             os.close(directory_fd)
         directory_fd = child_fd
