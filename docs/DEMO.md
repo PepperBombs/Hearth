@@ -42,6 +42,15 @@ BASE=<专用目录的绝对路径>                    # 每一级都有 x 权限
 | `./hearth-demo stop` | 停止全部服务，确认没有遗留进程。数据保留 |
 | `./hearth-demo reset --yes` | 删除演示数据，下次启动重新生成 |
 
+连接自己的 MCP 客户端用另外几个命令，步骤见 [MCP](MCP.md)：
+
+| 命令 | 作用 |
+| --- | --- |
+| `./hearth-demo connect <名称> --provider <接收方> --purpose <用途>` | 登记一个客户端，此时它读不到任何内容。最多两个，示例 Agent 占一个 |
+| `./hearth-demo client-config <名称> --client <种类>` | 打印客户端的配置，不含凭据 |
+| `./hearth-demo disconnect <名称>` | 永久终止它的访问并删除凭据，腾出位置 |
+| `./hearth-demo owner <命令>` | 所有者命令 `hearth-owner`，例如 `owner proposals` |
+
 选项：`--home <目录>` 写在命令名**之前**，指定数据目录，用绝对路径。`start` 另有 `--port`、`--web-dir` 和 `--model-dir`，写在 `start` 之后。
 
 **用了自己的 `--home`，之后的 `start`、`status`、`login-code`、`stop` 和 `reset` 都要带同一个。** 漏写时命令作用于默认实例：`stop` 会停止默认实例，它没有运行时说 “The demo is not running.”，而自己的那个仍在运行；`reset --yes` 则会删除默认实例的数据。启动选项不会保存，重新启动时 `--port`、`--web-dir` 和 `--model-dir` 也要重复。下文没有写 `--home` 的命令都指默认实例，自定义时照此补上。

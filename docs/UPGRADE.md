@@ -23,7 +23,7 @@ whether it gives access (`gives_access`), what is missing (`still_needed`) and w
 
 ## Upgrade
 
-Stop the core, then run `hearth-core migrate --data-dir <dir>`. The database is copied next to itself first. An older program refuses
+Stop the core and Ember, then run `hearth-core migrate --data-dir <dir>`. The database is copied next to itself first. An older program refuses
 the migrated database. Everything happens in one step: if it is interrupted, the old state is still there and you can run it again. Later
 starts end nothing more. The copy holds the old grants, so do not put it back into service without the procedure in [SECURITY](SECURITY.md).
 

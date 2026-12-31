@@ -67,6 +67,18 @@ HEARTH_EMBER_MODEL_DIR=<模型目录> python -m pytest tests/test_demo_real.py
 
 **未验证。** 真实宿主账户、Chrome 以外的浏览器、长时间运行，以及从另一台电脑经 SSH 转发的实际使用。
 
+## Phase 3 · Outside MCP clients
+
+Two MCP clients share one core over stdio. One proposes, the owner decides and shares a version, the other finds and cites it.
+[MCP](MCP.md) is the guide, [MCP_DESIGN](MCP_DESIGN.md) the design. Work in progress.
+
+- `tests/test_agent_rules.py`: permissions, both approvals, proposals, requests, and what a client is told about a result.
+- `tests/test_upgrade.py`: databases made by the version before, with the real core and Ember, and a stand-in for the model.
+- `tests/test_client_config.py`: every printed configuration starts the server, and a server that cannot start says why.
+- `tests/test_demo.py`: connecting, using and disconnecting a client with every service under its own user.
+
+These are checks of the protocol by scripts. **Open:** whether a real model in a real client chooses the tools at the right moment.
+
 ## 后续里程碑
 
 | 阶段 | 最小验证 |

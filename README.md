@@ -4,7 +4,7 @@
 
 Hearth 是由个人拥有、可自托管的本地优先个人服务器项目。用户可以更换模型和 Agent，保留自己的数据、记忆、身份和应用。
 
-**当前为 Phase 2 开发版，仅限合成数据**。独立核心进程独占数据库，MCP 服务、所有者命令和本机网页入口经两个受限 Unix 套接字访问它。[本机演示](docs/DEMO.md)用一个命令启动。核心与 Agent 用同一系统用户运行时，[Agent 仍可直接读取数据库](docs/SECURITY.md)。未收到 Hearth-Spaces.html。开源是目标，许可证待选。
+**当前为 Phase 3 开发版，仅限合成数据**。独立核心进程独占数据库，MCP 服务、所有者命令和本机网页入口经两个受限 Unix 套接字访问它。[本机演示](docs/DEMO.md)用一个命令启动。核心与 Agent 用同一系统用户运行时，[Agent 仍可直接读取数据库](docs/SECURITY.md)。未收到 Hearth-Spaces.html。开源是目标，许可证待选。
 
 ## 阅读顺序
 
@@ -19,6 +19,9 @@ Hearth 是由个人拥有、可自托管的本地优先个人服务器项目。�
 - [决策](docs/DECISIONS.md) 区分约束、技术建议和实验结果，[调研](docs/RESEARCH.md) 提供依据。
 - [Phase 1.5 isolation environment](docs/ISOLATION_ENV.md) documents the unprivileged synthetic verification layout, socket contract assumptions, and permission-separation checks.
 - [本机演示](docs/DEMO.md) 说明如何启动、停止和查看。
+- [Connect your own MCP client](docs/MCP.md): register an agent, configure a client, share, withdraw, troubleshoot.
+- [Upgrade to Phase 3](docs/UPGRADE.md): every approval has to be given once more.
+- [MCP design](docs/MCP_DESIGN.md): who receives what, and the limits.
 
 ## 安装与测试
 
@@ -57,13 +60,13 @@ export HEARTH_OWNER_SOCKET=~/hearth-demo/run/owner/owner.sock
 export HEARTH_OWNER_CREDENTIAL_FILE=~/hearth-demo/owner.credential
 hearth-owner purpose-add "project handover"
 hearth-owner agent-add --name agent-a --provider none \
-  --write-scope project:demo --credential-out ~/hearth-demo/agent-a.credential
+  --propose-scope project:demo --credential-out ~/hearth-demo/agent-a.credential
 ```
 
 `--mode single-user` 不隔离 Agent，`hearth-owner status` 会显示当前模式及其含义。各 Agent 使用不同系统用户时用 `--mode separated`，并由所有者登记每个 Agent 的 uid，见 [IPC 契约](docs/IPC.md)。
 
-让 MCP 客户端以 stdio 启动 `hearth-mcp`，并设置 `HEARTH_AGENT_SOCKET`（`~/hearth-demo/run/agent/agent.sock`）和 `HEARTH_AGENT_CREDENTIAL_FILE`。每个 Agent 用自己的凭据文件，不要把所有者凭据交给 Agent。
+`none` 表示没有声明接收方，这个 Agent 只能提案，读不到任何内容。用 `hearth-mcp config` 打印客户端的配置，步骤见 [MCP](docs/MCP.md)。每个 Agent 用自己的凭据文件，不要把所有者凭据交给 Agent。
 
 **从 Phase 1 升级。** 数据库文件须名为 `hearth.db`，把它所在目录作为 `--data-dir`，数据不变，结构自动迁移并先备份。`serve` 现在必须给出 `--mode`。`HEARTH_DB`、`--db` 和 `hearth-owner init` 已移除。核心停止时可用 `hearth-core migrate` 单独执行迁移，`serve` 启动时也会执行。
 
-Agent 可以用 `access_request` 提出申请，所有者用 `hearth-owner requests` 查看，用 `hearth-owner grant-approve --request <id>` 核对后输入 `approve` 批准，用 `hearth-owner grant-revoke <id>` 撤销。其余命令见 `hearth-owner --help`。
+登记时加上 `--may-request-access` 的 Agent 可以用 `access_request` 提出申请，所有者用 `hearth-owner requests` 查看，用 `hearth-owner grant-approve --request <id>` 核对后输入 `approve` 批准，用 `hearth-owner grant-revoke <id>` 撤销。其余命令见 `hearth-owner --help`。

@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from hearth import matching, search
+from hearth.adapters import portable
 from hearth.client import CoreClient
 from hearth.mcp_server import FOUND, LISTED, NOTHING, PARTIAL, call_tool, tools_for
 from tests.conftest import error_code
@@ -300,3 +301,115 @@ def test_a_long_text_and_query_cost_little_more_than_an_exact_search() -> None:
     assert fastest(lambda: matching.coverage(query, text)) < 3 * exact + 0.05
     assert fastest(lambda: matching.coverage("\ufdfa" * 200, text)) < 3 * exact + 0.05
     assert fastest(lambda: matching.coverage("存" * 200, "储" * 20_000)) < 3 * exact + 0.05
+
+
+# -- proposals change nothing by themselves --------------------------------------------------
+
+
+def test_a_proposal_changes_nothing_until_the_owner_approves(site: Site, tmp_path: Path) -> None:
+    site.grant()
+    site.owner.call("agent_proposing", {"agent_id": site.b_id, "scope": site.SCOPE,
+                                        "allowed": True})  # fmt: skip
+
+    def seen() -> tuple[Any, ...]:
+        """All that any reader, the owner's search included, gets of the memories."""
+        lists = [
+            client.call("memory_search", {"purpose": site.PURPOSE, "query": word, "match": "any"})
+            for client in (site.a, site.b) for word in ("存储", "Zebra", "斑马", "本地")
+        ]  # fmt: skip
+        for found in lists:
+            found.pop("request_id")
+        owned = [site.owner.call("memory_search", {"query": word})["items"]
+                 for word in ("存储", "Zebra", "斑马")]  # fmt: skip
+        tables = [table(site.db, name) for name in ("memories", "memory_versions", "grants")]
+        return lists, owned, site.b.call("memory_get", site.read())["fields"], tables
+
+    def exported() -> str:
+        path = tmp_path / f"bundle-{time.monotonic_ns()}"
+        path.touch(mode=0o600)
+        with open(path, "r+b") as file:
+            site.owner.call("bundle_export", {}, descriptor=file.fileno())
+            file.seek(0)
+            return json.dumps(portable.read_bundle_fd(file.fileno()).tables, ensure_ascii=False)
+
+    before = seen()
+    new = site.memory(title="Zebra 斑马", body="Zebra 斑马 made-up")
+    site.a.call("memory_propose", new)
+    change = {key: value for key, value in new.items() if key != "scope"}
+    site.b.call("memory_propose_update", {
+        "memory_id": site.d, "base_version": 1, "purpose": site.PURPOSE, **change,
+    })  # fmt: skip
+    rows = site.owner.call("proposal_list", {})["items"]
+    assert len(rows) == 2 and seen() == before  # waiting
+    assert "Zebra" not in exported() and "斑马" not in exported()
+    for row in rows:
+        site.owner.call("proposal_reject", {"proposal_id": row["proposal_id"]})
+    assert seen() == before and "Zebra" not in exported()  # rejected
+
+    # Approved, it is the owner's memory, and still nobody but the owner sees it.
+    shown = site.propose(title="Zebra 斑马", body="Zebra 斑马 made-up")
+    site.owner.call("proposal_approve", {
+        "proposal_id": shown["proposal_id"], "digest": shown["digest"],
+        "revoke_older_grants": False,
+    })  # fmt: skip
+    after = seen()
+    assert after[0] == before[0] and after[2] == before[2]
+    assert [len(items) for items in after[1][1:]] == [1, 1] and "Zebra" in exported()
+
+
+def test_fifty_proposals_of_one_agent_can_wait(site: Site) -> None:
+    site.owner.call("agent_proposing", {"agent_id": site.b_id, "scope": site.SCOPE,
+                                        "allowed": True})  # fmt: skip
+    for number in range(50):
+        site.a.call("memory_propose", site.memory(title=f"n{number}"))
+    for _ in range(2):
+        assert error_code(site.a.call, "memory_propose", site.memory()) == "too_many_proposals"
+    rows = table(site.db, "proposals")
+    assert len(rows) == 50
+    site.b.call("memory_propose", site.memory())  # another agent has its own
+    first = {"proposal_id": rows[0]["proposal_id"]}
+    site.owner.call("proposal_reject", first)  # one decided makes room for one
+    site.a.call("memory_propose", site.memory())
+    site.a.call("memory_propose", site.memory())  # the same one again takes no more room
+    one_more = site.memory(title="one more")
+    assert error_code(site.a.call, "memory_propose", one_more) == "too_many_proposals"
+
+
+def test_a_newer_version_is_named_only_to_who_can_read_it(site: Site) -> None:
+    site.owner.call("memory_update", {
+        "memory_id": site.d, "expected_version": 1,
+        **{key: value for key, value in site.memory(body="本地 newer").items() if key != "scope"},
+    })  # fmt: skip
+    site.owner.call("purpose_add", {"purpose": "other"})
+    site.grant()
+
+    def newer() -> set[int | None]:
+        words = {"purpose": site.PURPOSE, "query": "本地"}
+        found = site.b.call("memory_search", words)["items"]
+        found += site.b.call("memory_list", {"purpose": site.PURPOSE})["items"]
+        found.append(site.b.call("memory_get", site.read()))
+        assert len(found) >= 3
+        return {item["newer_shared_version"] for item in found if item["version"] == 1}
+
+    def both(**changes: Any) -> list[str]:
+        return [
+            site.grant_one(**{"version": 2, "fields": ["title", "body"], **changes}, **party)
+            for party in ({"action": "read", "recipient": f"agent:{site.b_id}"},
+                          {"action": "disclose", "recipient": site.PROVIDER})
+        ]  # fmt: skip
+
+    assert newer() == {None}
+    read, disclose = both()
+    assert newer() == {2}
+    site.owner.call("grant_revoke", {"grant_id": disclose})
+    assert newer() == {None}  # reading alone
+    site.owner.call("grant_revoke", {"grant_id": read})
+    both(purpose="other")
+    assert newer() == {None}
+    both(fields=["evidence"])  # nothing in common with what was read
+    assert newer() == {None}
+    both(duration_seconds=1)
+    time.sleep(1.2)
+    assert newer() == {None}
+    both()
+    assert newer() == {2}

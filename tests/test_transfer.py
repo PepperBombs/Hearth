@@ -127,6 +127,8 @@ def test_snapshot_round_trip_restores_data_but_no_authority(world, notes):
     assert {row["state"] for row in target.list_grants()} == {"imported_inactive"}
     assert {row["approved_at"] for row in target.list_grants()} == {None}
     assert {row["status"] for row in target.list_agents()} == {"disabled"}
+    may = [(row["propose_scopes"], row["may_request_access"]) for row in target.list_agents()]
+    assert may == [([], False)] * 2  # both had one of these permissions
     assert {row["asserted_status"] for row in back["memory_versions"]} == {
         "unverified_import",
         "agent_claim",

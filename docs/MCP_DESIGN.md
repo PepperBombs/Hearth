@@ -71,8 +71,8 @@ would hand over the credential and allow made-up answers, which is why the three
 | Malformed, empty or out of range | Refused before anything is opened |
 
 It is never taken from the socket. That the user got only "Connection closed" was a defect. When it cannot start, `hearth-mcp` now
-writes one line to stderr, answers the client's `initialize` with a protocol error that has the same text, and ends. The text
-names the setting, never a path, a uid, a credential or anything about the data.
+writes one line to stderr, answers the client's first requests up to `initialize` with a protocol error that has the same text and what to do,
+and ends. The text names the setting, never a path, a uid, a credential or anything about the data.
 
 **A complete configuration comes from Hearth, not from the user.** With the demo, a client's configuration has one
 command, `hearth-demo … mcp <name>`, and no variables, because the launcher sets all three behind the client. On the direct
