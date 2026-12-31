@@ -53,6 +53,32 @@ separation protects against a mistaken or misbehaving *server process* and again
 that lie around readable. It is **not** protection against a hostile client under the owner's account.
 That needs a host account per client, which is unverified. This is one more reason for the ban on real data.
 
+### The settings of the stdio process
+
+`hearth-mcp` takes three variables: `HEARTH_AGENT_SOCKET`, `HEARTH_AGENT_CREDENTIAL_FILE` and `HEARTH_CORE_UID`. The last one
+names the user the core must run as. In the separated layout the launcher sets it (`role_environment`). The
+process connects, asks the kernel for the uid of the other side, and sends its credential **only if the two are equal**.
+
+Whoever can set it wrongly can also set the socket and the credential path, and so already runs as the user who may read the credential.
+A wrong value alone gains nothing: the real core is then refused. Together with a socket of the attacker's own it
+would hand over the credential and allow made-up answers, which is why the three belong in a configuration that only the owner can write.
+
+| `HEARTH_CORE_UID` | Behaviour |
+| --- | --- |
+| Set, equal to the uid behind the socket | Connects |
+| Set, different | Refused, no credential sent. The message names the variable |
+| Not set | The core must run as the **same user** as `hearth-mcp`, as in single-user mode. Otherwise refused as above, and the message says that it is not set |
+| Malformed, empty or out of range | Refused before anything is opened |
+
+It is never taken from the socket. That the user got only "Connection closed" was a defect. When it cannot start, `hearth-mcp` now
+writes one line to stderr, answers the client's `initialize` with a protocol error that has the same text, and ends. The text
+names the setting, never a path, a uid, a credential or anything about the data.
+
+**A complete configuration comes from Hearth, not from the user.** With the demo, a client's configuration has one
+command, `hearth-demo … mcp <name>`, and no variables, because the launcher sets all three behind the client. On the direct
+route `hearth-mcp config` prints a configuration that always contains all three, also when the uid is the same. A client that passes on
+only what is listed therefore works. The credential itself is never in a configuration, only the path of its file.
+
 ## 1. Who receives the content
 
 An answer from `hearth-mcp` is in the hands of the client the moment it is written. So the
@@ -74,36 +100,58 @@ An answer from `hearth-mcp` is in the hands of the client the moment it is writt
 ## 2. Every way out
 
 "Read" is a live `read` grant to the agent, "disclose" a live `disclose` grant to its declared provider, for the
-same version, field and purpose. The table is for an agent registered as external. Each row
-has a test that runs all four states.
+same version, field and purpose. In the last column disclose was granted and then withdrawn. "Absent" means: equal to
+the answer for something that does not exist, apart from the random request id.
 
-| Way out | Neither | Read only | Disclose only | Both |
-| --- | --- | --- | --- | --- |
-| `memory_search`: items, title, snippet, ids, `total`, cursor | `total` 0, no items, as in an empty store | same as neither | same as neither | Items with the fields that **both** grants name. Only those are searched and counted |
-| `memory_list` | same | same | same | same rule |
-| `memory_get` | `not_found` | `not_found` | `not_found` | The fields, if both grants name all that were asked for, else `not_found` |
-| `memory_disclose` to a third party | `not_found` | `not_found` | `not_found` | `not_found`, unless a further grant names that party |
-| `memory_propose` | `recorded` | `recorded` | `recorded` | `recorded`. Never says that something similar exists |
-| `memory_propose_update` | `not_found` | `not_found` | `not_found` | `recorded`. Never says that the base is old |
-| `access_request` | `recorded` | `recorded` | `recorded` | `recorded`. The same for an id that does not exist |
-| `memory_add`, `memory_update` | `forbidden`, `not_found` | same | same | same: an external agent never has a write scope |
-| `agent_profile` | Its own registration: name, purpose, scopes | same | same | same. No counts, no ids of memories |
-| Tool list, server instructions | Fixed text and its own registration | same | same | same |
-| Errors | A fixed text for each code and a random request id | same | same | same |
-| Resources, prompts, notifications, logging, sampling | Not offered. Asking is a protocol error | same | same | same |
-| stderr of `hearth-mcp` | An error code or the name of an exception class | same | same | same |
+**The baseline**, agent B registered with a declared provider. R: measured in the first independent run with the official
+Inspector as the client. M: measured with the core at the baseline commit, over its socket.
 
-`memory_propose` and `memory_propose_update` also need permission to propose, otherwise `forbidden` or
-`not_found`. A missing record, a record without a grant and a version without a grant give the same answer,
-apart from the request id. The reason is in the audit only.
+| Tool | Connected only | Read only | Disclose only | Both | Disclose withdrawn |
+| --- | --- | --- | --- | --- | --- |
+| `memory_search` | absent R M | absent R M | absent R M | content R M | absent R M |
+| `memory_list` | absent M | absent M | absent M | content M | absent M |
+| `memory_get` | absent R M | absent R M | absent R M | content R M | absent R M |
+| `memory_disclose` to its provider | absent M | absent M | absent M | content R M | absent M |
+| `memory_disclose` to a third party | absent M | absent M | absent M | absent M | absent M |
+| `access_request` | absent M | absent M | absent M | absent M | absent M |
+| `memory_update`, not its own | absent M | absent M | absent M | absent M | absent M |
+| `memory_add` without a scope | `forbidden` M | `forbidden` M | `forbidden` M | `forbidden` M | `forbidden` M |
 
-Not measured: how long an answer takes. The time of a search grows with what the agent may read, not with what
-is stored, but this was not verified.
+With provider `none` the baseline gives content with a read grant alone (R). Its `memory_update` also tells an agent, by
+`version_conflict`, that a memory it wrote has changed since (R).
+
+**An external agent.** Intended (I) until the tests named in [ROADMAP](ROADMAP.md) say otherwise.
+
+| Way out | Connected only | Read only | Disclose only | Both | Disclose withdrawn |
+| --- | --- | --- | --- | --- | --- |
+| `memory_search`: items, snippet, ids, `total`, order, `lacks`, cursor | absent I | absent I | absent I | Fields that **both** grants name. Only those are searched, ranked and counted I | absent I |
+| `memory_list` | absent I | absent I | absent I | same rule I | absent I |
+| `memory_get` | absent I | absent I | absent I | Fields, if both grants name all that were asked for, else absent I | absent I |
+| `memory_disclose` to a third party | absent I | absent I | absent I | absent, unless a further grant names that party I | absent I |
+| `memory_propose_update` | absent I | absent I | absent I | `recorded`. Never says that the base is old I | absent I |
+| `memory_propose` | `recorded` I | `recorded` I | `recorded` I | `recorded`. Never says that something similar exists I | `recorded` I |
+| `access_request` | `recorded` I | `recorded` I | `recorded` I | `recorded`, also for an absent id I | `recorded` I |
+| `memory_add`, `memory_update` | `forbidden`, absent I | same I | same I | same: it never has a write scope I | same I |
+| `agent_profile`, tool list, server instructions | Its own registration only I | same I | same I | same. No counts, no memory ids I | same I |
+| Errors | A fixed text for each code I | same I | same I | same I | same I |
+| Resources, prompts, notifications, logging, sampling | Not offered I | same I | same I | same I | same I |
+| stderr of `hearth-mcp` | An error code or an exception class I | same I | same I | same I | same I |
+
+Proposing needs its own permission as well, otherwise `forbidden` in all five states. The limit of waiting proposals
+(`too_many_proposals`) and the rule that a repeated one is kept once depend only on the agent's own proposals. The reason
+for a refusal is in the audit only.
+
+Not measured: how long an answer takes. The work of a search grows with what the agent may read, not with
+what is stored, but this was not verified.
 
 ## 3. What withdrawal does
 
-It binds what Hearth delivers after it. The core's gate already guarantees that nothing based on
-a withdrawn grant is written once the withdrawal has returned. **It cannot recall anything.** The client has the text in
+It binds what the core releases after it. The exact end of the guarantee: once a withdrawal has returned, the **core**
+hands no further answer based on that grant to its socket. An answer it handed over just before can still be on its way through
+`hearth-mcp` and reach the client a moment **after** the withdrawal has returned. This gap is not closed. A second check in
+`hearth-mcp` would make it shorter but not end it, because the pipe to the client has no common lock with the core either.
+
+**It cannot recall anything.** The client has the text in
 its conversation, perhaps in its own memory or on its provider's servers. The command and the page say this
 where the owner stops sharing.
 
@@ -127,6 +175,12 @@ is behind it. For an external client that contradicts point 2.
 
 **Proposing is not a permission yet.** Write scopes allow a claim to be stored directly, and are fixed at
 registration. The addition is a table of scopes an agent may propose in, which the owner can change at any time.
+
+Wherever the owner sees an agent that is not external and has the provider `none`, it says that a read grant alone is enough for it,
+also over `hearth-mcp`. The connection flow registers external agents only.
+
+**Export and import.** The portable format does not carry the new column. Every imported agent is therefore stored as external,
+the stricter kind, and as before disabled and without a credential. Permission to propose is not in the format, so an import cannot bring it back.
 
 Phase 2's isolation, Ember and the meaning of all stored rows do not change.
 
@@ -152,7 +206,7 @@ pending ──approve──→ approved    text as proposed, author stays the ag
 - An update names a memory and the version it is based on. The agent must be able to read exactly that version
   at that moment.
 - The same proposal sent twice by one agent while the first waits is kept once. The answer is the same.
-- At most 50 wait for each agent.
+- At most 50 wait for each agent. The next one is refused with `too_many_proposals`.
 - Deleting a memory also deletes the proposals it came from or that were to change it. The owner can delete a proposal at
   any time. A rejected one stays until then.
 
@@ -183,6 +237,10 @@ the same words, that this is not known:
 | Owner also shares v2 | v2, and v1 with `newer_shared_version` 2 |
 | Owner withdraws v1 | v1 is `not_found` |
 
+`newer_shared_version` is taken from the same set that decides what B may read at this moment: both grants, this purpose, not
+expired, at least one field in common. If any of these is missing for v2, B sees null. Telling B more, for example "not current",
+would tell it that the owner has written something it was not given, and roughly when. That is a fact about a record it has no grant for.
+
 `version_note` says that each item is the version the owner approved, that Hearth does not say whether a newer
 one exists, and that it must not be presented as current without saying so. So nothing old is presented as current,
 and nothing is given away.
@@ -192,29 +250,60 @@ say whether to stop them (`revoke_older_grants`). They are stopped in the same t
 
 ## Tools
 
-The list depends on the registration. An external agent gets the first nine. An agent registered as
-before gets the seven it always had, and the two proposal tools and `agent_profile` once it may propose. Hiding a tool is
-guidance only. The core checks every call.
+The core checks every call against the full schema. What `hearth-mcp` lists is guidance, and depends on the registration.
 
-| Tool | Input | Output |
-| --- | --- | --- |
-| `memory_search` | `query`; `purpose`, `scope`, `limit`, `cursor` optional | `total`, `items` with `memory_id`, `version`, `newer_shared_version` and `fields`, `next_cursor`, `version_note` |
-| `memory_list` | the same without `query` | the same |
-| `memory_get` | `memory_id`, `version`, `fields`; `purpose` optional | `fields`, `version`, `newer_shared_version`, `purpose`, `recipient`, `version_note` |
-| `memory_propose` | `scope`, `kind`, `title`, `body`; `evidence`, `occurred_at` optional | `status: recorded` |
-| `memory_propose_update` | `memory_id`, `base_version`, `kind`, `title`, `body`; `evidence`, `occurred_at`, `purpose` optional | `status: recorded` |
-| `access_request` | as before; `purpose` optional | as before |
-| `memory_disclose` | as before; `purpose` optional | as `memory_get` |
-| `agent_profile` | none | `name`, `external`, `declared_provider`, `purpose`, `propose_scopes`, `write_scopes` |
-| `memory_add`, `memory_update` | as before | as before. Not listed for external agents |
+| Tool | Listed for external | Input | Output |
+| --- | --- | --- | --- |
+| `memory_search` | yes | `query`; optional `scope`, `limit`, `cursor`, `purpose` | `total`, `items` (`memory_id`, `version`, `newer_shared_version`, `fields`, `lacks`), `next_cursor`, `version_note` |
+| `memory_list` | yes | the same without `query` | the same without `lacks` |
+| `memory_get` | yes | `memory_id`, `version`, `fields`; optional `purpose` | `fields`, `version`, `newer_shared_version`, `purpose`, `recipient`, `version_note` |
+| `memory_propose` | yes | `scope`, `kind`, `title`, `body`; optional `evidence`, `occurred_at` | `status: recorded` |
+| `memory_propose_update` | yes | `memory_id`, `base_version`, `kind`, `title`, `body`; optional `evidence`, `occurred_at`, `purpose` | `status: recorded` |
+| `agent_profile` | no | none | `name`, `external`, `declared_provider`, `purpose`, `propose_scopes`, `write_scopes` |
+| `memory_disclose`, `access_request` | no | as before; `purpose` optional | as before |
+| `memory_add`, `memory_update` | no, and refused | as before | as before |
 
-**Purpose.** A client in an ordinary conversation cannot guess the purpose a grant is bound to. The owner sets
-one for each agent, and it is used when a call names none. A purpose in the call still has to match the grant.
+An agent registered as before is listed the seven tools it always had, and the two for proposals once it may propose. Its answers do not
+change: `lacks`, `newer_shared_version` and `version_note` are only for external agents.
+
+**Purpose.** It is something the client says, so it is not proof of anything. A grant matches only its exact purpose, and an unknown one is answered
+like an empty store (M). So a made-up purpose cannot widen access, but it can hide what was shared, and the model then
+reports that nothing exists. In the first run a model filled in a purpose by itself. A model cannot know the right one, so it is no longer
+asked: the owner sets one purpose when registering an external agent, the core uses it when a call names none, and the listed definitions
+do not have the parameter. A call may still name one, and gets nothing if it is not the granted one.
+
+**Size of the definitions.** The seven definitions are 4,965 characters of JSON. That is roughly 1,300 tokens, and the local model reads about
+28 tokens per second ([decision 020](DECISIONS.md)), so they alone may take some 45 seconds. This fits the timeout in the first run, but it is
+an estimate. An external agent is listed five short definitions. A test keeps them below 2,800 characters. The
+core's checks do not depend on what is listed.
 
 **When a client uses them.** The server instructions and descriptions ask it to search when earlier decisions,
 preferences or project context matter, and to propose only durable decisions, not everything that was said. Whether it does so is up to
 the client and its model. Results are reported in three groups: protocol checks by a script, a scripted stand-in that
 chooses tools, and tools chosen by a real model in a real client.
+
+## Search with several words
+
+At the baseline every word of a query has to be in the title or body (`search.match_score`), so "Atlas colour" does not find
+"Atlas green". A model asks in words of its own, so this happens often, and the empty answer reads as "there is nothing".
+
+| Option | For | Against |
+| --- | --- | --- |
+| Description that asks for short queries and a retry | No change in the core | Depends on the model. In the first run the model was not tried on a retry |
+| **Partial matches, ranked, each with the words it lacks** | Works in one call and with any client. Ember does this already | An answer can be about something else. `lacks` says so, but the model has to heed it |
+| Synonyms, or a vector index | Would also find other wordings | New dependencies, and an index over everything is exactly what may not influence the answer |
+
+**Recommended and implemented: partial matches, for external agents,** together with a description that asks for one to three key words.
+
+- If anything contains all words, only that is returned, as before. Otherwise come those that contain a part of the query.
+- The words are compared as Ember compares them ([decision 028](DECISIONS.md)): whole words in most scripts, with regular English endings, and
+  Chinese piece by piece, two characters at a time, because it has no spaces. The code is moved to a module of its own and used by both.
+- Order: how much of the query is covered, then the newest. What covers less than half of the best one is left out.
+- `lacks` lists the words that are missing. If the thing that was asked about is among them, the text is about something else.
+- **It only ever looks at fields the agent may receive at this moment.** Words are weighed by their length, never by how often they occur
+  anywhere. Items, `total`, order, `lacks` and the cursor are computed from that set alone.
+
+It does not find synonyms or translations. An empty answer still does not prove that nothing exists, and the description says so.
 
 ## Owner methods
 
@@ -239,7 +328,7 @@ older program refuses the migrated database. The portable format stays at versio
 
 | Part | Files |
 | --- | --- |
-| Core | `migrations/0003_proposals.sql`, `proposals.py` (new), `agent_service.py`, `owner_service.py`, `methods.py`, `dispatch.py`, `model.py`, `audit.py`, `transfer.py` |
+| Core | `migrations/0003_proposals.sql`, `proposals.py` (new), `agent_service.py`, `owner_service.py`, `methods.py`, `dispatch.py`, `model.py`, `audit.py`, `transfer.py`, `matching.py` (new, moved from Ember) |
 | Client side | `mcp_server.py`, `client_config.py` (new), `owner_cli.py` |
 | Demo | `isolation/demo.py`, `isolation/real_core.py`: connect, disconnect, `mcp`, client configuration |
 | Gateway | `web/owner.py`, `web/app.py`, `tools/web_fixture.py`, `tests/web_contract.py` |
