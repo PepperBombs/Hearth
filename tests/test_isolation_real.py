@@ -26,7 +26,7 @@ from mcp import Client, StdioServerParameters
 
 from isolation import environment as env
 from tests.harness import require_namespaces, wait_until
-from tests.test_e2e import BODY, MISSING, PURPOSE, SCOPE, SECRET, ok, refused
+from tests.test_e2e import BODY, MISSING, PROVIDER, PURPOSE, SCOPE, SECRET, ok, refused
 
 REPO = Path(__file__).parents[1]
 PYTHON = "/usr/bin/python3.11"
@@ -161,7 +161,7 @@ class Separated:
         """Register an agent and hand its credential to that agent only."""
         handoff = f"{role}.handoff"
         made = self.owner(
-            "agent-add", "--name", role, "--provider", "none",
+            "agent-add", "--name", role, "--provider", PROVIDER,
             "--credential-out", str(self.owner_dir / handoff),
             "--uid", str(env.ROLE_ID[role]), *extra,
         )  # fmt: skip
@@ -177,6 +177,15 @@ class Separated:
         assert done.returncode == 0, done.stderr
         _, end = json.JSONDecoder().raw_decode(done.stdout)
         return str(json.loads(done.stdout[end:])["grant_id"])
+
+    def accept(self) -> dict[str, Any]:
+        """Approve the only proposal that waits, as it is."""
+        (waiting,) = [row for row in self.owner("proposals") if row["state"] == "pending"]
+        done = self.command("proposal-approve", waiting["proposal_id"], stdin="approve\n")
+        assert done.returncode == 0, done.stderr
+        _, end = json.JSONDecoder().raw_decode(done.stdout)
+        made: dict[str, Any] = json.loads(done.stdout[end:])
+        return made
 
     @asynccontextmanager
     async def session(self, role: str):
@@ -299,6 +308,7 @@ def lab() -> Iterator[Separated]:
         lab.bootstrap()
         lab.start()
         lab.owner("purpose-add", PURPOSE)
+        lab.owner("provider-add", PROVIDER)
         yield lab
     finally:
         if lab.root.exists():
@@ -306,8 +316,8 @@ def lab() -> Iterator[Separated]:
 
 
 def test_seven_steps_between_separate_users(lab: Separated) -> None:
-    a_id = lab.agent("agent-a", "--write-scope", SCOPE)
-    b_id = lab.agent("agent-b")
+    a_id = lab.agent("agent-a", "--propose-scope", SCOPE)
+    b_id = lab.agent("agent-b", "--may-request-access")
     private = lab.owner(
         "memory-add", "--scope", SCOPE, "--kind", "decision", "--title", "私人决定",
         "--body-file", "-", stdin=SECRET,
@@ -315,9 +325,17 @@ def test_seven_steps_between_separate_users(lab: Separated) -> None:
     read = {"version": 1, "fields": ["body"], "purpose": PURPOSE}
     decision = {"kind": "decision", "title": "存储方案", "body": BODY}
 
-    async def before_approval() -> tuple[str, str]:
-        async with lab.session("agent-a") as a, lab.session("agent-b") as b:
-            shared = (await ok(a, "memory_add", scope=SCOPE, **decision))["memory_id"]
+    async def proposed() -> None:
+        async with lab.session("agent-a") as a:
+            refusal = await refused(a, "memory_add", scope=SCOPE, **decision)
+            assert refusal["error"]["code"] == "propose_instead"
+            await ok(a, "memory_propose", scope=SCOPE, **decision)
+
+    anyio.run(proposed)
+    shared = lab.accept()["memory_id"]
+
+    async def before_approval() -> str:
+        async with lab.session("agent-b") as b:
             errors = [
                 await refused(b, "memory_get", memory_id=item, **read)
                 for item in (shared, private, MISSING)
@@ -326,10 +344,22 @@ def test_seven_steps_between_separate_users(lab: Separated) -> None:
             assert (await ok(b, "memory_list", purpose=PURPOSE))["total"] == 0
             asked = await ok(b, "access_request", memory_id=shared, **read)
             await refused(b, "grant_approve", access_request_id=asked["access_request_id"])
-            return shared, asked["access_request_id"]
+            return str(asked["access_request_id"])
 
-    shared, request = anyio.run(before_approval)
+    request = anyio.run(before_approval)
     grant = lab.approve("--request", request)
+
+    async def one_is_not_enough() -> None:
+        async with lab.session("agent-b") as b:
+            await refused(b, "memory_get", memory_id=shared, **read)
+
+    anyio.run(one_is_not_enough)
+    terms = ("--memory", shared, "--version", "1", "--field", "body", "--purpose", PURPOSE,
+             "--expires-in", "3600")  # fmt: skip
+    disclose = ("--action", "disclose", "--recipient", PROVIDER)
+    lab.approve("--agent", b_id, *terms, *disclose)
+    lab.approve("--agent", a_id, *terms)  # A has to read what it wants changed
+    lab.approve("--agent", a_id, *terms, *disclose)
 
     async def shared_until_revoked() -> None:
         async with lab.session("agent-a") as a, lab.session("agent-b") as b:
@@ -341,9 +371,10 @@ def test_seven_steps_between_separate_users(lab: Separated) -> None:
             await refused(b, "memory_get", memory_id=private, **read)
             await refused(a, "memory_get", memory_id=private, **read)
             await ok(
-                a, "memory_update", memory_id=shared, expected_version=1,
+                a, "memory_propose_update", memory_id=shared, base_version=1, purpose=PURPOSE,
                 **{**decision, "body": "新的决定"},
             )  # fmt: skip
+            assert (await anyio.to_thread.run_sync(lab.accept))["version"] == 2
             await refused(b, "memory_get", memory_id=shared, **{**read, "version": 2})
             await anyio.to_thread.run_sync(lab.owner, "grant-revoke", grant)
             await refused(b, "memory_get", memory_id=shared, **read)
@@ -363,7 +394,8 @@ def test_seven_steps_between_separate_users(lab: Separated) -> None:
     assert [row["body"] for row in history] == [BODY, "新的决定"]
     audit = lab.owner("audit")
     reasons = {(row["actor_id"], row["action"], row["result"], row["reason"]) for row in audit}
-    assert (a_id, "memory.add", "allowed") in {item[:3] for item in reasons}
+    assert (a_id, "proposal.create", "allowed", "waits_for_owner") in reasons
+    assert (a_id, "memory.add", "denied", "direct_write_removed") in reasons
     assert (b_id, "memory.read.deliver", "released", "grant_valid") in reasons
     assert (b_id, "memory.read.prepare", "denied", "grant_revoked") in reasons
     assert not any(row["actor_id"] is None for row in audit)  # no failed handshake
