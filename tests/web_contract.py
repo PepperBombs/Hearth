@@ -86,20 +86,98 @@ _COMMON: dict[str, Schema] = {
     "superseded_by": maybe(VERSION),
     "created_at": TIME,
 }
-MEMORY = obj(**_COMMON, body=TEXT, evidence=maybe(TEXT), occurred_at=maybe(TEXT))
+ORIGIN = obj(
+    proposal_id=an_id("prp"), agent_id=an_id("agt"), agent_name=TEXT, corrected=YES_NO
+)
+MEMORY = obj(
+    **_COMMON, body=TEXT, evidence=maybe(TEXT), occurred_at=maybe(TEXT), origin=maybe(ORIGIN)
+)
 MEMORIES = page(obj(**_COMMON, snippet=TEXT))
 VERSIONS = page(MEMORY)
 SCOPES = page(obj(scope=TEXT, count=COUNT))
-AGENTS = page(
-    obj(
-        agent_id=an_id("agt"),
-        name=TEXT,
-        status=one_of("active", "disabled"),
-        model_provider=TEXT,
-        is_ember=YES_NO,
-        purpose=maybe(TEXT),
-    )
+AGENT = obj(
+    agent_id=an_id("agt"),
+    name=TEXT,
+    status=one_of("active", "disabled"),
+    model_provider=TEXT,
+    recipient_declared=YES_NO,
+    is_ember=YES_NO,
+    purpose=maybe(TEXT),
+    propose_scopes=array(TEXT),
+    former_write_scopes=array(TEXT),
 )
+AGENTS = page(AGENT)
+CONFLICTS = ["newer_version", "other_proposal", "same_title"]
+_PROPOSED: dict[str, Schema] = {
+    "proposal_id": an_id("prp"),
+    "agent_id": an_id("agt"),
+    "agent_name": TEXT,
+    "scope": TEXT,
+    "target_memory_id": maybe(an_id("mem")),
+    "base_version": maybe(VERSION),
+    "kind": one_of(*KINDS),
+    "title": TEXT,
+    "occurred_at": maybe(TEXT),
+    "created_at": TIME,
+    "state": one_of("pending", "approved", "corrected", "rejected"),
+    "decided_at": maybe(TIME),
+    "result_memory_id": maybe(an_id("mem")),
+    "result_version": maybe(VERSION),
+}
+PROPOSALS = page(obj(**_PROPOSED, conflicts=array(one_of(*CONFLICTS))))
+PROPOSAL = obj(
+    **_PROPOSED,
+    body=TEXT,
+    evidence=maybe(TEXT),
+    conflicts=array(
+        obj(
+            type=one_of(*CONFLICTS),
+            memory_id=maybe(an_id("mem")),
+            version=maybe(VERSION),
+            title=TEXT,
+            status=maybe(one_of(*STATUSES)),
+            proposal_id=maybe(an_id("prp")),
+            agent_id=maybe(an_id("agt")),
+            agent_name=maybe(TEXT),
+        )
+    ),
+    current=maybe(
+        obj(
+            memory_id=an_id("mem"),
+            version=VERSION,
+            kind=one_of(*KINDS),
+            title=TEXT,
+            body=TEXT,
+            evidence=maybe(TEXT),
+            occurred_at=maybe(TEXT),
+            status=one_of(*STATUSES),
+        )
+    ),
+    older_grants=array(
+        obj(
+            grant_id=an_id("grt"),
+            memory_id=an_id("mem"),
+            version=VERSION,
+            agent_id=an_id("agt"),
+            agent_name=TEXT,
+            action=one_of("read", "disclose"),
+            recipient=TEXT,
+            recipient_name=maybe(TEXT),
+            purpose=TEXT,
+            expires_at=TIME,
+        )
+    ),
+    digest=TEXT,
+)
+SAVED = obj(
+    proposal_id=an_id("prp"),
+    state=one_of("approved", "corrected"),
+    memory_id=an_id("mem"),
+    version=VERSION,
+    revoked_grants=array(an_id("grt")),
+)
+REJECTED = obj(proposal_id=an_id("prp"), state=one_of("rejected"))
+STILL_NEEDED = array(one_of("declare_recipient", "approve_again", "read", "disclose"))
 _BINDING: dict[str, Schema] = {
     "agent_id": an_id("agt"),
     "memory_id": an_id("mem"),
@@ -123,6 +201,8 @@ GRANT = obj(
     created_at=TIME,
     approved_at=maybe(TIME),
     revoked_at=maybe(TIME),
+    gives_access=YES_NO,
+    still_needed=STILL_NEEDED,
 )
 GRANTS = page(GRANT)
 PREVIEW = obj(
@@ -140,6 +220,7 @@ PREVIEW = obj(
             covered_by=one_of("this_approval", "existing_grant", "not_approved"),
         )
     ),
+    still_needed=array(one_of("read", "disclose")),
     digest=TEXT,
 )
 _REQUEST: dict[str, Schema] = {
@@ -173,6 +254,7 @@ AUDIT = page(
         result=one_of("allowed", "released", "denied"),
         reason=TEXT,
         claimed_actor_id=maybe(TEXT),
+        proposal_id=maybe(TEXT),
     )
 )
 SOURCE = obj(
@@ -241,7 +323,10 @@ ERROR_CODES = {
     403: {"origin_rejected", "forbidden"},
     404: {"not_found"},
     405: {"method_not_allowed"},
-    409: {"version_conflict", "conflict", "conversation_busy"},
+    409: {
+        "version_conflict", "conflict", "conversation_busy", "already_decided",
+        "recipient_not_declared",
+    },
     413: {"body_too_large"},
     415: {"unsupported_media_type"},
     429: {"limit_exceeded"},

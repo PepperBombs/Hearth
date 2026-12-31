@@ -536,6 +536,7 @@ class OwnerService(Service):
                 )  # fmt: skip
             return {
                 "proposal_id": proposal_id,
+                "state": proposals.find(conn, ctx, proposal_id)["state"],
                 "memory_id": memory_id,
                 "version": version,
                 "revoked_grants": [grant["grant_id"] for grant in revoked],
