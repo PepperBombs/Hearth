@@ -245,3 +245,60 @@ def explain_missing(
         return fallback
     # Another version of an earlier recipient says nothing about this one.
     return _earlier(conn, agent_id, (memory_id, version, purpose)) or "provider_not_approved"
+
+
+class GrantWorth:
+    """Whether a grant gives access now, and what the owner can do if it does not."""
+
+    def __init__(self, conn: sqlite3.Connection, now: str) -> None:
+        self._conn, self._now = conn, now
+        self._live: dict[tuple[str, ...], dict[Key, Coverage]] = {}
+        self._agents = {row["agent_id"]: row for row in conn.execute("SELECT * FROM agents")}
+
+    def __call__(self, row: sqlite3.Row) -> dict[str, object]:
+        needed = self._needed(row)
+        return {
+            "gives_access": needed == [],
+            "still_needed": needed or [],
+            "ended_by": ended_by(row, self._agents[row["agent_id"]])
+            if row["state"] == "active"
+            else None,
+        }
+
+    def _needed(self, row: sqlite3.Row) -> list[str] | None:
+        """None if nothing can be done with this grant any more."""
+        agent = self._agents[row["agent_id"]]
+        if (
+            row["state"] != "active"
+            or row["expires_at"] <= self._now
+            or agent["status"] != "active"
+        ):
+            return None
+        provider = agent["model_provider"]
+        if provider_chain(self._conn, row["agent_id"]) is None:
+            return ["declare_recipient", "approve_again"]
+        if row["declaration"] != agent["declaration"]:
+            return ["approve_again"]
+        chain = recipient_chain(self._conn, row["recipient"])
+        if chain is None:
+            return ["declare_recipient"]
+        parties = {("read", f"agent:{row['agent_id']}"), ("disclose", provider)}
+        if row["action"] == "disclose":
+            parties |= {("disclose", party) for party in chain}
+        own = common = frozenset(json.loads(row["fields"]))
+        missing = set()
+        for action, party in parties:
+            covered = self._fields(row, action, party)
+            common &= covered
+            if not own & covered:
+                missing.add(action)
+        if not common and not missing:  # each covers something, but nothing is in all
+            missing.add("disclose")
+        return sorted(missing, reverse=True)
+
+    def _fields(self, row: sqlite3.Row, action: str, party: str) -> frozenset[str]:
+        about = (row["agent_id"], action, row["purpose"], party)
+        if about not in self._live:
+            self._live[about] = granted(self._conn, *about, self._now)
+        found = self._live[about].get((row["memory_id"], row["version"]))
+        return found.fields if found else frozenset()

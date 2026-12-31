@@ -162,6 +162,7 @@ PROPOSAL = obj(
             recipient_name=maybe(TEXT),
             purpose=TEXT,
             expires_at=TIME,
+            gives_access=YES_NO,
         )
     ),
     digest=TEXT,

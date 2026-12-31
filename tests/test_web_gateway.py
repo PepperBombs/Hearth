@@ -414,6 +414,8 @@ def test_proposals_are_reviewed_corrected_and_rejected(entry: Entry, browser: c.
     shown = browser.get(storage, c.PROPOSAL)
     assert [(i["type"], i["memory_id"]) for i in shown["conflicts"]] == [("same_title", site.d)]
     assert {row["grant_id"] for row in shown["older_grants"]} == grants and len(grants) == 2
+    listed = {row["grant_id"]: row["gives_access"] for row in browser.all("/grants", c.GRANTS)}
+    assert {row["grant_id"]: row["gives_access"] for row in shown["older_grants"]} == listed
     alone = {"digest": shown["digest"], "revoke_older_grants": True}  # a new memory stops none
     assert browser.refused("POST", f"{storage}/approve", alone) == "invalid_request"
     decide = {

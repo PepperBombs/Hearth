@@ -440,7 +440,9 @@ An agent cannot write memories. It proposes, and a proposal is not a memory: it 
   `newer_version`: the memory has changed since the agent read it. `same_title`: another memory in this scope has this title.
   `other_proposal`: another proposal waits for the same memory or title. Show them. Nothing is resolved automatically.
 - `current`: the present version of `target_memory_id`, for comparing, or `null`.
-- `older_grants`: active grants for the memories concerned. An approval makes a new version and leaves these on the version they were given for.
+- `older_grants`: grants for the memories concerned that nobody has withdrawn and that have not expired. An approval makes a new version and
+  leaves these on the version they were given for. `gives_access` in each is the same as in `GET /grants`: `false` means that it shares nothing
+  now, for example because the upgrade ended it or the other approval is missing.
 - `digest`: binds the decision to exactly this.
 
 `POST /proposals/{id}/approve`:

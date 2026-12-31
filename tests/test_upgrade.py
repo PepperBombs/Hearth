@@ -168,6 +168,37 @@ def test_old_previews_and_requests_cannot_be_approved(site: OldSite) -> None:
     assert site.owner.call("request_list", {})["items"] == []
 
 
+def test_a_proposal_shows_which_older_grants_still_share(site: OldSite) -> None:
+    agent = IDS["agents"]["both"]
+    approve(site, "both", own("both"), "provider:x")
+    site.owner.call("agent_proposing", {"agent_id": agent, "scope": site.SCOPE, "allowed": True})
+    new = {"memory_id": READ["memory_id"], "base_version": 1, "purpose": READ["purpose"],
+           "kind": "decision", "title": "t", "body": "b"}  # fmt: skip
+    site.agent_named("both").call("memory_propose_update", new)
+
+    def shown() -> dict[str, Any]:
+        (row,) = site.owner.call("proposal_list", {})["items"]
+        return site.owner.call("proposal_get", {"proposal_id": row["proposal_id"]})
+
+    def access() -> dict[str, bool]:
+        return {row["grant_id"]: row["gives_access"] for row in shown()["older_grants"]}
+
+    def listed() -> dict[str, bool]:
+        return {row["grant_id"]: row["gives_access"]
+                for row in site.owner.call("grant_list", {})["items"]}  # fmt: skip
+
+    before = access()
+    assert set(before.values()) == {True, False} and before.items() <= listed().items()
+    assert [before[grant] for grant in IDS["both_grants"]] == [False, False]
+    # When the other approval ends, what was shown is no longer true, so it binds nobody.
+    old, giving = shown(), [grant for grant, gives in before.items() if gives]
+    site.revoke(giving[:1])
+    assert access()[giving[1]] is False and access().items() <= listed().items()
+    decide = {"proposal_id": old["proposal_id"], "digest": old["digest"],
+              "revoke_older_grants": False}  # fmt: skip
+    assert error_code(site.owner.call, "proposal_approve", decide) == "conflict"
+
+
 def test_an_outside_agent_cannot_tell_ended_from_missing(site: OldSite) -> None:
     for name in ("both", "reads-only"):
         client, replies = site.raw("agent", f"sample-{name}"), []
