@@ -152,7 +152,7 @@ def test_bad_frames_end_only_their_own_connection(site: Site, channel):
         wire.sock.sendall(data)
         wire.close()
     assert "id" in exchange(bystander, "memory_search", {"query": "x"})
-    assert site.a.call("memory_propose", site.memory())["status"] == "recorded"
+    assert site.a.call("memory_propose", site.memory())["status"] == "waits_for_owner"
 
 
 def test_slow_frames_time_out_alone(site: Site):
@@ -179,7 +179,7 @@ def test_connections_are_limited_per_agent_and_per_socket(site: Site):
     ninth = site.raw("agent")
     ninth.send(handshake(site.b_token), 5)
     assert ninth.receive(5)["error"]["code"] == "limit_exceeded"
-    assert site.a.call("memory_propose", site.memory())["status"] == "recorded"
+    assert site.a.call("memory_propose", site.memory())["status"] == "waits_for_owner"
     held += [site.raw("agent") for _ in range(40)]  # fills the agent socket
     assert len(site.owner.call("agent_list", {})["items"]) == 2  # the owner still gets in
     for wire in held:

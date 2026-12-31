@@ -110,7 +110,7 @@ class AgentService(Service):
             if not proposals.may_propose(conn, ctx.principal_id, model.scope(scope)):
                 raise Refusal("forbidden", "scope_not_proposable")
             proposals.record(conn, ctx, scope=scope, target=None, content=content)
-            return {"request_id": ctx.request_id, "status": "recorded"}
+            return {"request_id": ctx.request_id, "status": "waits_for_owner"}
 
     def propose_update(
         self,
@@ -143,7 +143,7 @@ class AgentService(Service):
                 raise Refusal("forbidden", "scope_not_proposable")
             target = (memory_id, base_version)
             proposals.record(conn, ctx, scope=scope, target=target, content=content)
-            return {"request_id": ctx.request_id, "status": "recorded"}
+            return {"request_id": ctx.request_id, "status": "waits_for_owner"}
 
     def profile(self) -> dict[str, object]:
         """The agent's own registration, and nothing about any memory."""

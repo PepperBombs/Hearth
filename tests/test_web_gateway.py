@@ -445,7 +445,7 @@ def test_agents_are_allowed_to_propose_and_disabled(entry: Entry, browser: c.Bro
     assert browser.do("POST", f"{path}/proposing", change, c.AGENT)["propose_scopes"] == [
         site.SCOPE
     ]
-    assert site.b.call("memory_propose", new)["status"] == "recorded"
+    assert site.b.call("memory_propose", new)["status"] == "waits_for_owner"
     change["allowed"] = False
     assert browser.do("POST", f"{path}/proposing", change, c.AGENT)["propose_scopes"] == []
     assert error_code(site.b.call, "memory_propose", new) == "forbidden"

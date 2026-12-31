@@ -135,8 +135,8 @@ column, whatever grants it has.
 | `memory_get` | absent T | absent T | absent T | Fields, if both grants name all that were asked for, else absent T | absent T |
 | `memory_disclose` to its own provider | absent T | absent T | absent T | same rule T | absent T |
 | `memory_disclose` to a third party | absent T | absent T | absent T | absent, unless a further grant names that party T | absent T |
-| `memory_propose_update` | absent T | absent T | absent T | `recorded`. Never says that the base is old T | absent T |
-| `memory_propose` | `recorded` T | `recorded` T | `recorded` T | `recorded`. Never says that something similar exists T | `recorded` T |
+| `memory_propose_update` | absent T | absent T | absent T | `waits_for_owner`. Never says that the base is old T | absent T |
+| `memory_propose` | `waits_for_owner` T | same T | same T | same. Never says that something similar exists T | same T |
 | `access_request` | `recorded` T | `recorded` T | `recorded` T | `recorded`, also for an absent id T | `recorded` T |
 | `access_request`, `memory_propose` and `memory_propose_update` without permission | `forbidden` P | same P | same P | same, for any arguments P | same P |
 | `memory_add`, `memory_update` | `propose_instead` T | same T | same T | same, for any arguments T | same T |
@@ -327,11 +327,11 @@ The core checks every call against the full schema. What `hearth-mcp` lists is g
 
 | Tool | Listed | Input | Output |
 | --- | --- | --- | --- |
-| `memory_search` | always | `query`; optional `scope`, `limit`, `cursor`, `purpose`, `match` | `total`, `items` (`memory_id`, `version`, `newer_shared_version`, `fields`, and `lacks` for a partial match), `next_cursor`, `version_note` |
+| `memory_search` | always | `query`; optional `scope`, `limit`, `cursor`, `purpose`, `match` | `total`, `items` (`memory_id`, `version`, `newer_shared_version`, `fields`, `source`, and `lacks` for a partial match), `next_cursor`, `note`, `version_note`, `cite` |
 | `memory_list` | always | the same without `query` and `match` | the same without `lacks` |
-| `memory_get` | always | `memory_id`, `version`; optional `fields`, `purpose` | `fields`, `version`, `newer_shared_version`, `purpose`, `recipient`, `version_note` |
-| `memory_propose` | with permission to propose | `scope`, `kind`, `title`, `body`; optional `evidence`, `occurred_at` | `status: recorded` |
-| `memory_propose_update` | with permission to propose | `memory_id`, `base_version`, `kind`, `title`, `body`; optional `evidence`, `occurred_at`, `purpose` | `status: recorded` |
+| `memory_get` | always | `memory_id`, `version`; optional `fields`, `purpose` | `fields`, `version`, `newer_shared_version`, `purpose`, `recipient`, `version_note`, `source`, `cite` |
+| `memory_propose` | with permission to propose | `scope`, `kind`, `title`, `body`; optional `evidence`, `occurred_at` | `status: waits_for_owner`, `note` |
+| `memory_propose_update` | with permission to propose | `memory_id`, `base_version`, `kind`, `title`, `body`; optional `evidence`, `occurred_at`, `purpose` | the same |
 | `agent_profile` | no | none | `name`, `declared_provider`, `purpose`, `propose_scopes` |
 | `access_request` | with permission to ask | as before; `purpose` optional | as before |
 | `memory_disclose` | no | as before; `purpose` optional | as before |
@@ -339,11 +339,19 @@ The core checks every call against the full schema. What `hearth-mcp` lists is g
 **What a result supports.** `memory_get` without `fields` gives everything the agent may receive. If one named field is not granted, the
 answer is `not_found` and says nothing about the others. `hearth-mcp` adds a fixed `note` to searches and lists: a list is what is shared and
 not a search result, a partial match names the missing words, and if no item is about what was asked, the answer is that nothing shared was
-found. It depends only on the items returned, so an empty answer reads the same whether something is hidden or not. Every item has
-`memory_id`, `version` and, if granted, the title, and the descriptions ask to cite them. Whether a model heeds this is not shown by any test here.
+found. It depends only on the items returned, so an empty answer reads the same whether something is hidden or not.
+
+**The source to name.** What a model reads last before it writes is the answer of a tool, so the request to cite stands there too and not only in the
+server instructions. Every memory whose content is given has a `source`, `<memory_id>, version <n>`, and the answer ends with `cite`, a fixed sentence that asks to
+name the source of each memory used, and none that was not used. `source` never holds a title or a text: stored text stays in `fields`, so it cannot
+become part of something that reads as an instruction. An empty answer and a refusal have neither, and are the same as for a memory that does not exist.
+Whether a model heeds this is not shown by any test here.
+
+**The answer to a proposal** is `waits_for_owner` with a fixed `note`: it is not remembered yet, and the owner may change or reject it. It is the same whatever else is
+remembered, waiting or in conflict.
 
 Every agent that comes through `hearth-mcp` gets this list. That makes eight methods on the agent socket: seven before, minus the two for writing,
-plus three. `version_note` is added by `hearth-mcp`, everything else comes from the core.
+plus three. `note`, `version_note`, `source` and `cite` are added by `hearth-mcp`, everything else comes from the core.
 
 **Purpose.** It is something the client says, so it is not proof of anything. A grant matches only its exact purpose, and an unknown one is answered
 like an empty store (M). So a made-up purpose cannot widen access, but it can hide what was shared, and the model then

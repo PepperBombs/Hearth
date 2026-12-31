@@ -32,7 +32,7 @@ from .model import FIELDS, MAX_PAGE
 INSTRUCTIONS = (
     "Hearth keeps what its owner has decided to remember, across conversations and tools."
     " Search it before you answer or act when earlier decisions, preferences or project context"
-    " could matter. Cite what you use: its title if given, memory_id and version. Use a memory"
+    " could matter. Cite what you use: its title if given, and its source. Use a memory"
     " only for the person or project its own text is about. If none is about what was asked, say"
     " that nothing shared was found, and never carry a value over from another one. When the"
     " owner settles something that will still matter later, propose it; do not propose everything"
@@ -53,7 +53,20 @@ FOUND = "Each item is an answer only to what its own text is about." + _ABOUT
 PARTIAL = "No item has all your words; lacks names those missing." + _ABOUT
 LISTED = "This is what is shared with you, not a search result for a question." + _ABOUT
 
+# The last thing in an answer with content. Always the same words: the source itself is a field
+# of each memory, made of its id and version only, so that no stored text stands in a request.
+CITE = (
+    "In your reply, name the source of each memory you use, written exactly as in source, even"
+    " if the reply is short. Do not name one you do not use."
+)
+# Every proposal is answered like this, whatever else is remembered, waiting or in conflict.
+PROPOSED = (
+    "This is a proposal and is not remembered yet. It waits for the owner, who may change or"
+    " reject it. Tell the user so."
+)
+
 SHOWING = ("memory_search", "memory_list", "memory_get", "memory_disclose")
+PROPOSING = ("memory_propose", "memory_propose_update")
 
 Schema = dict[str, Any]
 _KINDS = AGENT_METHODS["memory_propose"].schema["properties"]["kind"]
@@ -92,7 +105,7 @@ def tools_for(profile: dict[str, Any]) -> list[types.Tool]:
             "memory_search",
             "Find shared memories. Use one to three key words, not a sentence. If nothing has all"
             " of them, partial matches come with the words they lack; one that lacks the name you"
-            " asked about is about something else. Cite title, memory_id and version.",
+            " asked about is about something else. Cite each source you use.",
             ["query", *needed],
             query=_TEXT,
             **_PAGE,
@@ -107,8 +120,8 @@ def tools_for(profile: dict[str, Any]) -> list[types.Tool]:
         ),
         _tool(
             "memory_get",
-            "Read one memory by the id and version a search gave. Leave out fields: you get all"
-            " you may receive.",
+            "Read one memory by id and version a search gave. Without fields you get all you may"
+            " receive. Name its source in your reply.",
             ["memory_id", "version", *needed],
             memory_id=_TEXT,
             version={"type": "integer"},
@@ -162,15 +175,31 @@ def _note(name: str, found: dict[str, Any]) -> dict[str, str]:
     return {"note": PARTIAL if any(item.get("lacks") for item in found["items"]) else FOUND}
 
 
+def _source(shown: dict[str, Any]) -> str:
+    return f"{shown['memory_id']}, version {shown['version']}"
+
+
+def _with_sources(found: dict[str, Any]) -> dict[str, Any]:
+    """Content with the source to name, close to the end. Without content nothing is added."""
+    if "items" not in found:
+        return {**found, "source": _source(found), "cite": CITE}
+    if not found["items"]:
+        return found
+    items = [{**item, "source": _source(item)} for item in found["items"]]
+    return {**found, "items": items, "cite": CITE}
+
+
 def call_tool(core: CoreClient, name: str, arguments: dict[str, Any]) -> dict[str, object]:
     """Forward one call. Raises only HearthError. The core refuses unknown tools."""
     try:
         if name == "memory_search":
             arguments = {"match": "any", **arguments}
         found = core.call(name, arguments)
+        if name in PROPOSING:
+            return {**found, "note": PROPOSED}
         if name not in SHOWING:
             return found
-        return {**found, **_note(name, found), "version_note": VERSION_NOTE}
+        return _with_sources({**found, **_note(name, found), "version_note": VERSION_NOTE})
     except HearthError:
         raise
     except Exception as error:  # noqa: BLE001 - details could contain stored text

@@ -192,7 +192,7 @@ def test_a_second_core_is_refused(site: Site, tmp_path: Path):
         assert done.returncode == 1 and "another core" in done.stderr
     assert not (tmp_path / "x").exists()
     recorded = site.a.call("memory_propose", site.memory())["status"]
-    assert recorded == "recorded"  # the first is unharmed
+    assert recorded == "waits_for_owner"  # the first is unharmed
     site.core.stop()
     assert CoreProcess.command("migrate", "--data-dir", str(data)).returncode == 0
 
@@ -581,7 +581,7 @@ def test_two_agents_changing_the_same_version_cannot_both_win(lab: Lab):
                 tasks.start_soon(attempt, two, "乙的版本")
         return results
 
-    assert anyio.run(scenario) == ["recorded", "recorded"]  # neither learns of the other
+    assert anyio.run(scenario) == ["waits_for_owner"] * 2  # neither learns of the other
     owner = lab.owner_client()
     shown = [
         owner.call("proposal_get", {"proposal_id": row["proposal_id"]})

@@ -78,4 +78,4 @@ class StandIn:
             client, read, {"memory_id": about[0]["memory_id"], "version": about[0]["version"]}
         )
         fields = got["fields"]
-        return f"{fields['body']} [{fields['title']}, {got['memory_id']}, version {got['version']}]"
+        return f"{fields['body']} [{fields['title']}, {got['source']}]"
