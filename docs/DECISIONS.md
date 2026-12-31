@@ -415,11 +415,14 @@ limits are in [MCP_DESIGN](MCP_DESIGN.md).
   refused with one fixed answer. Old write scopes stay as history without effect. Proposals are kept apart from memories. An
   approval is bound by a digest to the text and the conflicts that were shown, and takes effect once. A corrected text is the owner's and
   keeps a link to the proposal.
+- **The upgrade ends every earlier approval once**, for all agents. The old data cannot show for which recipient something was approved. Ember's
+  earlier answers from memories stay hidden for good, and their text stays until a source is withdrawn.
+- **Asking for access needs a permission as well**, off by default, so an agent that only reads can leave nothing behind.
 - **B is never told that its version is old**, because of decision 008, but every answer says that this is not known.
 - **The way in is the existing launcher.** No new socket and no exception in the core.
 
 Rejected: a flag for external agents. The core cannot tell a client of `hearth-mcp` from another program with the same credential,
 so agents without the flag would have been a way around the rule. Rejected as well: direct claims as proposals, which put
-unreviewed text among the memories. Cost: this breaks existing agents on purpose. Those without a declared provider lose access until
-the owner declares one and approves again, and those that wrote directly have to propose. [UPGRADE](UPGRADE.md) says how. Re-evaluate
+unreviewed text among the memories. Cost: this breaks existing agents on purpose. All of them lose access until
+the owner approves again, for a declared provider, and those that wrote directly have to propose. [UPGRADE](UPGRADE.md) says how. Re-evaluate
 when a client can be given its own host account.

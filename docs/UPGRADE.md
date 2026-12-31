@@ -7,23 +7,30 @@ keep the old behaviour. Why is in [decision 029](DECISIONS.md), the details are 
 
 | Agent | What stops | What to do |
 | --- | --- | --- |
-| Provider `none` or `unknown` | It gets no content any more, whatever was approved. Searches are empty, `memory_get` answers `not_found` | [Declare a recipient and approve again](#let-an-agent-read-again) |
-| Declared provider, read and disclose both approved (Ember) | Nothing | Nothing |
-| Declared provider, only one of the two approved | Nothing new. It got no content before either | Approve the missing one if it should read |
+| Every agent, Ember included | All earlier approvals to read or disclose end, once, during the upgrade. Until you approve again it gets no content | [Approve again](#let-an-agent-read-again) |
+| Provider `none` or `unknown` | It cannot get content at all, not even with new approvals | Declare a recipient first |
 | Wrote memories itself, with a write scope | `memory_add` and `memory_update` are refused with `propose_instead`, for any memory and any arguments | [Allow it to propose](#let-an-agent-propose) |
+| Asked for access | `access_request` is refused, and requests that still wait cannot be approved any more | [Allow it to ask](#let-an-agent-ask-for-access), if you want that |
 
-Memories with their history and status, the audit and all grant rows stay as they are. A claim that an agent wrote is still a
-claim by that agent. Only you can change it now. Old write scopes stay in the database without effect.
+The earlier approvals do not say for which recipient you gave them, and nothing else shows it for certain. So they are not carried over.
 
-`hearth-owner agents` shows each agent's provider, its former write scopes and where it may propose. `hearth-owner grants` shows for
-every grant whether it gives access (`gives_access`) and what is missing (`still_needed`).
+Nothing is deleted. Memories with their history and status, sources, the audit, old grants and old requests stay as they are. An old grant
+is listed with `ended_by: upgrade`. A claim that an agent wrote is still a claim by that agent, but only you can change it now. Old write
+scopes stay in the database without effect. Previews that were open during the upgrade cannot be confirmed any more.
+
+`hearth-owner agents` shows each agent's provider, its former write scopes and what it may do. `hearth-owner grants` shows for every grant
+whether it gives access (`gives_access`), what is missing (`still_needed`) and what ended it (`ended_by`).
 
 ## Upgrade
 
 Stop the core, then run `hearth-core migrate --data-dir <dir>`. The database is copied next to itself first. An older program refuses
-the migrated database. The copy holds the old grants, so do not put it back into service without the procedure in [SECURITY](SECURITY.md).
+the migrated database. Everything happens in one step: if it is interrupted, the old state is still there and you can run it again. Later
+starts end nothing more. The copy holds the old grants, so do not put it back into service without the procedure in [SECURITY](SECURITY.md).
 
 ## Let an agent read again
+
+Do this for each agent. For Ember the provider is already declared, so start with step 3 and use the purpose `ember chat`. On the page
+“My Data” you can approve both from a memory.
 
 1. `hearth-owner provider-add provider:<name>`, unless it is registered already. The name says who receives what the agent reads. It is your
    own statement, and Hearth cannot check it.
@@ -38,6 +45,22 @@ the migrated database. The copy holds the old grants, so do not put it back into
    ```
 
 The agent keeps its credential.
+
+One of the two alone gives nothing, and an old approval does not complete a new one.
+
+## Old chats with Ember
+
+Answers that used no memory, and everything you wrote, stay visible. An answer that used memories stays hidden for good, because nobody
+can check any more what it rested on. New approvals do not bring it back: approve the memories again and ask again. Hidden answers are never
+given to the model.
+
+The upgrade itself erases no answer. The text of a hidden answer stays on disk in Ember's private store until one of its sources is
+withdrawn, expires or is deleted, or until you delete the chat. You can bring that about yourself by revoking the old grant, although the
+upgrade has already ended it. There is no way to view or export a hidden answer.
+
+## Let an agent ask for access
+
+`hearth-owner agent-requesting <agent> --allow`. No agent can leave a request with you before that. Asking never gives access.
 
 ## Let an agent propose
 

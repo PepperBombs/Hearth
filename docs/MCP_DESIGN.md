@@ -133,13 +133,16 @@ whose provider is `none` or `unknown` is always in the first column, whatever gr
 | `memory_propose_update` | absent I | absent I | absent I | `recorded`. Never says that the base is old I | absent I |
 | `memory_propose` | `recorded` I | `recorded` I | `recorded` I | `recorded`. Never says that something similar exists I | `recorded` I |
 | `access_request` | `recorded` I | `recorded` I | `recorded` I | `recorded`, also for an absent id I | `recorded` I |
+| `access_request`, `memory_propose` and `memory_propose_update` without permission | `forbidden` I | same I | same I | same, for any arguments I | same I |
 | `memory_add`, `memory_update` | `propose_instead` I | same I | same I | same, for any arguments I | same I |
 | `agent_profile`, tool list, server instructions | Its own registration only I | same I | same I | same. No counts, no memory ids I | same I |
 | Errors | A fixed text for each code I | same I | same I | same I | same I |
 | Resources, prompts, notifications, logging, sampling | Not offered I | same I | same I | same I | same I |
 | stderr of `hearth-mcp` | An error code or an exception class I | same I | same I | same I | same I |
 
-Proposing needs its own permission as well, otherwise `forbidden` in all five states. The limit of waiting proposals
+**What changes state.** Only `memory_propose`, `memory_propose_update` and `access_request` leave anything with the owner, and each needs
+a permission that is off by default. All other calls, refused ones included, only add rows to the audit. A client may keep an old list of
+tools, so the core refuses in any case, and before it looks at the arguments. The limit of waiting proposals
 (`too_many_proposals`) and the rule that a repeated one is kept once depend only on the agent's own proposals. The reason
 for a refusal is in the audit only.
 
@@ -185,7 +188,10 @@ the provider **both** grants have to be approved again, also when it is changed 
 What happens to a database from before:
 
 - Memories, audit and grant rows stay as they are. No consent is inferred and nothing is converted.
-- An agent with a declared provider and both grants is not affected. Ember is one.
+- **Every grant and every waiting request from before ends, once, for every agent, Ember included.** Nothing in the old data says for which
+  recipient it was approved: the audit shows that a provider was changed, not from what to what, and a preview from before a change could be
+  confirmed after it. So the migration gives these rows the number -1. No agent has it, and a trigger refuses new rows with it. This happens in
+  the transaction of the migration. Later starts change nothing.
 - An agent with `none` or `unknown` is refused from the first request on. The audit says `recipient_not_declared`. After a
   recipient was declared it says `approved_for_earlier_recipient` until both are approved again.
 - The owner's list of grants says for each one whether it gives access (`gives_access`) and what is missing (`still_needed`).
@@ -260,6 +266,26 @@ Titles are compared as search does it, ignoring case and width. **Contradictions
 found.** The owner can approve, correct, reject, or save a new proposal as the next version of a memory listed
 under `same_title`. The other proposal then keeps waiting and shows `newer_version` or `same_title`.
 
+**Requests and previews are bound to it too.** A request keeps the number under which the agent asked. After a change it can only be denied
+(`request_outdated`), and the agent has to ask again. The digest of a preview covers the number of the agent, and of an agent that would
+receive. In the transaction that writes a grant the core checks again that the request still waits and asks for exactly this (agent, version,
+fields, purpose, action, recipient, duration), and that the preview would be the same now. A refusal changes no request. Proposals are not
+affected by a change of provider.
+
+### Old answers of Ember
+
+Ember keeps its answers and erases one when the core refuses a source. Without more, the first look after the upgrade would erase
+all of them. Its store does not say which approval an answer rested on, so new approvals cannot justify an old answer either.
+
+- The migration of Ember's own store marks, once, every answer that used a memory. A marked answer is never shown and never given to the
+  model, whatever is approved later. The upgrade erases nothing.
+- Its sources are still checked, and a withdrawn, expired or deleted one erases it as before. To keep the two apart, the core answers
+  `approval_ended` instead of `not_found` if the old grants would still allow exactly this read by today's rules, no newer grant for it has been
+  withdrawn or has expired, and the provider has not changed since the upgrade. A change of provider is a decision about who receives the
+  data, so it counts as a withdrawal.
+- Only the agent registered as `ember` at the time of the migration gets that answer. The mark is set in the migration and by nothing else.
+  Every other agent gets `not_found`, so nobody outside learns that a record still exists.
+
 ## What B sees of a version
 
 A grant names one version. The rule that an agent is not told about versions it may not read stays
@@ -292,11 +318,18 @@ The core checks every call against the full schema. What `hearth-mcp` lists is g
 | --- | --- | --- | --- |
 | `memory_search` | always | `query`; optional `scope`, `limit`, `cursor`, `purpose`, `match` | `total`, `items` (`memory_id`, `version`, `newer_shared_version`, `fields`, and `lacks` for a partial match), `next_cursor`, `version_note` |
 | `memory_list` | always | the same without `query` and `match` | the same without `lacks` |
-| `memory_get` | always | `memory_id`, `version`, `fields`; optional `purpose` | `fields`, `version`, `newer_shared_version`, `purpose`, `recipient`, `version_note` |
+| `memory_get` | always | `memory_id`, `version`; optional `fields`, `purpose` | `fields`, `version`, `newer_shared_version`, `purpose`, `recipient`, `version_note` |
 | `memory_propose` | with permission to propose | `scope`, `kind`, `title`, `body`; optional `evidence`, `occurred_at` | `status: recorded` |
 | `memory_propose_update` | with permission to propose | `memory_id`, `base_version`, `kind`, `title`, `body`; optional `evidence`, `occurred_at`, `purpose` | `status: recorded` |
 | `agent_profile` | no | none | `name`, `declared_provider`, `purpose`, `propose_scopes` |
-| `memory_disclose`, `access_request` | no | as before; `purpose` optional | as before |
+| `access_request` | with permission to ask | as before; `purpose` optional | as before |
+| `memory_disclose` | no | as before; `purpose` optional | as before |
+
+**What a result supports.** `memory_get` without `fields` gives everything the agent may receive. If one named field is not granted, the
+answer is `not_found` and says nothing about the others. `hearth-mcp` adds a fixed `note` to searches and lists: a list is what is shared and
+not a search result, a partial match names the missing words, and if no item is about what was asked, the answer is that nothing shared was
+found. It depends only on the items returned, so an empty answer reads the same whether something is hidden or not. Every item has
+`memory_id`, `version` and, if granted, the title, and the descriptions ask to cite them. Whether a model heeds this is not shown by any test here.
 
 Every agent that comes through `hearth-mcp` gets this list. That makes eight methods on the agent socket: seven before, minus the two for writing,
 plus three. `version_note` is added by `hearth-mcp`, everything else comes from the core.
@@ -309,7 +342,8 @@ do not have the parameter. Without one set, the parameter stays in the definitio
 
 **Size of the definitions.** The seven definitions are 4,965 characters of JSON. That is roughly 1,300 tokens, and the local model reads about
 28 tokens per second ([decision 020](DECISIONS.md)), so they alone may take some 45 seconds. This fits the timeout in the first run, but it is
-an estimate. The new list has at most five short definitions. A test keeps them below 2,800 characters. The
+an estimate. The new list has three definitions, and six with both permissions. A test keeps the six below 2,800 characters if the owner has set the
+purpose. Without it the parameter adds some 430. The
 core's checks do not depend on what is listed.
 
 **When a client uses them.** The server instructions and descriptions ask it to search when earlier decisions,
@@ -348,10 +382,11 @@ It does not find synonyms or translations. An empty answer still does not prove 
 
 | Method | Purpose |
 | --- | --- |
-| `agent_add` | New and optional: `purpose`, `propose_scopes`. No longer: `write_scopes` |
+| `agent_add` | New and optional: `purpose`, `propose_scopes`, `may_request_access`. No longer: `write_scopes` |
 | `agent_provider` | As before. After a change every grant of the agent has to be approved again |
 | `agent_purpose` | Set the purpose used when a call names none |
 | `agent_proposing` | Give or withdraw proposing in one scope |
+| `agent_requesting` | Give or withdraw asking for access |
 | `proposal_list`, `proposal_get` | Waiting and decided proposals; one with its conflicts and digest |
 | `proposal_approve` | With the digest, optionally a corrected text, optionally as the next version of a listed memory |
 | `proposal_reject`, `proposal_delete` | |
@@ -360,8 +395,10 @@ The gateway passes these on under `/proposals` and `/agents/{id}/…`, see [WEB_
 
 ## Migration 3
 
-Additions only: the columns `agents.declaration` and `grants.declaration` with default 0, `agents.purpose`, `audit_events.proposal_id`, and the
-tables `agent_propose_scopes` and `proposals`. No row is changed or removed. What changes is what the core does with
+New columns: `declaration` on agents (0), grants and access requests (-1 for the rows that exist), `agents.purpose`,
+`agents.may_request_access` (off), `agents.told_of_upgrade` (set for `ember` only) and `audit_events.proposal_id`. New tables:
+`agent_propose_scopes` and `proposals`. The trigger that keeps a grant's terms unchangeable is replaced by one that covers `declaration` too.
+No row is removed, and no old column of a row is changed. What changes is what the core does with
 old rows, as described [above](#4-two-rules-for-every-agent). As with every migration the database is copied first. An
 older program refuses the migrated database. The portable format stays at version 1, and proposals, like access requests, are not in it.
 

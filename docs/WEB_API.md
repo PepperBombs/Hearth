@@ -115,6 +115,9 @@ require-trusted-types-for 'script'; trusted-types 'none'
 | 409 | `version_conflict` | `expected_version` 已不是当前版本，什么都没改。取新版本给用户比较 |
 | 409 | `conflict` | 与现状冲突，什么都没改。批准时表示内容在预览后变了，须重新取预览并重新确认 |
 | 409 | `conversation_busy` | 该对话有一轮正在进行 |
+| 409 | `already_decided` | The proposal has been decided meanwhile. Load it again |
+| 409 | `recipient_not_declared` | The agent has no declared recipient, so nothing can be approved for it |
+| 409 | `request_outdated` | The agent has to ask again, see `cannot_approve`. Only deny it |
 | 413 | `body_too_large` | 请求体过大 |
 | 415 | `unsupported_media_type` | `Content-Type` 不是 JSON |
 | 429 | `limit_exceeded` | 达到上限，什么都没改 |
@@ -263,7 +266,7 @@ require-trusted-types-for 'script'; trusted-types 'none'
 ```
 
 - `state` 是核心存储的值。`effective_state` 供显示：`active`、`expired`、`revoked`、`imported_inactive`（随数据导入，从未在此批准，不生效）。真正的判定始终在核心。
-- `action`：`read` 只让该 Agent 自己读取。`disclose` 允许它把字段交给 `recipient`，例如它背后的模型。背后有模型的 Agent 要读到内容，两种都需要。
+- `action`：`read` 只让该 Agent 自己读取。`disclose` 允许它把字段交给 `recipient`，例如它背后的模型。每个 Agent 要读到内容，两种都需要。
 - `recipient` 为 `agent:<id>` 或 `provider:<名称>`。`recipient_name` 是可显示的名称。
 - `memory_title` 是该记忆当前版本的标题，已删除时为 `null`。
 - `fields` 取自 `title`、`body`、`kind`、`assertion_status`、`evidence`、`occurred_at`、`author`。
@@ -282,7 +285,7 @@ require-trusted-types-for 'script'; trusted-types 'none'
 }
 ```
 
-`status` 为 `active` 或 `disabled`。`model_provider` 为 `none`、`unknown` 或 `provider:<名称>`。`purpose` 是该 Agent 读取时会报出的用途，只有 Ember 是已知的，其他为 `null`。
+`status` 为 `active` 或 `disabled`。`model_provider` 为 `none`、`unknown` 或 `provider:<名称>`。`purpose` 是该 Agent 读取时会报出的用途，未设置时为 `null`。其余字段见 [Agents and proposals](#agents-and-proposals)。
 
 ### 由所有者主动分享
 
@@ -375,6 +378,101 @@ Ember 不知道、也不能得知未获准的记忆是否存在，所以往往�
 
 已被处理的申请返回 404 `not_found`。
 
+## Agents and proposals
+
+Added in Phase 3. The text of this section is the contract for the page, together with `tests/web_contract.py`, which checks the
+gateway and the fixture against the same schemas.
+
+### Every agent needs both approvals
+
+Reading and disclosing are approved separately, and every agent needs both, for the same version, fields and purpose, and for the
+recipient that you have declared behind it. `GET /agents` therefore has these additional fields:
+
+| Field | Meaning |
+| --- | --- |
+| `recipient_declared` | `false`: nothing can be approved for this agent (409 `recipient_not_declared`), and it receives nothing. Declare one with `hearth-owner agent-provider` |
+| `purpose` | What its calls are for if they name nothing. Use it to prefill an approval. May be `null` |
+| `propose_scopes` | Where it may propose. Empty by default |
+| `may_request_access` | Whether it may ask for access. `false` by default |
+| `former_write_scopes` | History from before Phase 3, without any effect |
+
+- `POST /agents/{id}/proposing` with `{"scope": "project:demo", "allowed": true}`, and `POST /agents/{id}/requesting` with
+  `{"allowed": true}`, give and withdraw these two permissions and return the agent. Whatever already waits stays waiting.
+- `POST /agents/{id}/disable` with `{}` ends the agent for good. Its grants stop and its credential is refused.
+
+A grant (`GET /grants`) additionally has:
+
+- `gives_access`: whether the agent gets this version now through this grant. Show this, not `effective_state`, as the answer.
+- `still_needed`: what is missing: `declare_recipient`, `approve_again`, `read`, `disclose`. Empty if nothing can be done with this grant any more.
+- `ended_by`: `null`, or why an active grant counts no more although nobody withdrew it: `recipient_changed` (you declared another recipient
+  after approving, and declaring the first one again does not bring it back) or `upgrade` (approved before Phase 3). It can still be revoked.
+
+A preview additionally has `still_needed`: what is missing after this approval. After the first of two approvals the page should say so and
+offer the second. A preview counts only while everything it shows, and the declared recipient, stay the same. Otherwise the approval is
+refused with 409 `conflict` and nothing changes: load the preview again and let the owner look again.
+
+An access request additionally has `cannot_approve`: `null`, `recipient_not_declared`, `recipient_changed` or `upgrade`. If it is not `null`,
+`preview` is `null` and an approval is refused. The agent has to ask again, so offer only to deny it.
+
+Wherever the owner stops sharing, say what that does: it ends new access. What an agent has already received stays with it.
+
+### Proposals
+
+An agent cannot write memories. It proposes, and a proposal is not a memory: it is not searched, shared or exported until the owner decides.
+
+`GET /proposals?state=&agent_id=&limit=&cursor=`, newest first, without the text:
+
+```json
+{
+  "proposal_id": "prp_…", "agent_id": "agt_…", "agent_name": "agent-a", "scope": "project:demo",
+  "target_memory_id": null, "base_version": null, "kind": "decision", "title": "Backup time",
+  "occurred_at": null, "created_at": "2026-12-30T20:00:00.000000Z", "state": "pending",
+  "decided_at": null, "result_memory_id": null, "result_version": null, "conflicts": ["same_title"]
+}
+```
+
+- `state`: `pending`, `approved` (as proposed), `corrected` (with the owner's changes) or `rejected`.
+- `target_memory_id` and `base_version` name the memory that the agent wants changed and the version it had read. Both are `null` for a new memory.
+
+`GET /proposals/{id}` has the text as well (`body`, `evidence`) and what the owner should see first:
+
+- `conflicts`: objects with `type`, `title` and, as far as they apply, `memory_id`, `version`, `status`, `proposal_id`, `agent_id`, `agent_name`.
+  `newer_version`: the memory has changed since the agent read it. `same_title`: another memory in this scope has this title.
+  `other_proposal`: another proposal waits for the same memory or title. Show them. Nothing is resolved automatically.
+- `current`: the present version of `target_memory_id`, for comparing, or `null`.
+- `older_grants`: active grants for the memories concerned. An approval makes a new version and leaves these on the version they were given for.
+- `digest`: binds the decision to exactly this.
+
+`POST /proposals/{id}/approve`:
+
+```json
+{
+  "digest": "as received", "revoke_older_grants": false,
+  "correction": {"body": "The owner's own words", "evidence": null}, "replaces_memory_id": "mem_…"
+}
+```
+
+- `correction` is optional and names only what changes: `kind`, `title`, `body`, `evidence`, `occurred_at`. `null` empties one of the last two.
+  The result is then the owner's own statement. The proposal keeps the agent's text.
+- `replaces_memory_id` is optional: save the text as the next version of a memory shown under `same_title`. Not for a proposal that already has a target.
+- `revoke_older_grants: true` stops the grants under `older_grants` that are for the memory the text becomes a version of. If there are
+  older grants but none for that memory, the request is refused with `invalid_request`, because it would stop nothing.
+- Answer: `{"proposal_id", "state", "memory_id", "version", "revoked_grants": ["grt_…"]}`. The memory is confirmed by the owner and shared with nobody.
+- 409 `conflict`: something shown has changed. 409 `already_decided`: it was decided meanwhile. After 504 load the proposal: its state tells
+  whether the approval arrived. It takes effect at most once.
+
+`POST /proposals/{id}/reject` with `{}` returns `{"proposal_id", "state": "rejected"}`. `DELETE /proposals/{id}` (204) removes the text of a
+proposal for good; a memory made from it stays.
+
+A memory has `origin`: `null`, or `{"proposal_id", "agent_id", "agent_name", "corrected"}`. Audit rows have `proposal_id`, and `GET /audit`
+accepts it as a filter.
+
+### Answers of Ember from before Phase 3
+
+A stored answer that used memories has the `reason` `made_before_upgrade` if it was made before the upgrade. It is never shown again,
+whatever is approved. Suggested text: “This answer was made before the upgrade and cannot be checked any more. Approve the memories again and
+ask again.” It must not read as if something had been withdrawn, or as if the answer might come back.
+
 ## 审计
 
 `GET /audit?actor=&result=&action=&memory_id=&grant_id=&limit=&cursor=`，新的在前。记录不可修改或删除，不含正文、标题、查询和凭据。查看审计本身也会产生一条记录。
@@ -465,7 +563,7 @@ Ember 不可用时本节接口返回 503 `ember_unavailable`，页面其余部�
 
 - 只给出最近的约 20 轮。`before` 不为 `null` 时，用 `?before=<该值>` 取更早的一段，放在已有消息前面。
 - `title` 是用户在该对话中的第一句话，未发言时为空串。
-- `withheld` 为 `true` 时没有 `text`、`sources` 和标题。`reason` 为 `sources_withdrawn`（某个来源已撤权、过期、删除，或 Ember 已可读到它的新版本，存储的回答已擦除，重新授权也不恢复）或 `core_unavailable`（暂时无法核对，核心恢复后重新读取可能再次出现）。界面不保留先前显示过的文字。
+- `withheld` 为 `true` 时没有 `text`、`sources` 和标题。`reason` 为 `sources_withdrawn`（某个来源已撤权、过期、删除，或 Ember 已可读到它的新版本，存储的回答已擦除，重新授权也不恢复）、`core_unavailable`（暂时无法核对，核心恢复后重新读取可能再次出现）或 `made_before_upgrade`（[见上](#answers-of-ember-from-before-phase-3)）。界面不保留先前显示过的文字。
 - `sources` 是 Ember 实际读到的记忆，由服务记录，不是模型自称的引用。没有时为 `[]`。`title` 和 `status` 在 Ember 未获准读取相应字段时为 `null`。`scope` 由网关经所有者通道补上，查不到时为 `null`，它不会传回给 Ember。
 - 来源中有未经所有者确认的记忆时，`text` 末尾有服务加上的固定段落，如 `At least one source is unconfirmed.`。它按读取时的状态生成，不是模型写的，条件和措辞见 [EMBER_IPC](EMBER_IPC.md)。页面当作普通文字显示。
 - `stop_reason`：`complete`、`length`（达到长度上限）、`cancelled`、`error`。
