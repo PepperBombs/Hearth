@@ -211,15 +211,19 @@ class IsolationEnvironmentTests(unittest.TestCase):
             mapping = result["mapping"]
             self.assertEqual(
                 mapping["inner_roles"],
-                {"core": 1, "owner": 2, "agent-a": 3, "agent-b": 4},
+                {
+                    "core": 1, "owner": 2, "agent-a": 3, "agent-b": 4, "ember": 7, "inference": 8,
+                },
             )
             self.assertEqual(
                 mapping["inner_primary_gids"],
-                {"core": 1, "owner": 2, "agent-a": 3, "agent-b": 4},
+                {
+                    "core": 1, "owner": 2, "agent-a": 3, "agent-b": 4, "ember": 7, "inference": 8,
+                },
             )
             outer = list(mapping["outer_uids"].values())
-            self.assertEqual(len(set(outer)), 4)
-            self.assertEqual(len(set(mapping["outer_gids"].values())), 4)
+            self.assertEqual(len(set(outer)), 6)
+            self.assertEqual(len(set(mapping["outer_gids"].values())), 6)
             self.assertEqual(
                 set(mapping["outer_uids"].values()),
                 set(mapping["outer_gids"].values()),
@@ -229,15 +233,19 @@ class IsolationEnvironmentTests(unittest.TestCase):
                 {
                     "owner": {"gid": 5, "outer_gid": 100004},
                     "agent": {"gid": 6, "outer_gid": 100005},
+                    "ember": {"gid": 9, "outer_gid": 100008},
+                    "inference": {"gid": 10, "outer_gid": 100009},
                 },
             )
             self.assertEqual(
                 mapping["supplementary_groups"],
                 {
                     "core": [5, 6],
-                    "owner": [5],
+                    "owner": [5, 9],
                     "agent-a": [6],
                     "agent-b": [6],
+                    "ember": [6, 10],
+                    "inference": [],
                 },
             )
             self.assertEqual(
@@ -285,6 +293,19 @@ class IsolationEnvironmentTests(unittest.TestCase):
                 "core_reads_owner_credential",
                 "core_reads_agent_a_credential",
                 "core_reads_agent_b_credential",
+                "core_connects_ember_socket",
+                "owner_reads_ember_credential",
+                "owner_connects_inference_socket",
+                "agent_a_connects_ember_socket",
+                "agent_b_connects_inference_socket",
+                "ember_reads_database",
+                "ember_reads_owner_credential",
+                "ember_lists_gateway_state_dir",
+                "ember_connects_owner_socket",
+                "inference_reads_database",
+                "inference_reads_ember_credential",
+                "inference_connects_agent_socket",
+                "inference_connects_ember_socket",
             ):
                 entry = checks[name]
                 self.assertEqual(entry["actual"], "denied", (name, entry))
@@ -301,6 +322,10 @@ class IsolationEnvironmentTests(unittest.TestCase):
                 "owner_reads_own_credential",
                 "core_reads_database",
                 "core_writes_data_dir",
+                "owner_connects_ember_socket_positive_control",
+                "ember_connects_agent_socket_positive_control",
+                "ember_connects_inference_socket_positive_control",
+                "inference_connects_inference_socket_positive_control",
             ):
                 entry = checks[name]
                 self.assertEqual(entry["actual"], "allowed", (name, entry))
@@ -329,6 +354,14 @@ class IsolationEnvironmentTests(unittest.TestCase):
                 "agent_b_credential": (4, 4, 0o600, "file"),
                 "owner_socket": (1, 5, 0o660, "socket"),
                 "agent_socket": (1, 6, 0o660, "socket"),
+                "gateway_state_dir": (2, 2, 0o700, "dir"),
+                "ember_dir": (7, 7, 0o700, "dir"),
+                "ember_credential": (7, 7, 0o600, "file"),
+                "ember_state_dir": (7, 7, 0o700, "dir"),
+                "runtime_ember_dir": (7, 9, 0o2750, "dir"),
+                "runtime_inference_dir": (8, 10, 0o2750, "dir"),
+                "ember_socket": (7, 9, 0o660, "socket"),
+                "inference_socket": (8, 10, 0o660, "socket"),
             }
             for name, (uid, gid, mode, kind) in expected_layout.items():
                 entry = layout[name]
@@ -542,7 +575,7 @@ print(json.dumps(result))
             owner = run_probe("owner")
             self.assertEqual(owner["role"], "owner")
             self.assertEqual((owner["uid"], owner["gid"]), (2, 2))
-            self.assertEqual(owner["groups"], [5])
+            self.assertEqual(owner["groups"], [5, 9])
             self.assertEqual(
                 owner["owner_credential_file"],
                 str(root / "owner" / "credential"),
@@ -631,9 +664,11 @@ raise SystemExit(42)
         payload = b"\x00hearth-stdio\n\xffend"
         expected_roles = (
             ("core", 1, 1, "5,6"),
-            ("owner", 2, 2, "5"),
+            ("owner", 2, 2, "5,9"),
             ("agent-a", 3, 3, "6"),
             ("agent-b", 4, 4, "6"),
+            ("ember", 7, 7, "6,10"),
+            ("inference", 8, 8, ""),
         )
         try:
             iso.prepare_userns(root)

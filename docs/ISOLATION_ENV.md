@@ -9,14 +9,15 @@ unprivileged user namespace, with synthetic data only. It covers two things:
   `core`, `owner`, `agent-a` and `agent-b`. `tests/test_isolation_real.py`
   exercises them; see [Real processes](#real-processes).
 
-Neither is a deployment with host accounts.
+Neither is a deployment with host accounts. Phase 2 added two identities, `ember` and
+`inference`; see [Identities added in Phase 2](#identities-added-in-phase-2).
 
 ## Purpose and scope
 
 The environment provides:
 
-- a reproducible, unprivileged runtime layout for the four identities `core`,
-  `owner`, `agent-a`, and `agent-b`;
+- a reproducible, unprivileged runtime layout for the identities `core`,
+  `owner`, `agent-a`, `agent-b`, `ember` and `inference`;
 - a single-user development layout and a separated layout with real distinct
   kernel UIDs and primary GIDs using an unprivileged Linux user namespace;
 - separate `owner` and `agent` channel groups used only for channel directory
@@ -33,10 +34,10 @@ The environment provides:
 It does not reimplement Hearth: `bootstrap` and `serve` run the programs of
 `src/hearth`. The fixture files of `prepare` are only for permission checks.
 
-## IPC contract version 1 (provided by Engineer 1)
+## IPC contract version 1
 
 The environment layout and launcher align with the Hearth 1.5 IPC contract,
-version 1, as forwarded by the coordinator on 2026-12-30:
+version 1, of 2026-12-30:
 
 - **Processes.** One core process is the only process that opens SQLite. MCP
   stdio processes and the owner CLI are thin clients. There is no
@@ -90,8 +91,7 @@ version 1, as forwarded by the coordinator on 2026-12-30:
   Existing credential input methods remain. Neither client accepts a data
   directory.
 
-Engineer 1 additionally confirmed through the coordinator that this runtime
-layout is accepted: root `0711`, runtime `0711` owned by core, channel
+The contract accepts this runtime layout: root `0711`, runtime `0711` owned by core, channel
 directories `0750` owned by `core:<channel-group>`, and data directory `0700`
 owned by core. Core uses its supplementary channel groups to `chgrp` each
 socket to its channel group and set mode `0660`; setgid directories are not
@@ -100,11 +100,11 @@ required. The socket environment variable names `HEARTH_OWNER_SOCKET` and
 
 ## Target permission layout
 
-Separated (user-namespace) layout created by `prepare --mode userns`. The four
+Separated (user-namespace) layout created by `prepare --mode userns`. The
 identities have independent inner UIDs and independent primary GIDs. Two
 additional channel groups grant access to the owner and agent channel
 directories/sockets. On the development host, the delegated subordinate ranges
-map inner IDs 1..4 for UIDs and 1..6 for GIDs as follows:
+map inner IDs 1..8 for UIDs and 1..10 for GIDs as follows:
 
 | Identity / group | Inner UID | Inner primary GID | Supplementary groups | Outer UID | Outer primary GID |
 | --- | --- | --- | --- | --- | --- |
@@ -122,7 +122,7 @@ Neither agent is in the owner channel group, and neither agent is in the
 other agent's primary group. Credentials and private agent directories belong
 to the agent's own UID/GID, never the shared channel group. The inner ID 0 is
 the namespace bootstrap/supervisor (the invoking host user, equivalent to a
-host administrator for the layout); it is not one of the four role identities.
+host administrator for the layout); it is not one of the role identities.
 
 | Path | Owner (inner) | Group (inner) | Mode | Notes |
 | --- | --- | --- | --- | --- |
@@ -143,21 +143,47 @@ host administrator for the layout); it is not one of the four role identities.
 | `<root>/agents/agent-b/` | agent-b 4 | agent-b 4 | 0700 | agent-b private directory |
 | `<root>/agents/agent-b/credential` | agent-b 4 | agent-b 4 | 0600 | synthetic token only |
 
-The separated layout mode is stored in manifest format `hearth-isolation/2`.
-Old `hearth-isolation/1` layouts are rejected with a message asking the user
+### Identities added in Phase 2
+
+| Identity / group | Inner UID | Inner primary GID | Supplementary groups | Purpose |
+| --- | --- | --- | --- | --- |
+| `ember` | 7 | 7 | `[6, 10]` | an agent of the core, and the only client of the model server |
+| `inference` | 8 | 8 | none | runs the local model and reaches no socket but its own |
+
+The channel groups 9 (Ember) and 10 (inference) hold only who connects: `owner` carries
+`[5, 9]`. The web gateway runs as `owner`, because it uses the owner channel.
+
+| Path | Owner | Group | Mode |
+| --- | --- | --- | --- |
+| `<root>/runtime/ember/` | ember 7 | Ember channel 9 | 2750 |
+| `<root>/runtime/ember/ember.sock` | ember 7 | Ember channel 9 | 0660 |
+| `<root>/runtime/inference/` | inference 8 | inference channel 10 | 2750 |
+| `<root>/runtime/inference/inference.sock` | inference 8 | inference channel 10 | 0660 |
+| `<root>/owner/web/` | owner 2 | owner 2 | 0700 |
+| `<root>/agents/ember/`, `<root>/agents/ember/state/` | ember 7 | ember 7 | 0700 |
+| `<root>/agents/ember/credential` | ember 7 | ember 7 | 0600 |
+
+Here the listener is not in the group of its clients, so the directory is set-group-id
+and the socket inherits the group. `verify-separation` requires that `ember` cannot
+read the database, the owner's credential, the gateway's login codes or another agent's
+credential, that nobody but `ember` connects to the model server, and that `inference`
+can read none of these and connect to nobody.
+
+The separated layout mode is stored in manifest format `hearth-isolation/3`.
+Layouts of the formats 1 and 2 are rejected with a message asking the user
 to destroy and recreate them; manifests contain no credential tokens, only
 paths and metadata.
 
 Single-user layout (`prepare --mode single-user`): root and all directories
 are `0700`, all files are `0600`, and sockets are `0600` when opened by core.
-All four identities run as the invoking host user and have the same primary
+All identities run as the invoking host user and have the same primary
 group. This mode is for local development only. It must be reported as
 unverified and not isolated (shared UID), never as passing identity
 separation.
 
 ## Unprivileged mechanism
 
-The development host used for verification had only one interactive non-root user (UID 1000)
+The development host used for verification had only one interactive non-root user
 and no CAP_SETUID/CAP_SETGID. `sudo`, `su`, and creating host accounts are not
 used. Instead, the environment uses the pre-existing unprivileged user
 namespace mechanism:
@@ -175,11 +201,11 @@ namespace mechanism:
 - `/usr/bin/newuidmap` and `/usr/bin/newgidmap` are mode `0755` (no setuid
   bit) with file capabilities `cap_setuid=ep` and `cap_setgid=ep`. They can
   only map the caller's delegated subordinate IDs. No host root privilege is
-  obtained; role processes drop to inner UID/GID 1, 2, 3, or 4 and
+  obtained; role processes drop to the inner UID/GID of their role and
   supplementary groups 5/6 as listed above, which are distinct outer host
   IDs with no capabilities in the parent namespace.
 - The namespace bootstrap process (inner UID 0, outer host UID of the local user) is
-  equivalent to a trusted host administrator/launcher, not one of the four
+  equivalent to a trusted host administrator/launcher, not one of the
   identities. It creates the layout, starts the test listener, forks role
   probes, and removes the layout. It is not part of the role isolation
   boundary.
@@ -265,7 +291,7 @@ python3.11 -m isolation destroy --root "$ROOT"
 
 The root path's existing ancestors must be searchable by other users
 (other-execute), because mapped role UIDs are "other" on the host filesystem.
-Under `/home/<user>` with mode `0700`, use a path under `/tmp` instead. The
+Under a user's home directory with mode `0700`, use a path under `/tmp` instead. The
 JSON manifest (`<root>/isolation.json`) records the exact paths, modes, inner
 and outer role IDs, primary groups, channel groups, and creates no secret
 files beyond the synthetic fixture tokens (which are clearly marked synthetic
@@ -277,7 +303,7 @@ and are not real Hearth credentials).
 arbitrary command with the selected identity's UID/GID/groups and environment,
 and forwards stdin, stdout, stderr, and the exact exit status unchanged in the
 separated namespace mode. This was tested with raw binary stdin including NUL
-and non-UTF-8 bytes, exact stdout/stderr bytes, and exit code 42 for all four
+and non-UTF-8 bytes, exact stdout/stderr bytes, and exit code 42 for all
 identities.
 
 Running the real Hearth processes. Use an interpreter that has the runtime
@@ -377,6 +403,11 @@ fails them.
 
 ## Verified on the development host (2026-12-30)
 
+This records the four identities of Phase 1.5. The run with six identities on the same
+day was also `verified`: 24 layout checks, and every required probe of all six roles.
+Its required IDs are 8 UIDs and 10 GIDs, and the identity check is now named
+`six_distinct_identities_and_separate_channel_groups`.
+
 Commands and results of the layout checks, as recorded before the real processes
 were integrated. For those, see the section above.
 
@@ -394,7 +425,7 @@ were integrated. For those, see the section above.
 
    - `scope.layout_and_connection_probes: "verified"`
    - `scope.real_handshake_authentication: "unverified (test-only fake
-     listener; Engineer 1 core/client integration)"`
+     listener; no real core or client)"`
    - `fake_listener.note: "test-only AF_UNIX accept loop as the core role;
      not Hearth core; does not implement handshake or IPC protocol"`
 
@@ -474,7 +505,7 @@ were integrated. For those, see the section above.
 - **Actual agent products:** not verified. The MCP sessions come from the test
   client, not from a real agent program with its own tools and privileges.
 - **Real host OS accounts:** not verified. No host accounts were created and
-  no `sudo`/`su`/user provisioning was used; only one normal login user exists
+  no `sudo`/`su`/user provisioning was used; there is only one normal login user
   on this host. The verification above uses the contract's permitted
   equivalent isolated namespace, not provisioned host accounts. A production
   separated deployment still requires an administrator to create core, owner,

@@ -17,7 +17,7 @@ def lacking() -> str:
     """What the host lacks, or an empty string."""
     missing = [name for name in ("newuidmap", "newgidmap") if shutil.which(name) is None]
     user = {str(os.getuid()), pwd.getpwuid(os.getuid()).pw_name}
-    for path, count in (("/etc/subuid", 4), ("/etc/subgid", 6)):
+    for path, count in (("/etc/subuid", 8), ("/etc/subgid", 10)):
         try:
             ranges = [line.split(":") for line in Path(path).read_text().splitlines()]
         except OSError:

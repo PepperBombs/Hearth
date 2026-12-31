@@ -65,7 +65,7 @@ def _parser() -> argparse.ArgumentParser:
         "--role",
         choices=env.ROLE_CHOICES,
         required=True,
-        help="identity: core, owner, agent-a or agent-b (agent aliases agent-a)",
+        help="one identity of the layout (agent aliases agent-a)",
     )
     show_env.add_argument("--agent-name", default=None)
 
@@ -88,16 +88,20 @@ def _parser() -> argparse.ArgumentParser:
 
     run_role = commands.add_parser(
         "run-role",
-        help="run a command as core, owner, agent-a or agent-b in the layout's isolation mode",
+        help="run a command as one identity in the layout's isolation mode",
     )
     run_role.add_argument("--root", required=True)
     run_role.add_argument(
         "--role",
         choices=env.ROLE_CHOICES,
         required=True,
-        help="identity: core, owner, agent-a or agent-b (agent aliases agent-a)",
+        help="one identity of the layout (agent aliases agent-a)",
     )
     run_role.add_argument("--agent-name", default=None)
+    for sub in (serve, run_role):
+        sub.add_argument(
+            "--parent", type=int, metavar="PID", help="end when this parent process does"
+        )
     run_role.add_argument("command", nargs=argparse.REMAINDER)
     return parser
 
@@ -110,6 +114,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     try:
+        if getattr(args, "parent", None) is not None:
+            env.end_with_parent(args.parent)
         if args.subcommand == "preflight":
             _print_json(env.preflight())
             return 0

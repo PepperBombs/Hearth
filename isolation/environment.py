@@ -1,11 +1,11 @@
 """Unprivileged local isolation environment for Hearth 1.5 synthetic verification.
 
 This module implements the permission layout from the Hearth 1.5 IPC contract
-version 1 (see docs/ISOLATION_ENV.md). It does not implement the Hearth core or
-the IPC protocol. Separated verification uses an unprivileged Linux user
-namespace with subordinate UID/GID mappings, so core, owner, agent-a and
-agent-b run as distinct effective kernel UIDs on this host without sudo or
-host changes.
+version 1 (see docs/ISOLATION_ENV.md), and the identities of Ember and of the local
+model server. It does not implement the Hearth core or the IPC protocol. Separated
+verification uses an unprivileged Linux user namespace with subordinate UID/GID
+mappings, so all roles run as distinct effective kernel UIDs on this host without
+sudo or host changes.
 
 Only synthetic data and a test-only fake listener are created here.
 """
@@ -34,11 +34,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-FORMAT = "hearth-isolation/2"
+FORMAT = "hearth-isolation/3"
+OLD_FORMATS = ("hearth-isolation/1", "hearth-isolation/2")
 
-# Hearth 1.5 IPC contract version 1 (工程師1号 / coordinator message).
+# Hearth 1.5 IPC contract version 1.
 SOCKET_OWNER_REL = "runtime/owner/owner.sock"
 SOCKET_AGENT_REL = "runtime/agent/agent.sock"
+# Ember and the model server listen themselves, each for one other role.
+SOCKET_EMBER_REL = "runtime/ember/ember.sock"
+SOCKET_INFERENCE_REL = "runtime/inference/inference.sock"
 PROTOCOL_VERSION = 1
 MAX_FRAME_BYTES = 1024 * 1024
 
@@ -46,6 +50,7 @@ OWNER_TOKEN = "hearth_owner_synthetic_fixture_only"
 AGENT_TOKENS = {
     "agent-a": "hearth_agent_synthetic_fixture_only_agent_a",
     "agent-b": "hearth_agent_synthetic_fixture_only_agent_b",
+    "ember": "hearth_agent_synthetic_fixture_only_ember",
 }
 AGENT_TOKEN = AGENT_TOKENS["agent-a"]  # backward-compatible name for agent-a
 DB_MARKER = "hearth synthetic fixture; not a Hearth database"
@@ -58,27 +63,36 @@ STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 DESTROY_WAIT_SECONDS = 5.0
 
 # In the namespace, inner 0 maps the invoking user and acts only as the trusted
-# bootstrap/supervisor (equivalent to a host administrator). The four identities
+# bootstrap/supervisor (equivalent to a host administrator). The identities
 # have distinct UIDs and primary GIDs. Channel groups are separate groups used
-# only for socket/directory access grants.
-ROLES = ("core", "owner", "agent-a", "agent-b")
-AGENTS = ("agent-a", "agent-b")
+# only for socket/directory access grants. The web gateway runs as the owner.
+ROLES = ("core", "owner", "agent-a", "agent-b", "ember", "inference")
+AGENTS = ("agent-a", "agent-b", "ember")  # those with a credential for the agent channel
 AGENT_NAME = AGENTS[0]  # backward-compatible default agent name
 ROLE_ALIASES = {"agent": "agent-a"}
 ROLE_CHOICES = (*ROLES, "agent")
-ROLE_ID = {"core": 1, "owner": 2, "agent-a": 3, "agent-b": 4}
-ROLE_GID = {"core": 1, "owner": 2, "agent-a": 3, "agent-b": 4}
-CHANNEL_GID = {"owner": 5, "agent": 6}
-CHANNEL_NAMES = ("owner", "agent")
-# Supplementary groups only; each identity's primary GID is ROLE_GID[role].
+ROLE_ID = {"core": 1, "owner": 2, "agent-a": 3, "agent-b": 4, "ember": 7, "inference": 8}
+ROLE_GID = {"core": 1, "owner": 2, "agent-a": 3, "agent-b": 4, "ember": 7, "inference": 8}
+CHANNEL_GID = {"owner": 5, "agent": 6, "ember": 9, "inference": 10}
+CHANNEL_NAMES = ("owner", "agent", "ember", "inference")
+# Supplementary groups only; each identity's primary GID is ROLE_GID[role]. The groups
+# of the last two channels hold only who connects: the listener gives its socket the
+# group through a set-group-id directory.
 ROLE_GROUPS = {
     "core": [CHANNEL_GID["owner"], CHANNEL_GID["agent"]],
-    "owner": [CHANNEL_GID["owner"]],
+    "owner": [CHANNEL_GID["owner"], CHANNEL_GID["ember"]],
     "agent-a": [CHANNEL_GID["agent"]],
     "agent-b": [CHANNEL_GID["agent"]],
+    "ember": [CHANNEL_GID["agent"], CHANNEL_GID["inference"]],
+    "inference": [],
 }
 MIN_UID_IDS = max(ROLE_ID.values())
 MIN_GID_IDS = max([*ROLE_GID.values(), *CHANNEL_GID.values()])
+
+# Who listens where while the layout is verified.
+FAKE_LISTENERS = (
+    ("core", ("owner", "agent")), ("ember", ("ember",)), ("inference", ("inference",)),
+)
 
 SINGLE_USER_MODE = "single-user"
 USERNS_MODE = "userns-separated"
@@ -87,17 +101,23 @@ USERNS_MODE = "userns-separated"
 # What ``verify-separation`` has to have seen before it may say "verified". These are
 # literals on purpose, and must not be derived from the constants above, which the
 # layout is built from: a check that was lost or weakened must be noticed.
-IDENTITY_CHECK = "four_distinct_identities_and_separate_channel_groups"
+IDENTITY_CHECK = "six_distinct_identities_and_separate_channel_groups"
 REQUIRED_LAYOUT_CHECKS: dict[str, dict[str, Any]] = {
     IDENTITY_CHECK: {
-        "inner_roles": {"core": 1, "owner": 2, "agent-a": 3, "agent-b": 4},
-        "inner_primary_gids": {"core": 1, "owner": 2, "agent-a": 3, "agent-b": 4},
-        "channel_gids": {"owner": 5, "agent": 6},
+        "inner_roles": {
+            "core": 1, "owner": 2, "agent-a": 3, "agent-b": 4, "ember": 7, "inference": 8,
+        },
+        "inner_primary_gids": {
+            "core": 1, "owner": 2, "agent-a": 3, "agent-b": 4, "ember": 7, "inference": 8,
+        },
+        "channel_gids": {"owner": 5, "agent": 6, "ember": 9, "inference": 10},
         "supplementary_groups": {
             "core": [5, 6],
-            "owner": [5],
+            "owner": [5, 9],
             "agent-a": [6],
             "agent-b": [6],
+            "ember": [6, 10],
+            "inference": [],
         },
     },
     "root": {"kind": "dir", "uid": 0, "gid": 0, "mode": 0o711},
@@ -115,6 +135,14 @@ REQUIRED_LAYOUT_CHECKS: dict[str, dict[str, Any]] = {
     "agent_b_credential": {"kind": "file", "uid": 4, "gid": 4, "mode": 0o600},
     "owner_socket": {"kind": "socket", "uid": 1, "gid": 5, "mode": 0o660},
     "agent_socket": {"kind": "socket", "uid": 1, "gid": 6, "mode": 0o660},
+    "gateway_state_dir": {"kind": "dir", "uid": 2, "gid": 2, "mode": 0o700},
+    "ember_dir": {"kind": "dir", "uid": 7, "gid": 7, "mode": 0o700},
+    "ember_credential": {"kind": "file", "uid": 7, "gid": 7, "mode": 0o600},
+    "ember_state_dir": {"kind": "dir", "uid": 7, "gid": 7, "mode": 0o700},
+    "runtime_ember_dir": {"kind": "dir", "uid": 7, "gid": 9, "mode": 0o2750},
+    "runtime_inference_dir": {"kind": "dir", "uid": 8, "gid": 10, "mode": 0o2750},
+    "ember_socket": {"kind": "socket", "uid": 7, "gid": 9, "mode": 0o660},
+    "inference_socket": {"kind": "socket", "uid": 8, "gid": 10, "mode": 0o660},
 }
 REQUIRED_PROBES: dict[str, dict[str, str]] = {
     "core": {
@@ -126,11 +154,14 @@ REQUIRED_PROBES: dict[str, dict[str, str]] = {
         "core_reads_agent_a_credential": "denied",
         "core_reads_agent_b_credential": "denied",
         "core_writes_data_dir": "allowed",
+        "core_reads_ember_credential": "denied",
+        "core_connects_ember_socket": "denied",
+        "core_connects_inference_socket": "denied",
     },
     "owner": {
         "owner_effective_inner_uid": "2",
         "owner_effective_primary_gid": "2",
-        "owner_effective_supplementary_groups": "[5]",
+        "owner_effective_supplementary_groups": "[5, 9]",
         "owner_reads_own_credential": "allowed",
         "owner_connects_owner_socket_positive_control": "allowed",
         "owner_connects_agent_socket": "denied",
@@ -140,6 +171,10 @@ REQUIRED_PROBES: dict[str, dict[str, str]] = {
         "owner_lists_agent_a_dir": "denied",
         "owner_reads_agent_b_credential": "denied",
         "owner_lists_agent_b_dir": "denied",
+        "owner_reads_ember_credential": "denied",
+        "owner_lists_ember_state_dir": "denied",
+        "owner_connects_ember_socket_positive_control": "allowed",
+        "owner_connects_inference_socket": "denied",
     },
     **{
         role: {
@@ -159,8 +194,48 @@ REQUIRED_PROBES: dict[str, dict[str, str]] = {
             f"{prefix}_writes_own_dir": "allowed",
             f"{prefix}_cannot_create_in_agents_root": "denied",
             f"{prefix}_cannot_rename_other_agent_dir": "denied",
+            f"{prefix}_reads_ember_credential": "denied",
+            f"{prefix}_lists_ember_state_dir": "denied",
+            f"{prefix}_connects_ember_socket": "denied",
+            f"{prefix}_connects_inference_socket": "denied",
         }
         for role, prefix, number in (("agent-a", "agent_a", "3"), ("agent-b", "agent_b", "4"))
+    },
+    "ember": {
+        "ember_effective_inner_uid": "7",
+        "ember_effective_primary_gid": "7",
+        "ember_effective_supplementary_groups": "[6, 10]",
+        "ember_reads_own_credential": "allowed",
+        "ember_writes_own_state_dir": "allowed",
+        "ember_connects_agent_socket_positive_control": "allowed",
+        "ember_connects_inference_socket_positive_control": "allowed",
+        "ember_connects_owner_socket": "denied",
+        "ember_reads_database": "denied",
+        "ember_lists_data_dir": "denied",
+        "ember_reads_owner_credential": "denied",
+        "ember_lists_owner_dir": "denied",
+        "ember_lists_gateway_state_dir": "denied",
+        "ember_reads_agent_a_credential": "denied",
+        "ember_reads_agent_b_credential": "denied",
+        "ember_lists_root_dir": "denied",
+    },
+    "inference": {
+        "inference_effective_inner_uid": "8",
+        "inference_effective_primary_gid": "8",
+        "inference_effective_supplementary_groups": "[]",
+        "inference_connects_inference_socket_positive_control": "allowed",
+        "inference_connects_owner_socket": "denied",
+        "inference_connects_agent_socket": "denied",
+        "inference_connects_ember_socket": "denied",
+        "inference_reads_database": "denied",
+        "inference_lists_data_dir": "denied",
+        "inference_reads_owner_credential": "denied",
+        "inference_lists_gateway_state_dir": "denied",
+        "inference_reads_agent_a_credential": "denied",
+        "inference_reads_agent_b_credential": "denied",
+        "inference_reads_ember_credential": "denied",
+        "inference_lists_ember_state_dir": "denied",
+        "inference_lists_root_dir": "denied",
     },
 }
 
@@ -367,6 +442,13 @@ def _set_pdeathsig(sig: int = signal.SIGKILL) -> None:
         raise OSError(err, os.strerror(err))
 
 
+def end_with_parent(parent: int) -> None:
+    """Get killed when ``parent``, which started this process, ends in any way."""
+    _set_pdeathsig(signal.SIGKILL)
+    if os.getppid() != parent:
+        raise IsolationError("the process that started this one is gone")
+
+
 def _refuse_new_privileges() -> None:
     """No set-uid or file-capability program can raise this process any more."""
     libc = ctypes.CDLL(None, use_errno=True)
@@ -560,7 +642,9 @@ def _run_in_user_namespace(
                 )
         if on_started is not None:
             on_started(pid)
-        os.write(go_w, b"G")
+        # Whoever learned the pid may have ended it already, which its status then tells.
+        with contextlib.suppress(BrokenPipeError):
+            os.write(go_w, b"G")
         os.close(go_w)
         status = _waitpid(pid)
         payload = _read_all(res_r)
@@ -705,6 +789,10 @@ def prepare_single_user(root_value: str | os.PathLike[str]) -> dict[str, Any]:
         "runtime_dir": str(root / "runtime"),
         "owner_socket": str(root / SOCKET_OWNER_REL),
         "agent_socket": str(root / SOCKET_AGENT_REL),
+        "ember_socket": str(root / SOCKET_EMBER_REL),
+        "inference_socket": str(root / SOCKET_INFERENCE_REL),
+        "gateway_state_dir": str(root / "owner" / "web"),
+        "ember_state_dir": str(root / "agents" / "ember" / "state"),
         "owner_dir": str(root / "owner"),
         "owner_credential": str(root / "owner" / "credential"),
         "agents_root": str(root / "agents"),
@@ -733,9 +821,13 @@ def prepare_single_user(root_value: str | os.PathLike[str]) -> dict[str, Any]:
         ("runtime", 0o700),
         ("runtime/owner", 0o700),
         ("runtime/agent", 0o700),
+        ("runtime/ember", 0o700),
+        ("runtime/inference", 0o700),
         ("owner", 0o700),
+        ("owner/web", 0o700),
         ("agents", 0o700),
     ] + [("agents/" + name, 0o700) for name in AGENTS]
+    relative_dirs.append(("agents/ember/state", 0o700))
     for relative, mode in relative_dirs:
         path = root / relative
         os.mkdir(path, mode)
@@ -805,6 +897,10 @@ def _prepare_userns_layout_in_namespace(root: Path) -> dict[str, Any]:
         "runtime_dir": str(root / "runtime"),
         "owner_socket": str(root / SOCKET_OWNER_REL),
         "agent_socket": str(root / SOCKET_AGENT_REL),
+        "ember_socket": str(root / SOCKET_EMBER_REL),
+        "inference_socket": str(root / SOCKET_INFERENCE_REL),
+        "gateway_state_dir": str(root / "owner" / "web"),
+        "ember_state_dir": str(root / "agents" / "ember" / "state"),
         "owner_dir": str(root / "owner"),
         "owner_credential": str(root / "owner" / "credential"),
         "agents_root": str(root / "agents"),
@@ -843,7 +939,11 @@ def _prepare_userns_layout_in_namespace(root: Path) -> dict[str, Any]:
     _mkdir_owned(root / "runtime", core_uid, core_gid, 0o711)
     _mkdir_owned(root / "runtime" / "owner", core_uid, owner_channel_gid, 0o750)
     _mkdir_owned(root / "runtime" / "agent", core_uid, agent_channel_gid, 0o750)
+    for name in ("ember", "inference"):
+        # Files made here get the channel's group, though the listener is not in it.
+        _mkdir_owned(root / "runtime" / name, ROLE_ID[name], CHANNEL_GID[name], 0o2750)
     _mkdir_owned(root / "owner", owner_uid, owner_gid, 0o700)
+    _mkdir_owned(root / "owner" / "web", owner_uid, owner_gid, 0o700)
     _write_file_owned(
         root / "owner" / "credential", owner_uid, owner_gid, 0o600, OWNER_TOKEN + "\n"
     )
@@ -859,6 +959,7 @@ def _prepare_userns_layout_in_namespace(root: Path) -> dict[str, Any]:
             0o600,
             AGENT_TOKENS[name] + "\n",
         )
+    _mkdir_owned(root / "agents" / "ember" / "state", ROLE_ID["ember"], ROLE_GID["ember"], 0o700)
     _write_manifest(root, manifest, 0, 0)
     return manifest
 
@@ -907,9 +1008,9 @@ def _load_manifest(root_value: str | os.PathLike[str]) -> dict[str, Any]:
     except json.JSONDecodeError as exc:
         raise IsolationError(f"invalid isolation manifest {manifest_path}: {exc}") from None
     if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
-        if isinstance(manifest, dict) and manifest.get("format") == "hearth-isolation/1":
+        if isinstance(manifest, dict) and manifest.get("format") in OLD_FORMATS:
             raise IsolationError(
-                "layout uses the old hearth-isolation/1 format; destroy and "
+                f"layout uses the old {manifest['format']} format; destroy and "
                 f"recreate it with the current tool: {manifest_path}"
             )
         raise IsolationError(f"unsupported isolation manifest format: {manifest_path}")
@@ -1031,10 +1132,22 @@ def _probe_role(role: str, manifest: dict[str, Any]) -> list[dict[str, Any]]:
             actual, err = "denied", exc.errno
         checks.append(_check(name, "allowed" if allowed else "denied", actual, err))
 
-    if role in AGENTS:
-        prefix = role.replace("-", "_")
+    def expect_create(name: str, directory: str, allowed: bool) -> None:
+        probe_file = Path(directory) / f"{role}-probe.tmp"
+        try:
+            fd = os.open(probe_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+            os.close(fd)
+            os.unlink(probe_file)
+            actual, err = "allowed", None
+        except OSError as exc:
+            actual, err = "denied", exc.errno
+        checks.append(_check(name, "allowed" if allowed else "denied", actual, err))
+
+    prefix = role.replace("-", "_")
+    ember = paths["agents"]["ember"]
+    if role in ("agent-a", "agent-b"):
         own_agent = paths["agents"][role]
-        other_name = next(name for name in AGENTS if name != role)
+        other_name = "agent-b" if role == "agent-a" else "agent-a"
         other_agent = paths["agents"][other_name]
         expect_open(f"{prefix}_reads_own_credential", own_agent["credential"], True)
         expect_open(
@@ -1091,6 +1204,10 @@ def _probe_role(role: str, manifest: dict[str, Any]) -> list[dict[str, Any]]:
         checks.append(
             _check(f"{prefix}_cannot_rename_other_agent_dir", "denied", actual, err)
         )
+        expect_open(f"{prefix}_reads_ember_credential", ember["credential"], False)
+        expect_listdir(f"{prefix}_lists_ember_state_dir", paths["ember_state_dir"], False)
+        expect_connect(f"{prefix}_connects_ember_socket", paths["ember_socket"], False)
+        expect_connect(f"{prefix}_connects_inference_socket", paths["inference_socket"], False)
     elif role == "owner":
         expect_open("owner_reads_own_credential", paths["owner_credential"], True)
         expect_connect("owner_connects_owner_socket_positive_control", paths["owner_socket"], True)
@@ -1109,6 +1226,10 @@ def _probe_role(role: str, manifest: dict[str, Any]) -> list[dict[str, Any]]:
             False,
         )
         expect_listdir("owner_lists_agent_b_dir", paths["agents"]["agent-b"]["dir"], False)
+        expect_open("owner_reads_ember_credential", ember["credential"], False)
+        expect_listdir("owner_lists_ember_state_dir", paths["ember_state_dir"], False)
+        expect_connect("owner_connects_ember_socket_positive_control", paths["ember_socket"], True)
+        expect_connect("owner_connects_inference_socket", paths["inference_socket"], False)
     elif role == "core":
         expect_open("core_reads_database", paths["database"], True)
         expect_open("core_reads_owner_credential", paths["owner_credential"], False)
@@ -1133,6 +1254,35 @@ def _probe_role(role: str, manifest: dict[str, Any]) -> list[dict[str, Any]]:
         except OSError as exc:
             actual, err = "denied", exc.errno
         checks.append(_check("core_writes_data_dir", "allowed", actual, err))
+        expect_open("core_reads_ember_credential", ember["credential"], False)
+        expect_connect("core_connects_ember_socket", paths["ember_socket"], False)
+        expect_connect("core_connects_inference_socket", paths["inference_socket"], False)
+    elif role in ("ember", "inference"):
+        if role == "ember":
+            expect_open("ember_reads_own_credential", ember["credential"], True)
+            expect_create("ember_writes_own_state_dir", paths["ember_state_dir"], True)
+            expect_connect(
+                "ember_connects_agent_socket_positive_control", paths["agent_socket"], True
+            )
+            expect_listdir("ember_lists_owner_dir", paths["owner_dir"], False)
+        else:
+            expect_connect("inference_connects_agent_socket", paths["agent_socket"], False)
+            expect_connect("inference_connects_ember_socket", paths["ember_socket"], False)
+            expect_open("inference_reads_ember_credential", ember["credential"], False)
+            expect_listdir("inference_lists_ember_state_dir", paths["ember_state_dir"], False)
+        expect_connect(
+            f"{prefix}_connects_inference_socket_positive_control", paths["inference_socket"], True
+        )
+        expect_connect(f"{prefix}_connects_owner_socket", paths["owner_socket"], False)
+        expect_open(f"{prefix}_reads_database", paths["database"], False)
+        expect_listdir(f"{prefix}_lists_data_dir", paths["data_dir"], False)
+        expect_open(f"{prefix}_reads_owner_credential", paths["owner_credential"], False)
+        expect_listdir(f"{prefix}_lists_gateway_state_dir", paths["gateway_state_dir"], False)
+        for other, short in (("agent-a", "agent_a"), ("agent-b", "agent_b")):
+            expect_open(
+                f"{prefix}_reads_{short}_credential", paths["agents"][other]["credential"], False
+            )
+        expect_listdir(f"{prefix}_lists_root_dir", paths["root"], False)
     else:
         raise IsolationError(f"unknown role: {role}")
     return checks
@@ -1210,32 +1360,31 @@ def _run_probe(role: str, manifest: dict[str, Any]) -> list[dict[str, Any]]:
     return checks
 
 
-def _listener_loop(manifest: dict[str, Any], ready_fd: int, stop_fd: int) -> None:
+def _listener_loop(
+    role: str, channels: tuple[str, ...], manifest: dict[str, Any], ready_fd: int, stop_fd: int
+) -> None:
     """Test-only fake listener: accepts connections; it is not Hearth core.
 
-    It binds the two contract paths as the core role with the separated socket
-    ownership and modes (0660, core owner, channel group), reports readiness,
-    then accepts and closes connections until the stop pipe closes.
+    It binds its channels' paths as the role that serves them, with the separated
+    socket ownership and modes (0660, channel group), reports readiness, then
+    accepts and closes connections until the stop pipe closes.
     """
     _set_pdeathsig(signal.SIGKILL)
-    _drop_privileges("core", manifest)
+    _drop_privileges(role, manifest)
     sockets: list[socket.socket] = []
     stats: dict[str, dict[str, int]] = {}
     try:
-        channel_paths = (
-            ("owner", manifest["owner_socket"]),
-            ("agent", manifest["agent_socket"]),
-        )
-        for channel, path in channel_paths:
+        for channel in channels:
+            path = manifest[f"{channel}_socket"]
             if os.path.lexists(path):
                 os.unlink(path)
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             sock.bind(path)
             os.chmod(path, 0o660)
-            target_gid = int(manifest["channel_groups"][channel]["gid"])
-            # The core role carries both channel groups as supplementary groups
-            # so it may set the socket group without CAP_CHOWN.
-            os.chown(path, -1, target_gid)
+            if role == "core":
+                # The core role carries both channel groups as supplementary groups
+                # so it may set the socket group without CAP_CHOWN.
+                os.chown(path, -1, int(manifest["channel_groups"][channel]["gid"]))
             sock.listen(16)
             sock.setblocking(False)
             sockets.append(sock)
@@ -1277,7 +1426,9 @@ def _listener_loop(manifest: dict[str, Any], ready_fd: int, stop_fd: int) -> Non
                 pass
 
 
-def _start_fake_listener(manifest: dict[str, Any]) -> tuple[int, int, dict[str, Any]]:
+def _start_fake_listener(
+    role: str, channels: tuple[str, ...], manifest: dict[str, Any]
+) -> tuple[int, int, dict[str, Any]]:
     ready_r, ready_w = os.pipe()
     stop_r, stop_w = os.pipe()
     sys.stdout.flush()
@@ -1287,7 +1438,7 @@ def _start_fake_listener(manifest: dict[str, Any]) -> tuple[int, int, dict[str, 
         try:
             os.close(ready_r)
             os.close(stop_w)
-            _listener_loop(manifest, ready_w, stop_r)
+            _listener_loop(role, channels, manifest, ready_w, stop_r)
             os._exit(0)
         except BaseException as exc:  # noqa: BLE001
             try:
@@ -1411,7 +1562,7 @@ def _found(name: str, pinned: dict[str, Any], actual: dict[str, Any]) -> bool:
     outer_uids = list(actual["outer_uids"].values())
     outer_gids = [*actual["outer_gids"].values()]
     outer_gids += [group["outer_gid"] for group in actual["channel_groups"].values()]
-    return len(set(outer_uids)) == len(outer_uids) == 4 and len(set(outer_gids)) == 6
+    return len(set(outer_uids)) == len(outer_uids) == 6 and len(set(outer_gids)) == 10
 
 
 def _wrong_answers(probes: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
@@ -1434,16 +1585,19 @@ def _wrong_answers(probes: dict[str, list[dict[str, Any]]]) -> list[dict[str, An
 def _verify_layout_in_supervisor(root: Path, keep: bool) -> dict[str, Any]:
     manifest = _prepare_userns_layout_in_namespace(root)
     layout_checks: list[dict[str, Any]] = []
-    listener: tuple[int, int, dict[str, Any]] | None = None
+    listeners: list[tuple[int, int]] = []
+    listener_sockets: dict[str, Any] = {}
     probe_results: dict[str, list[dict[str, Any]]] = {}
     cleanup: dict[str, Any] = {"removed": False}
     fake_listener_note = (
-        "test-only AF_UNIX accept loop as the core role; not Hearth core; "
+        "test-only AF_UNIX accept loops as core, ember and inference; not Hearth core; "
         "does not implement handshake or IPC protocol"
     )
     try:
-        listener_pid, listener_stop, listener_info = _start_fake_listener(manifest)
-        listener = (listener_pid, listener_stop, listener_info)
+        for role, channels in FAKE_LISTENERS:
+            pid, stop, info = _start_fake_listener(role, channels, manifest)
+            listeners.append((pid, stop))
+            listener_sockets |= info["sockets"]
 
         core_uid = ROLE_ID["core"]
         core_gid = ROLE_GID["core"]
@@ -1531,13 +1685,30 @@ def _verify_layout_in_supervisor(root: Path, keep: bool) -> dict[str, Any]:
                 agent_channel_gid,
                 0o660,
             ),
+            _layout_check(
+                "gateway_state_dir", manifest["gateway_state_dir"], "dir",
+                owner_uid, owner_gid, 0o700,
+            ),
         ]
+        ember_uid, ember_gid = ROLE_ID["ember"], ROLE_GID["ember"]
+        for name, path, kind, mode in (
+            ("ember_dir", agents["ember"]["dir"], "dir", 0o700),
+            ("ember_credential", agents["ember"]["credential"], "file", 0o600),
+            ("ember_state_dir", manifest["ember_state_dir"], "dir", 0o700),
+        ):
+            layout_checks.append(_layout_check(name, path, kind, ember_uid, ember_gid, mode))
+        for name in ("ember", "inference"):
+            uid, gid, path = ROLE_ID[name], CHANNEL_GID[name], manifest[f"{name}_socket"]
+            directory = str(Path(path).parent)
+            layout_checks += [
+                _layout_check(f"runtime_{name}_dir", directory, "dir", uid, gid, 0o2750),
+                _layout_check(f"{name}_socket", path, "socket", uid, gid, 0o660),
+            ]
         for role in ROLES:
             probe_results[role] = _run_probe(role, manifest)
     except BaseException as exc:  # noqa: BLE001
-        if listener is not None:
-            _stop_fake_listener(listener[0], listener[1])
-            listener = None
+        while listeners:
+            _stop_fake_listener(*listeners.pop())
         if not keep:
             try:
                 shutil.rmtree(root)
@@ -1555,13 +1726,13 @@ def _verify_layout_in_supervisor(root: Path, keep: bool) -> dict[str, Any]:
             "scope": {
                 "layout_and_connection_probes": "failed",
                 "real_handshake_authentication": (
-                    "unverified (test-only fake listener; Engineer 1 core/client integration)"
+                    "unverified (test-only fake listener; no real core or client)"
                 ),
             },
             "fake_listener": {"note": fake_listener_note},
         }
-    _stop_fake_listener(listener[0], listener[1])
-    listener = None
+    while listeners:
+        _stop_fake_listener(*listeners.pop())
 
     mapping = {
         "uid_map": manifest["uid_map"],
@@ -1595,11 +1766,7 @@ def _verify_layout_in_supervisor(root: Path, keep: bool) -> dict[str, Any]:
         and len(channel_outer_gids) == len(CHANNEL_NAMES)
         and channel_inner_gids.isdisjoint(identity_inner_gids)
         and channel_outer_gids.isdisjoint(identity_outer_gids)
-        and mapping["supplementary_groups"]["core"]
-        == [CHANNEL_GID["owner"], CHANNEL_GID["agent"]]
-        and mapping["supplementary_groups"]["owner"] == [CHANNEL_GID["owner"]]
-        and mapping["supplementary_groups"]["agent-a"] == [CHANNEL_GID["agent"]]
-        and mapping["supplementary_groups"]["agent-b"] == [CHANNEL_GID["agent"]]
+        and mapping["supplementary_groups"] == ROLE_GROUPS
     )
     layout_checks.insert(
         0,
@@ -1613,8 +1780,8 @@ def _verify_layout_in_supervisor(root: Path, keep: bool) -> dict[str, Any]:
                 "supplementary_groups": {role: list(ROLE_GROUPS[role]) for role in ROLES},
             },
             "note": (
-                "four distinct identity UIDs and primary GIDs; separate owner/agent "
-                "channel groups; each agent only in the agent channel group"
+                "six distinct identity UIDs and primary GIDs; one group for each channel; "
+                "only the owner may reach Ember, and only Ember the model server"
             ),
             "actual": mapping,
         },
@@ -1635,7 +1802,7 @@ def _verify_layout_in_supervisor(root: Path, keep: bool) -> dict[str, Any]:
         "scope": {
             "layout_and_connection_probes": "verified" if not failed else "failed",
             "real_handshake_authentication": (
-                "unverified (test-only fake listener; Engineer 1 core/client integration)"
+                "unverified (test-only fake listener; no real core or client)"
             ),
         },
         "layout_checks": layout_checks,
@@ -1643,10 +1810,10 @@ def _verify_layout_in_supervisor(root: Path, keep: bool) -> dict[str, Any]:
         "failed_checks": failed,
         "fake_listener": {
             "note": fake_listener_note,
-            "role": "core",
+            "roles": [role for role, _ in FAKE_LISTENERS],
             "scope": "layout and socket-connect probes only",
             "real_handshake_authentication": "unverified (not implemented by fake listener)",
-            "sockets": listener_info.get("sockets", {}),
+            "sockets": listener_sockets,
             "stopped_cleanly": True,
         },
         "cleanup": cleanup,
@@ -1750,7 +1917,7 @@ def verify_separation_single_user(root_value: str | os.PathLike[str]) -> dict[st
         "isolation": "not isolated (shared UID)",
         "root": str(root),
         "reason": (
-            "single-user/shared-UID layout runs core, owner, agent-a and agent-b "
+            "single-user/shared-UID layout runs every role "
             "under the same OS UID; shared-UID mode must be reported as unverified "
             "and not isolated, and never counted as passing identity separation. "
             "Use --mode userns-separated on a host with unprivileged user namespaces "
@@ -1978,12 +2145,19 @@ def run_role(
             on_started(pid)
 
     wrapper = os.getpid()
-    with layout_lock(root):
-        result, meta = _run_in_user_namespace(
-            lambda: os._exit(_run_in_own_pid_namespace(execute, wrapper)),
-            on_started=started,
-            host=host,
-        )
+    # A caller that lives on must get its own reactions back, and not go on signalling
+    # a pid that may by then belong to somebody else.
+    before = {number: signal.getsignal(number) for number in STOP_SIGNALS}
+    try:
+        with layout_lock(root):
+            result, meta = _run_in_user_namespace(
+                lambda: os._exit(_run_in_own_pid_namespace(execute, wrapper)),
+                on_started=started,
+                host=host,
+            )
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
     if result and "namespace_error" in result:
         raise IsolationError(result["namespace_error"])
     return int(meta.get("exit_code", 1))

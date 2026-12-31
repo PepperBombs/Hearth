@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- The server sends the full policy as a header. This repeats what a page may set for itself. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#FFFFFF">
+<meta name="color-scheme" content="light dark">
+<title>Hearth</title>
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/app.css">
+<link rel="stylesheet" href="assets/app-extra.css">
+</head>
+<body>
+<p id="fixture" class="fixture" role="note" hidden><b>Fake data</b> All made up. No model is answering.</p>
+<div id="app">
+  <nav class="side" id="side" aria-label="Main navigation"></nav>
+  <main class="page" id="page">
+    <div class="notice" id="notice" role="status" hidden></div>
+    <div class="view" id="view"></div>
+    <nav class="pill" id="pill" aria-label="Bottom navigation"></nav>
+  </main>
+  <button class="scrim" id="scrim" aria-label="Close menu" hidden></button>
+</div>
+<dialog id="sheet"></dialog>
+<div id="live" class="sr" aria-live="polite"></div>
+<script type="module" src="assets/js/main.js"></script>
+</body>
+</html>

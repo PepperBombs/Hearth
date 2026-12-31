@@ -27,7 +27,12 @@ PROGRAMS = {
     "hearth-core": "hearth.core_cli",
     "hearth-owner": "hearth.owner_cli",
     "hearth-mcp": "hearth.mcp_server",
+    "hearth-web": "hearth.web.cli",
+    "hearth-ember": "hearth.ember.cli",
+    "hearth-inference": "hearth.ember.inference_cli",
 }
+WEB_IGNORED = ("tests", "tools", "demo")  # next to the front end, but no part of it
+DEPENDENCIES = ("mcp", "jsonschema", "uvicorn")
 READY_LINE = b"hearth-core: ready\n"
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "hearth"
 
@@ -171,7 +176,7 @@ def _in_namespace(
 def _runtime_distributions() -> list[str]:
     """Hearth's installed dependencies, without development tools."""
     found: dict[str, None] = {}
-    waiting = ["mcp", "jsonschema"]
+    waiting = list(DEPENDENCIES)
     while waiting:
         name = waiting.pop()
         if name in found:
@@ -179,7 +184,7 @@ def _runtime_distributions() -> list[str]:
         try:
             requirements = importlib.metadata.requires(name) or []
         except importlib.metadata.PackageNotFoundError:
-            if name in ("mcp", "jsonschema"):
+            if name in DEPENDENCIES:
                 raise env.IsolationError(f"{name} is not installed") from None
             continue  # an optional dependency, or one for another platform
         found[name] = None
@@ -192,15 +197,41 @@ def _runtime_distributions() -> list[str]:
     return sorted(found)
 
 
+def refresh(root_value: str | os.PathLike[str], web: Path | None = None) -> None:
+    """Install the present program, and the front end's files, in a bootstrapped layout.
+
+    The data stays. No role may be running.
+    """
+    root, _ = _separated(root_value)
+    distributions = _runtime_distributions()
+
+    def replace() -> None:
+        fresh, old = root / "app.new", root / "app.old"
+        for leftover in (fresh, old):
+            shutil.rmtree(leftover, ignore_errors=True)
+        _copy_program(root, fresh, distributions, web)
+        if (root / "app").exists():
+            (root / "app").rename(old)
+        fresh.rename(root / "app")
+        shutil.rmtree(old, ignore_errors=True)
+
+    with env.layout_lock(root, exclusive=True):  # which finds a role that still runs
+        pass
+    _in_namespace(root, replace)
+
+
 def _install(root: Path, manifest: dict[str, Any], distributions: list[str]) -> None:
-    """Copy the program to ``<root>/app``: readable by every role, writable by none."""
+    _remove_fixtures(manifest)
+    _copy_program(root, root / "app", distributions, None)
+
+
+def _copy_program(root: Path, app: Path, distributions: list[str], web: Path | None) -> None:
+    """Make ``app``, later ``<root>/app``: readable by every role, writable by none."""
     interpreter = Path(os.path.realpath(sys.executable))
     env.check_root_ancestors(interpreter)
     if not interpreter.stat().st_mode & stat.S_IXOTH:
         raise env.IsolationError(f"{interpreter} cannot be executed by the mapped users")
-    _remove_fixtures(manifest)
-    app = root / "app"
-    library = app / "lib"
+    library, installed = app / "lib", str(root / "app" / "lib")
     (app / "bin").mkdir(parents=True)
     library.mkdir()
     shutil.copytree(SOURCE, library / "hearth", ignore=shutil.ignore_patterns("__pycache__"))
@@ -214,14 +245,29 @@ def _install(root: Path, manifest: dict[str, Any], distributions: list[str]) -> 
     for name, module in PROGRAMS.items():
         # -I ignores the environment and the current directory.
         (app / "bin" / name).write_text(
-            f"#!{interpreter} -IB\nimport sys\nsys.path.insert(0, {str(library)!r})\n"
+            f"#!{interpreter} -IB\nimport sys\nsys.path.insert(0, {installed!r})\n"
             f"from {module} import main\nsys.exit(main())\n",
             encoding="utf-8",
         )
+    if web is not None:
+        shutil.copytree(web, app / "web", ignore=_not_served(web))
     for directory, _, names in os.walk(app):
         os.chmod(directory, 0o755)
         for name in names:
-            os.chmod(Path(directory) / name, 0o755 if directory.endswith("/bin") else 0o644)
+            path = Path(directory) / name
+            if path.is_symlink():  # chmod would change whatever it leads to
+                raise env.IsolationError(f"{path} must not be a link")
+            os.chmod(path, 0o755 if directory.endswith("/bin") else 0o644)
+
+
+def _not_served(web: Path) -> Callable[[str, list[str]], set[str]]:
+    """Leave out links, which could lead anywhere, and what only lies beside the pages."""
+
+    def ignored(at: str, names: list[str]) -> set[str]:
+        links = {name for name in names if (Path(at) / name).is_symlink()}
+        return links | (set(WEB_IGNORED) if Path(at) == web else set())
+
+    return ignored
 
 
 def _remove_fixtures(manifest: dict[str, Any]) -> None:
