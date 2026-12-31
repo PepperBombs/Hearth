@@ -71,11 +71,46 @@ export async function open(browser, url, { size = [1440, 900], login = true, dar
   return { page, context, problems, calls, shot, csp: () => page.evaluate(() => window.cspHits) };
 }
 
+// STUB, tests only: holds the answers to one kind of request until the test lets them go, so the
+// order of the answers is the test's choice and nothing depends on time. The fixture has done
+// its work when `next()` resolves, unless `ask` is false: then the request never reaches it.
+export async function hold(page, method, path, { times = Infinity, ask = true } = {}) {
+  const ready = []; const wanted = []; let left = times; let seen = 0;
+  await page.evaluate(() => {
+    if (window.answers !== undefined) return;
+    const plain = Response.prototype.json; window.answers = 0;
+    Response.prototype.json = function json() { return plain.call(this).finally(() => setTimeout(() => { window.answers++; })); };
+  });
+  const matches = (url) => path.test(url.pathname + url.search);
+  const handler = async (route) => {
+    if (route.request().method() !== method || left <= 0) { await route.fallback(); return; }
+    left--; seen++;
+    const response = ask ? await route.fetch() : null;
+    const item = {
+      body: route.request().postDataJSON(),
+      // Resolves when the page has read the answer, also if it then ignores it.
+      async send(status, code) {
+        const before = await page.evaluate(() => window.answers);
+        await route.fulfill(status ? { status, json: { error: { code, message: 'x' } } } : { response }).catch(() => {});
+        await page.waitForFunction((n) => window.answers > n, before);
+      },
+    };
+    if (wanted.length) wanted.shift()(item); else ready.push(item);
+  };
+  await page.route(matches, handler);
+  return { next: () => (ready.length ? Promise.resolve(ready.shift()) : new Promise((ok) => { wanted.push(ok); })), count: () => seen, stop: () => page.unroute(matches, handler) };
+}
+
+// Until everything that slides or fades in has arrived.
+export const settled = (page) => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect.getComputedTiming().endTime < Infinity).map((a) => a.finished.catch(() => {}))));
+
 // What is cut off, wrapped, drawn over something else or too small to tap on the screen right now.
 export const layoutFaults = (page) => page.evaluate(() => {
   const out = []; const root = document.querySelector('#sheet[open]') || document; const phone = innerWidth < 760;
   const box = (e) => e.getBoundingClientRect(); const name = (e) => `“${(e.textContent || e.getAttribute('aria-label') || e.id).trim().slice(0, 40)}”`;
-  const seen = (e) => { const r = box(e); return r.width > 0 && r.height > 0 && !e.closest('[inert]') && getComputedStyle(e).visibility !== 'hidden'; };
+  const seen = (e) => { const r = box(e); return r.width > 0 && r.height > 0 && !e.closest('[inert]') && getComputedStyle(e).visibility !== 'hidden' && !e.closest('details:not([open]) > :not(summary)'); };
+  // Text that its own box scrolls, such as a long quote, is partly out of sight on purpose.
+  const scrolled = (e) => { const q = e.closest('.confirm-quote, .clip'); return q && q.scrollHeight > q.clientHeight + 1; };
   const all = (q, from = root) => [...from.querySelectorAll(q)].filter(seen);
   for (const e of all('button, a, input, select, textarea, summary')) {
     const r = box(e);
@@ -89,7 +124,7 @@ export const layoutFaults = (page) => page.evaluate(() => {
     const range = document.createRange(); range.selectNodeContents(e);
     if (e.matches('.btn, .tab, .badge, .pill a span') && new Set([...range.getClientRects()].filter((r) => r.width).map((r) => Math.round(r.top / 12))).size > 2) out.push(`${name(e)} wraps`);
   }
-  for (const line of all('.head, .bottom, .ends, .tabs, .pill, .form-actions, .row, .chat-progress, .composer, .who-row, .ver-head, .settings-row, .seg, .notice, .kindline, .old-grant, .compare')) {
+  for (const line of all('.head, .bottom, .ends, .tabs, .pill, .form-actions, .row, .chat-progress, .composer, .who-row, .ver-head, .settings-row, .seg, .notice, .kindline, .old-grant, .compare, .choice')) {
     const kids = [...line.children].filter(seen); const own = box(line);
     kids.forEach((a, i) => {
       const r = box(a);
@@ -99,6 +134,7 @@ export const layoutFaults = (page) => page.evaluate(() => {
   }
   // Text must stay inside its own section, and nothing may be drawn over the page header.
   for (const p of all('.doc p, .sheet p')) {
+    if (scrolled(p)) continue;
     const own = box(p.closest('section, .callout, .doc, .sheet')); const r = box(p);
     if (r.top < own.top - 1 || r.bottom > own.bottom + 1 || getComputedStyle(p).position === 'absolute') out.push(`${name(p)} is outside its section`);
   }

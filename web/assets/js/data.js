@@ -1,27 +1,32 @@
 // "My Data": one list with four views, and the selected item next to it.
 import { $, $$, count, daysAgo, h, icon, brief, highlight, monthName, thisYear, when } from './dom.js';
 import {
-  ApiError, errorText, getGrantRequest, getMemory, listAgents, listAudit, listGrantRequests, listGrants, listMemories, listScopes, listVersions,
+  ApiError, allProposals, errorText, getGrantRequest, getMemory, getProposal, listAgents, listAudit, listGrantRequests, listGrants, listMemories, listProposals, listScopes, listVersions, waitingProposals,
 } from './api.js';
 import { button, ends, errorPanel, iconBtn, loadingPanel, sheet, shutSheet } from './ui.js';
-import { ACTION_FILTERS, ACTORS, GRANT_STATES, KINDS, RESULTS, STATUSES, auditTitle, authorName, grantBadge, grantTitle, nameIn, purposeName, quote, reasonName, requestTitle, resultBadge, statusBadge } from './words.js';
-import { openCreate, paintItem, itemActions } from './detail.js';
+import { ACTION_FILTERS, ACTORS, GRANT_STATES, KINDS, PROPOSAL_STATES, RESULTS, STATUSES, agentBadge, auditTitle, authorName, grantBadge, grantTitle, listed, nameIn, proposalBadge, proposalTitle, purposeName, quote, reasonName, requestTitle, resultBadge, statusBadge } from './words.js';
+import { openCreate, paintItem, itemActions, proposalName } from './detail.js';
+import { paintProposal, proposalActions } from './proposals.js';
+import { howToRegister, paintAgent, recipientLine } from './agents.js';
 
-const TABS = [['memory', 'Memories'], ['grant_request', 'Requests'], ['grant', 'Sharing'], ['audit', 'Activity']];
-const ICONS = { memory: 'memory', grant_request: 'grant', grant: 'shared', audit: 'access' };
-const NAMES = { memory: 'Memory', grant_request: 'Request waiting for you', grant: 'Sharing', audit: 'Activity' };
-const UNITS = { memory: ['memory', 'memories'], grant_request: ['request'], grant: ['permission'], audit: ['entry', 'entries'] };
+const TABS = [['memory', 'Memories'], ['proposal', 'Proposals'], ['grant_request', 'Requests'], ['grant', 'Sharing'], ['agent', 'Agents'], ['audit', 'Activity']];
+const ICONS = { proposal: 'proposal', agent: 'agent', memory: 'memory', grant_request: 'grant', grant: 'shared', audit: 'access' };
+const NAMES = { proposal: 'Proposal', agent: 'Agent', memory: 'Memory', grant_request: 'Request waiting for you', grant: 'Sharing', audit: 'Activity' };
+const UNITS = { proposal: ['proposal'], agent: ['agent'], memory: ['memory', 'memories'], grant_request: ['request'], grant: ['permission'], audit: ['entry', 'entries'] };
 const FACETS = {
   memory: [['status', 'Status', STATUSES], ['kind', 'Type', KINDS, true], ['scope', 'Category', null, true]],
+  proposal: [['state', 'Status', PROPOSAL_STATES]],
   grant_request: [],
-  grant: [['effective_state', 'Status', GRANT_STATES]],
+  agent: [],
+  grant: [['effective_state', 'Status', [GRANT_STATES[0], ['idle', 'Approved, but gives no access'], ...GRANT_STATES.slice(1)]]],
   audit: [['actor', 'Who', ACTORS], ['result', 'Result', RESULTS], ['action', 'Action', ACTION_FILTERS, true]],
 };
 
 const fresh = () => ({
-  tab: 'memory', q: '', filters: { memory: {}, grant_request: {}, grant: {}, audit: {} }, only: null, panel: false,
+  tab: 'memory', q: '', filters: { memory: {}, proposal: {}, grant_request: {}, grant: {}, agent: {}, audit: {} }, only: null, panel: false,
   items: [], next: null, loading: false, more: false, error: null, scopes: [], pending: 0,
   id: null, version: null, detail: null, detailLoading: false, detailError: null, editing: null, busy: false,
+  note: null, names: new Map(), // what Hearth says about one proposal, and what the proposals in the activity are called
 });
 let ui = fresh();
 let mount = null;
@@ -36,7 +41,7 @@ export function leaveData() { listRun++; detailRun++; clearTimeout(typing); moun
 export const hasUnsavedEdit = () => Boolean(ui.editing?.dirty);
 export const discardEdit = () => { ui.editing = null; };
 
-const typeOf = (id) => ({ mem: 'memory', acc: 'grant_request', grt: 'grant' }[String(id).slice(0, 3)] || 'audit');
+const typeOf = (id) => ({ mem: 'memory', acc: 'grant_request', grt: 'grant', prp: 'proposal', agt: 'agent' }[String(id).slice(0, 3)] || 'audit');
 const signedOut = (e) => e instanceof ApiError && e.code === 'unauthenticated';
 const filters = () => ui.filters[ui.tab];
 const activeFilters = () => Object.values(filters()).filter(Boolean).length;
@@ -48,7 +53,22 @@ const app = {
   canWrite: () => Boolean(mount) && mount.ctx.online && mount.ctx.status?.core.available !== false && !ui.busy,
   select: (id, version) => go(id, version),
   repaint: () => paintDetail(),
-  refresh: () => { load(); if (ui.id) loadDetail(); },
+  refresh: () => { load(); if (ui.id) loadDetail(); if (ui.tab !== 'proposal') app.checkWaiting(); },
+  reloadList: () => load(),
+  checkWaiting: () => mount?.ctx.checkWaiting(),
+  isOpen: (id) => Boolean(mount) && ui.id === id,
+  // Loads the open proposal again and says why. Nothing can be decided meanwhile.
+  reread: async (id, text) => {
+    if (ui.id !== id) return null;
+    ui.busy = true;
+    ui.note = text ? { id, text } : null;
+    await loadDetail();
+    ui.busy = false;
+    if (ui.id !== id) return null;
+    paintDetail();
+    load();
+    return ui.detail;
+  },
   leaveRequest: () => { closeItem(); load(); },
   goList: () => { closeItem(); load(); },
   showAudit: (m) => { ui.tab = 'audit'; ui.filters.audit = {}; ui.only = { memory_id: m.id, title: m.title }; closeItem(); load(); },
@@ -62,8 +82,40 @@ function fetchPage(cursor) {
   const f = filters();
   if (ui.tab === 'memory') return listMemories({ ...f, q: ui.q.trim() }, cursor);
   if (ui.tab === 'audit') return listAudit({ ...f, memory_id: ui.only?.memory_id }, cursor);
-  if (ui.tab === 'grant') return listGrants(f).then((items) => ({ items, next: null, incomplete: items.incomplete }));
+  if (ui.tab === 'grant') {
+    const state = f.effective_state;
+    return listGrants({ ...f, effective_state: state === 'idle' ? 'active' : state })
+      .then((all) => ({ items: ['active', 'idle'].includes(state) ? all.filter((g) => g.gives_access === (state === 'active')) : all, next: null, incomplete: all.incomplete }));
+  }
+  if (ui.tab === 'proposal') return fetchProposals(f.state, cursor);
+  if (ui.tab === 'agent') return listAgents().then((items) => ({ items, next: null }));
   return listGrantRequests().then((items) => ({ items, next: null }));
+}
+
+// All that wait come first, however old, and then the decided ones, a page at a time.
+async function fetchProposals(state, cursor) {
+  if (state && state !== 'pending') return listProposals({ state }, cursor);
+  const [waiting, page] = await Promise.all([cursor ? [] : waitingProposals(), state ? { items: [], next: null } : listProposals({}, cursor)]);
+  const decided = page.items.filter((p) => p.state !== 'pending');
+  const done = new Set(decided.map((p) => p.id));
+  const items = waiting.filter((p) => !done.has(p.id));
+  if (!cursor) mount?.ctx.setWaiting(items.length);
+  return { items: [...items, ...decided], next: page.next };
+}
+
+// An activity entry names a proposal by its number only.
+async function nameProposals() {
+  const unknown = ui.items.filter((a) => a.proposal_id && !ui.names.has(a.proposal_id));
+  if (!unknown.length) return;
+  const mine = listRun;
+  const names = ui.names;
+  const all = await allProposals().catch(() => null);
+  if (!all) return;
+  for (const p of all) names.set(p.id, p);
+  for (const a of unknown) if (!names.has(a.proposal_id)) names.set(a.proposal_id, null);
+  if (mine !== listRun || ui.tab !== 'audit') return;
+  paintList();
+  if (ui.detail?.type === 'audit') paintDetail();
 }
 
 async function load() {
@@ -90,6 +142,7 @@ async function load() {
   }
   ui.loading = false;
   paintList();
+  if (ui.tab === 'audit') nameProposals();
 }
 
 async function loadMore() {
@@ -109,6 +162,7 @@ async function loadMore() {
   }
   ui.more = false;
   paintList();
+  if (ui.tab === 'audit') nameProposals();
 }
 
 async function loadDetail() {
@@ -120,12 +174,29 @@ async function loadDetail() {
   paintDetail();
   try {
     let item;
+    const quiet = (p) => p.catch((e) => { if (signedOut(e)) throw e; return null; });
     if (type === 'memory') {
-      const quiet = (p) => p.catch((e) => { if (signedOut(e)) throw e; return null; });
       const [m, versions, grants, agents] = await Promise.all([getMemory(id, version), quiet(listVersions(id)), quiet(listGrants({ memory_id: id })), quiet(listAgents())]);
       item = { ...m, versions, grants, agents };
     } else if (type === 'grant_request') item = await getGrantRequest(id);
-    else if (type === 'grant') item = (await listGrants()).find((g) => g.id === id);
+    else if (type === 'proposal') {
+      item = await getProposal(id);
+      const twins = item.conflicts.filter((c) => c.type === 'same_title');
+      const about = [...new Set(item.older_grants.map((g) => g.memory_id))];
+      const [texts, grants] = await Promise.all([Promise.all(twins.map((c) => quiet(getMemory(c.memory_id, c.version)))), quiet(Promise.all(about.map((m) => listGrants({ memory_id: m }))))]);
+      item.same = Object.fromEntries(twins.map((c, i) => [c.memory_id, texts[i]]));
+      item.access = grants && new Set(grants.flat().filter((g) => g.gives_access).map((g) => g.id));
+      const was = ui.detail;
+      if (mine === detailRun && was?.id === id && was.state === 'pending' && was.digest !== item.digest && !ui.note && !ui.busy) ui.note = { id, text: 'Something here has changed since you opened it. This is how it stands now.' };
+    } else if (type === 'agent') {
+      const [agents, grants] = await Promise.all([listAgents(), quiet(listGrants({ agent_id: id }))]);
+      const found = agents.find((a) => a.id === id);
+      item = found && { ...found, grants };
+    } else if (type === 'grant') {
+      const [grants, agents] = await Promise.all([listGrants(), quiet(listAgents())]);
+      const found = grants.find((g) => g.id === id);
+      item = found && { ...found, agent: agents?.find((a) => a.id === found.agent_id) };
+    }
     else item = ui.items.find((x) => x.id === id);
     if (mine !== detailRun) return;
     if (!item) throw new ApiError('not_found');
@@ -154,7 +225,7 @@ function go(id, version = null, { quietly = false } = {}) {
   leaveEdit(() => {
     ui.id = id;
     ui.version = version;
-    ui.detail = null;
+    ui.detail = ui.note = null;
     // Arrowing through the list should not fill the browser history.
     history[quietly ? 'replaceState' : 'pushState']({ inside: true }, '', hashOf(id, version));
     markRows();
@@ -163,10 +234,10 @@ function go(id, version = null, { quietly = false } = {}) {
   });
 }
 
-function closeItem() {
+function closeItem(list) {
   detailRun++;
-  Object.assign(ui, { id: null, version: null, detail: null, detailError: null, detailLoading: false, editing: null });
-  history.replaceState({ inside: true }, '', hashOf(null));
+  Object.assign(ui, { id: null, version: null, note: null, detail: null, detailError: null, detailLoading: false, editing: null });
+  if (!list) history.replaceState({ inside: true }, '', hashOf(null));
   paintDetail();
   markRows();
 }
@@ -193,18 +264,20 @@ function setTab(tab) {
     ui.only = null;
     ui.panel = false;
     if (ui.id && typeOf(ui.id) !== tab) closeItem();
+    else if (!ui.id) history.replaceState(history.state, '', hashOf(null)); // the address may name the list of proposals
     load();
   });
 }
 
 /* The address changed while this page is on screen. */
-export function routeData(id, version) {
+export function routeData(id, version, list) {
+  if (list && list !== ui.tab) { ui.filters[list] = {}; Object.assign(ui, { tab: list, items: [], next: null, only: null, panel: false }); load(); }
   if (id === ui.id && version === ui.version) return;
   ui.editing = null;
   ui.version = version;
-  ui.detail = null;
+  ui.detail = ui.note = null;
   ui.id = id;
-  if (!ui.id) { closeItem(); return; }
+  if (!ui.id) { closeItem(list); return; }
   if (typeOf(ui.id) !== ui.tab && typeOf(ui.id) !== 'memory') { ui.tab = typeOf(ui.id); ui.items = []; load(); }
   markRows();
   loadDetail();
@@ -229,14 +302,18 @@ export function renderData(view, ctx) {
   const detail = h('section', { class: 'detail', id: 'detail', 'aria-label': 'Details' });
   view.append(list, detail);
   mount = { ctx, view, search, find, top, lt, rows, list, detail };
-  const { id, version } = ctx.route;
-  Object.assign(ui, { id, version, detail: null, detailError: null, editing: null });
+  const { id, version, list: tab } = ctx.route;
+  if (tab) { ui.tab = tab; ui.filters[tab] = {}; ui.items = []; }
+  Object.assign(ui, { id, version, note: null, detail: null, detailError: null, editing: null });
   if (id && typeOf(id) !== 'memory') ui.tab = typeOf(id);
   paintDetail();
   load();
   listScopes().then((s) => { ui.scopes = s; }).catch(() => {});
   if (id) loadDetail();
 }
+
+/* The number of waiting proposals changed. */
+export function waitingData() { if (mount) paintTop(); }
 
 export function layoutData() { if (mount) { paintTop(); paintDetail(); } }
 
@@ -255,6 +332,7 @@ export function statusData() {
 }
 
 /* ---------- the list ---------- */
+const waitingIn = (tab) => ({ grant_request: ui.pending, proposal: mount.ctx.waiting }[tab] || 0);
 function paintTop() {
   const { ctx, top, lt } = mount;
   const n = activeFilters();
@@ -275,7 +353,7 @@ function paintTop() {
   const kept = document.activeElement?.closest?.('.tabs') ? ui.tab : null;
   lt.replaceChildren(
     h('div', { class: 'tabs', role: 'group', 'aria-label': 'What to show' }, TABS.map(([t, label]) => h('button', { class: 'tab', type: 'button', 'data-type': t, 'aria-pressed': String(ui.tab === t), onclick: () => setTab(t) },
-      label, t === 'grant_request' && ui.pending > 0 && h('span', { class: 'count num' }, ` ${ui.pending}`)))),
+      label, waitingIn(t) > 0 && h('span', { class: 'count num' }, ` ${waitingIn(t)}`)))),
     ui.panel && !ctx.isPhone() ? filterForm() : '',
     chips.length ? h('div', { class: 'chips' }, chips) : '',
     h('div', { class: 'meta', role: 'status' }, h('span', { class: 'num' }, ui.loading ? 'Loading…' : ui.error ? '' : `${count(ui.items.length, ...UNITS[ui.tab])}${ui.next ? ' so far, more below' : ''}`)));
@@ -297,10 +375,11 @@ function paintList() {
   else {
     let group = null;
     for (const it of ui.items) {
-      const g = dayGroup(it.occurred_at && it.type === 'audit' ? it.occurred_at : it.created_at);
+      const g = it.type === 'agent' ? null : it.type === 'proposal' ? (it.state === 'pending' ? 'Waiting for you' : 'Decided') : dayGroup(it.occurred_at && it.type === 'audit' ? it.occurred_at : it.created_at);
       if (g !== group) { group = g; out.push(h('h2', { class: 'group' }, g)); }
       out.push(row(it));
     }
+    if (ui.tab === 'agent') out.push(h('div', { class: 'list-foot' }, howToRegister()));
     if (ui.next) out.push(h('div', { class: 'more-row' }, button(ui.more ? 'Loading…' : 'Show more', loadMore, '', { disabled: ui.more })));
   }
   box.replaceChildren(...out);
@@ -323,9 +402,11 @@ function row(it) {
   const words = it.type === 'memory' ? ui.q.toLowerCase().split(/\s+/).filter(Boolean) : [];
   const [title, sub, badge, time] = {
     memory: () => [it.title || '(no title)', it.snippet, statusBadge(it.status), it.created_at],
+    proposal: () => [proposalTitle(it), it.state === 'pending' ? concernLine(it) : it.scope, proposalBadge(it), it.created_at],
+    agent: () => [it.name, recipientLine(it), agentBadge(it), null],
     grant_request: () => [requestTitle(it), `Purpose: ${purposeName(it.purpose)}`, h('span', { class: 'badge warn' }, 'Waiting for you'), it.created_at],
-    grant: () => [grantTitle(it), `Version ${it.version}, ${{ active: 'expires', expired: 'expired', revoked: 'would have expired' }[it.effective_state] || 'would expire'} ${when(it.expires_at)}`, grantBadge(it), it.created_at],
-    audit: () => [auditTitle(it), reasonName(it.reason), resultBadge(it.result), it.occurred_at],
+    grant: () => [grantTitle(it), `Version ${it.version}, ${{ active: it.gives_access ? 'expires' : 'would expire', expired: 'expired', revoked: 'would have expired' }[it.effective_state] || 'would expire'} ${when(it.expires_at)}`, grantBadge(it), it.created_at],
+    audit: () => [auditTitle(it), [reasonName(it.reason), proposalName(app, it)].filter(Boolean).join('. '), resultBadge(it.result), it.occurred_at],
   }[it.type]();
   return h('a', {
     class: 'row' + (it.claimed_actor_id ? ' alarm' : ''), 'data-row': it.id, href: hashOf(it.id),
@@ -335,6 +416,12 @@ function row(it) {
   h('span', { class: 'end num' }, h('span', {}, brief(time))),
   h('span', { class: 'row-badge' }, badge, it.type === 'memory' && it.author.kind !== 'owner' && h('small', { class: 'cut' }, authorName(it.author))));
 }
+
+const concernLine = (p) => {
+  const words = { newer_version: 'the memory has changed since', same_title: 'you already have this title', other_proposal: 'another proposal is about the same' };
+  const found = p.conflicts.map((c) => words[c.type]).filter(Boolean);
+  return `In ${p.scope}${found.length ? `. Look first: ${listed(found)}` : ''}`;
+};
 
 function dayGroup(t) {
   const n = daysAgo(t);
@@ -354,6 +441,8 @@ function emptyList() {
   const [title, text] = {
     memory: ['No memories yet', 'Use the plus button at the top to add your first one.'],
     grant_request: ['No requests waiting for you', 'When an agent wants to see a memory, it shows up here. Ember never asks by itself. To share with it, open a memory and choose Share.'],
+    proposal: ['No proposals', 'When an agent suggests a memory, it waits here for you. Nothing becomes a memory until you approve it. Where an agent may propose is set under Agents.'],
+    agent: ['No agents yet', 'Agents are registered in the command line, with hearth-owner agent-add. This page can’t add one.'],
     grant: ['Nothing shared yet', 'Open a memory and choose Share. What you approve is listed here.'],
     audit: ['No activity yet', 'Who saw what, who was denied, and what you approved or stopped is recorded here.'],
   }[ui.tab];
@@ -422,10 +511,10 @@ function paintDetail() {
       : loadingPanel());
     return;
   }
-  const actions = ui.editing ? [] : itemActions(app, it).map((a) => h('button', {
+  const actions = ui.editing ? [] : (type === 'proposal' ? proposalActions : itemActions)(app, it).map((a) => h('button', {
     class: 'btn ' + (a.main ? 'go1' : a.danger ? 'danger bare' : 'bare'), type: 'button', 'data-k': a.label, disabled: !app.canWrite(), onclick: a.run,
   }, icon(a.icon, 's'), a.label));
-  const body = h('div', { class: 'scroll' }, h('article', { class: 'doc' }, paintItem(app, it)));
+  const body = h('div', { class: 'scroll' }, h('article', { class: 'doc' }, ({ proposal: paintProposal, agent: paintAgent }[type] || paintItem)(app, it)));
   detail.replaceChildren(head(kind, h('span', { class: 'push' }), !phone && actions), body, phone && actions.length ? h('div', { class: 'bottom', role: 'toolbar', 'aria-label': 'Actions' }, actions) : '');
   body.scrollTop = scroll;
   detail.dataset.shown = `${ui.id}/${ui.version}`;
