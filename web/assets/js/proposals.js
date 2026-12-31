@@ -166,7 +166,7 @@ function openApprove(app, p, correction = null) {
     const rest = becomes === null ? [] : p.older_grants.filter((g) => !mine.includes(g));
     slot.replaceChildren(h('dl', { class: 'facts' },
       mine.length > 0 && row('Older versions', holders(p, mine).map((t) => h('p', { class: 'mine' }, t)),
-        choice('older', 'What about these approvals?', [['stop', `Stop them. ${STOPS}`], ['keep', 'Keep them. These agents can go on using the older version, not this one.']], (v) => { older = v; })),
+        choice('older', 'What about these approvals?', [['stop', `Stop them. ${STOPS}`], ['keep', p.access && !mine.some((g) => p.access.has(g.grant_id)) ? 'Keep them as they are. They give no access at the moment.' : 'Keep them. These agents can go on using the older version, not this one.']], (v) => { older = v; })),
       rest.length > 0 && row('Not touched', h('p', { class: 'mine' }, `${count(rest.length, 'approval')} for ${becomes ? 'another memory' : 'the memory that already has this title'} ${rest.length === 1 ? 'stays' : 'stay'} as ${rest.length === 1 ? 'it is' : 'they are'}.`))));
   };
   const target = p.current;
