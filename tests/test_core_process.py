@@ -212,7 +212,9 @@ def test_phase_1_database_opens_with_its_data(world: World, tmp_path: Path):
     assert stored(world.path) == before
     # Its clock starts in 2027, so the grant may not be valid yet; the owner sees it all.
     owner = CoreClient(core.owner_socket, "owner", world.owner_token)
-    assert owner.call("grant_list", {})["items"][0]["grant_id"] == grant
+    grants = owner.call("grant_list", {})["items"]  # made in one moment, so in any order
+    assert {row["grant_id"] for row in grants if row["action"] == "read"} == {grant}
+    assert sorted(row["action"] for row in grants) == ["disclose", "read"]
     found = {row["memory_id"] for row in owner.call("memory_search", {})["items"]}
     assert found == {world.d, world.p}
 
