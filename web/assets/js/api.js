@@ -18,6 +18,8 @@ let token = null;
 try { token = sessionStorage.getItem(TOKEN_KEY); } catch { /* storage blocked: memory only */ }
 let onSignedOut = () => {};
 export const whenSignedOut = (run) => { onSignedOut = run; };
+let onSilentCore = () => {};
+export const whenCoreIsSilent = (run) => { onSilentCore = run; };
 export const hasToken = () => Boolean(token);
 
 function keepToken(value) {
@@ -29,7 +31,8 @@ function keepToken(value) {
 }
 
 const ERROR_TEXT = {
-  core_unavailable: 'The core service that keeps your memories isn’t running. Memories and sharing don’t work for now.',
+  core_unavailable: 'Hearth’s data service, which keeps your memories, isn’t responding. Memories and sharing don’t work for now. Try again in a moment.',
+  no_answer: 'Hearth didn’t answer in time. Try again in a moment.',
   ember_unavailable: 'Can’t reach Ember. The other pages still work.',
   model_unavailable: 'Ember is running, but the model on this computer isn’t available right now.',
   unauthenticated: 'You’ve been signed out. Enter a new sign-in code.',
@@ -42,7 +45,7 @@ const ERROR_TEXT = {
   conflict: 'The content changed while you were looking. Nothing was done.',
   conversation_busy: 'An answer is still in progress in this chat.',
   invalid_request: 'Something you entered isn’t valid. Check it and try again.',
-  outcome_unknown: 'The request was sent, but no result came back, so we don’t know if it worked.',
+  outcome_unknown: 'The request was sent, but no result came back, so we don’t know if it worked. It may still happen.',
   limit_exceeded: 'The limit has been reached. Nothing was changed.',
   body_too_large: 'This is too long.',
   timeout: 'It took too long, so this answer was stopped.',
@@ -58,41 +61,76 @@ export function errorText(err) {
   return ERROR_TEXT[err.code] || `Something went wrong (${err.code}).`;
 }
 
+// Each limit is longer than the gateway's own (docs/WEB_API.md), whose answer says more.
+// They only count when the gateway itself is stuck.
+const WAIT = { read: 40000, write: 65000, status: 15000, session: 15000, turn: 30000 };
+const SILENCE = 45000; // a stream says something every 15 seconds, however long the model takes
+
+// Requests under way. Ending one for good makes it fail like a signed-out one, which every
+// caller drops without a word, so nothing late reaches the page.
+const underWay = new Set();
+const endAll = (which) => { for (const r of [...underWay]) if (which(r)) r.end('gone'); };
+export const abandonReads = () => endAll((r) => r.read);
+
 // `changes`: the call writes something, so a lost answer means the outcome is unknown.
-async function request(path, { method = 'GET', body, signal, stream = false, changes = method !== 'GET' } = {}) {
+async function request(path, { method = 'GET', body, signal, stream = false, changes = method !== 'GET', wait = changes ? WAIT.write : WAIT.read, latest = false } = {}) {
   const isLogin = path === '/session' && method === 'POST';
   const headers = { Accept: stream ? 'text/event-stream' : 'application/json' };
   if (token && !isLogin) headers['X-Hearth-CSRF'] = token;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const sentWith = token;
-  let res;
+  const place = latest ? path.split('?')[0] : null;
+  if (latest) endAll((r) => r.place === place);
+  const abort = new AbortController();
+  let why = null;
+  let timer = null;
+  const mine = {
+    read: method === 'GET' && path !== '/status' && path !== '/session',
+    place,
+    end(reason) { why ||= reason; abort.abort(); },
+    allow(ms) { clearTimeout(timer); timer = setTimeout(() => mine.end('late'), ms); },
+    over() { clearTimeout(timer); underWay.delete(mine); signal?.removeEventListener('abort', left); },
+    failed(code) {
+      if (why === 'gone') return new ApiError('unauthenticated');
+      if (why === 'left') return new DOMException('left', 'AbortError');
+      return new ApiError(why === 'late' && code !== 'outcome_unknown' ? 'no_answer' : code);
+    },
+  };
+  function left() { mine.end('left'); }
+  if (signal?.aborted) left();
+  signal?.addEventListener('abort', left);
+  underWay.add(mine);
+  mine.allow(wait);
+  let keep = false;
   try {
-    res = await fetch(BASE + path, {
-      method, headers, signal, credentials: 'same-origin', cache: 'no-store', redirect: 'error',
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  } catch (e) {
-    if (e && e.name === 'AbortError') throw e;
-    if (changes) throw new ApiError('outcome_unknown');
-    throw new ApiError(navigator.onLine === false ? 'offline' : 'network_error');
-  }
-  if (!res.ok) {
-    const code = await readError(res) || (res.status === 503 ? 'core_unavailable' : 'internal_error');
-    if (res.status === 401 && !isLogin) {
-      // A late answer to a request made before a new login must not end the new session.
-      if (sentWith === token) { keepToken(null); onSignedOut(); }
-      throw new ApiError('unauthenticated', { status: 401 });
+    let res;
+    try {
+      res = await fetch(BASE + path, {
+        method, headers, signal: abort.signal, credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch {
+      throw mine.failed(changes ? 'outcome_unknown' : navigator.onLine === false ? 'offline' : 'network_error');
     }
-    throw new ApiError(code, { status: res.status });
-  }
-  if (stream) return res;
-  if (res.status === 204) return null;
-  try {
-    return await res.json();
-  } catch (e) {
-    if (e && e.name === 'AbortError') throw e;
-    throw new ApiError(changes ? 'outcome_unknown' : 'invalid_response', { status: res.status });
-  }
+    if (!res.ok) {
+      const code = await readError(res) || (res.status === 503 ? 'core_unavailable' : 'internal_error');
+      if (why) throw mine.failed(changes ? 'outcome_unknown' : code);
+      if (res.status === 401 && !isLogin) {
+        // A late answer to a request made before a new login must not end the new session.
+        if (sentWith === token) { keepToken(null); mine.over(); endAll(() => true); onSignedOut(); }
+        throw new ApiError('unauthenticated', { status: 401 });
+      }
+      if (code === 'core_unavailable') onSilentCore();
+      throw new ApiError(code, { status: res.status });
+    }
+    if (stream) { keep = true; mine.allow(SILENCE); return { body: res.body, mine }; }
+    if (res.status === 204) return null;
+    try {
+      return await res.json();
+    } catch {
+      throw mine.failed(changes ? 'outcome_unknown' : 'invalid_response');
+    }
+  } finally { if (!keep) mine.over(); }
 }
 
 async function readError(res) {
@@ -117,7 +155,7 @@ function queryString(params) {
 async function pageOf(path, params, make, { limit = 100, cursor = null } = {}) {
   const items = [];
   for (let n = 0; n < 5; n++) {
-    const data = await request(path + queryString({ ...params, limit, cursor }));
+    const data = await request(path + queryString({ ...params, limit, cursor }), { latest: true });
     items.push(...(Array.isArray(data?.items) ? data.items : []).map(make));
     cursor = data?.next_cursor || null;
     if (!cursor || items.length) break;
@@ -146,16 +184,18 @@ function readSession(data) {
   if (!on) keepToken(null);
   return { authenticated: on && Boolean(token), devFixture: data?.dev_fixture === true };
 }
-export const getSession = async () => readSession(await request('/session'));
-export const login = async (code) => readSession(await request('/session', { method: 'POST', body: { code }, changes: false }));
+export const getSession = async () => readSession(await request('/session', { wait: WAIT.session }));
+export const login = async (code) => readSession(await request('/session', { method: 'POST', body: { code }, changes: false, wait: WAIT.session }));
 export async function logout() {
   // This tab forgets its half either way, so it is signed out even if the server did not answer.
-  try { await request('/session', { method: 'DELETE' }); } finally { keepToken(null); }
+  // A browser allows few connections at a time, so those that wait for something else end first.
+  endAll(() => true);
+  try { await request('/session', { method: 'DELETE', wait: WAIT.session }); } finally { keepToken(null); }
 }
 
 /* ---------- status ---------- */
 export async function getStatus() {
-  const raw = await request('/status');
+  const raw = await request('/status', { wait: WAIT.status });
   const part = (v) => {
     const state = typeof v?.state === 'string' ? v.state : 'unknown';
     return { state, available: state === 'unknown' ? null : state === 'ok' };
@@ -374,7 +414,9 @@ export async function createConversation() {
 }
 
 export async function getConversation(id, before) {
-  return normalizeConversation(await request('/ember/conversations/' + encodeURIComponent(id) + queryString({ before })));
+  const conv = normalizeConversation(await request('/ember/conversations/' + encodeURIComponent(id) + queryString({ before })));
+  if (conv.messages.some((m) => m.reason === 'core_unavailable')) onSilentCore();
+  return conv;
 }
 
 export async function deleteConversation(id) {
@@ -436,12 +478,12 @@ function normalizeSource(raw) {
 // Resolves with the final message from `done`, which replaces anything shown before.
 // Throws on `error` or a cut connection; the caller then re-reads the conversation.
 export async function sendMessage(conversationId, text, { on, onStart, signal } = {}) {
-  const res = await request('/ember/conversations/' + encodeURIComponent(conversationId) + '/messages', {
-    method: 'POST', body: { text }, stream: true, signal,
+  const { body: said, mine } = await request('/ember/conversations/' + encodeURIComponent(conversationId) + '/messages', {
+    method: 'POST', body: { text }, stream: true, signal, wait: WAIT.turn,
   });
   onStart?.();
-  if (!res.body) throw new ApiError('ember_unavailable');
-  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  if (!said) { mine.over(); throw new ApiError('ember_unavailable'); }
+  const reader = said.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = '';
   let final = null;
   const take = (frame) => {
@@ -463,6 +505,7 @@ export async function sendMessage(conversationId, text, { on, onStart, signal } 
     while (!final) {
       const { value, done } = await reader.read();
       if (done) break;
+      mine.allow(SILENCE);
       buffer = (buffer + value).replace(/\r\n/g, '\n');
       let cut;
       while (!final && (cut = buffer.indexOf('\n\n')) >= 0) {
@@ -472,9 +515,10 @@ export async function sendMessage(conversationId, text, { on, onStart, signal } 
       }
     }
   } catch (e) {
-    if (e instanceof ApiError || e?.name === 'AbortError') throw e;
-    throw new ApiError('ember_unavailable');
+    if (e instanceof ApiError) throw e;
+    throw mine.failed('ember_unavailable');
   } finally {
+    mine.over();
     reader.cancel().catch(() => {});
   }
   if (!final) throw new ApiError('ember_unavailable');

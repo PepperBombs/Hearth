@@ -21,6 +21,7 @@ import pytest
 from mcp import Client, StdioServerParameters
 
 from hearth.ember import PROVIDER
+from hearth.ember.agent import NOTICES
 from isolation import demo, demo_data
 from tests import web_contract as c
 from tests import web_harness
@@ -180,6 +181,13 @@ def is_chinese(text: str) -> bool:
     return han > sum(sign.isascii() and sign.isalpha() for sign in text)
 
 
+def own_words(text: str) -> str:
+    """The model's text, without what the service may have added to it."""
+    for notice in reversed([notice for pair in NOTICES.values() for notice in pair]):
+        text = text.removesuffix(notice).rstrip()
+    return text
+
+
 def test_answers_follow_the_language_of_the_question(real: Demo, monkeypatch) -> None:
     """The sample memories, asked about in their own and in the other language."""
     monkeypatch.setattr(web_harness, "PROVIDER", PROVIDER)
@@ -202,6 +210,7 @@ def test_answers_follow_the_language_of_the_question(real: Demo, monkeypatch) ->
         text = answer["text"]
         print(f"\n{question}\n  {text!r}")  # -s shows what the model really said
         assert is_chinese(text) is is_chinese(question), text
+        assert is_chinese(own_words(text)) is is_chinese(question), text
         assert re.search(fact, text) and mark in text, text
         if source is None:
             assert "blue box" not in sent and "Spare key" not in sent

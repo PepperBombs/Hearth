@@ -54,7 +54,7 @@ export const launch = () => chromium.launch({ executablePath: process.env.CHROME
 
 // A page that records everything the CSP, the console and the network complain about.
 // Its browser is set to Chinese on purpose: the interface must stay English anyway.
-export async function open(browser, url, { size = [1440, 900], login = true, dark = false } = {}) {
+export async function open(browser, url, { size = [1440, 900], login = true, dark = false, hurry = 1 } = {}) {
   const context = await browser.newContext({ viewport: { width: size[0], height: size[1] }, hasTouch: size[0] < 760, colorScheme: dark ? 'dark' : 'light', locale: 'zh-CN', timezoneId: 'America/New_York' });
   const page = await context.newPage();
   const problems = [];
@@ -63,6 +63,8 @@ export async function open(browser, url, { size = [1440, 900], login = true, dar
   page.on('pageerror', (e) => problems.push(`exception: ${e.message}`));
   page.on('request', (r) => { if (r.url().includes('/api/')) calls.push({ method: r.method(), path: new URL(r.url()).pathname + new URL(r.url()).search, token: r.headers()['x-hearth-csrf'], body: r.postData() }); });
   await page.addInitScript(() => { window.cspHits = []; addEventListener('securitypolicyviolation', (e) => window.cspHits.push(`${e.violatedDirective} ${e.blockedURI}`)); });
+  // The page's limits for a silent server are 15 to 65 s. `hurry` makes its long timers faster.
+  if (hurry > 1) await page.addInitScript((n) => { const plain = window.setTimeout; window.setTimeout = (run, ms, ...more) => plain(run, ms >= 10000 ? ms / n : ms, ...more); }, hurry);
   await page.goto(url);
   if (login) { await page.fill('#login-code', CODE); await page.keyboard.press('Enter'); await page.waitForSelector('.pill a, .side a', { state: 'attached' }); }
   const shot = (name) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png`, animations: 'disabled' });

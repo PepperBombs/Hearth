@@ -107,7 +107,7 @@ hearth-ember serve \
 {"status": "ok", "model": {"state": "ok", "name": "…"}, "core": {"state": "ok"}}
 ```
 
-`model.state` 为 `ok`、`loading` 或 `unavailable`。没有模型文件时推理服务不会启动，此处为 `unavailable`，由启动器区分 `missing`。`core.state` 为 `ok`、`unavailable` 或 `unauthenticated`。`status` 在两者都为 `ok` 时是 `ok`，否则为 `degraded`。
+`model.state` 为 `ok`、`loading` 或 `unavailable`。没有模型文件时推理服务不会启动，此处为 `unavailable`，由启动器区分 `missing`。`core.state` 为 `ok`、`unavailable` 或 `unauthenticated`，每次都实际询问，最多 3 秒。`status` 在两者都为 `ok` 时是 `ok`，否则为 `degraded`。
 
 对话：`{"conversation_id": "conv_…", "title": "…", "created_at": "…", "updated_at": "…", "busy": false}`。标题取自用户在该对话的第一句话，不由模型生成，未发言时为空串。
 
@@ -122,6 +122,17 @@ hearth-ember serve \
 
 `stop_reason` 为 `complete`、`length`、`cancelled` 或 `error`（出错或服务中断，文字可能为空）。
 
+助手消息的 `text` 是模型的原文，必要时由服务在末尾另起段落加上固定说明，段落之间空一行：
+
+| 条件 | 中文提问 | 其他提问 |
+| --- | --- | --- |
+| 任一来源的 `status` 不是 `user_confirmed`，包括 `null` 和未知值 | `至少一条来源未经确认。` | `At least one source is unconfirmed.` |
+| 任一来源的 `status` 是 `disputed`，加在上一条之后 | `至少一条来源有争议。` | `At least one source is disputed.` |
+
+- 按这一次读取时核对到的状态决定，所以所有者确认或标错之后，再读同一回答时说明随之变化。语言取该回答所对应的提问，与分页无关。
+- 说明**不存储，也不交给模型**。模型的原文不改动，只有末尾已有完全相同的一段时才不重复。
+- 没有来源、文字为空或已取消时不加。`withheld` 的消息没有 `text`，也就没有说明。
+
 | `reason` | 含义 | 存储的文字 |
 | --- | --- | --- |
 | `sources_withdrawn` | 某个来源已撤权、过期、删除，或 Ember 已可读到它的新版本 | **已擦除**，重新授权也不恢复 |
@@ -129,6 +140,7 @@ hearth-ember serve \
 
 来源：`{"memory_id": "mem_…", "title": …, "version": 1, "status": …, "scope": null}`。
 
+- 来源是交给模型的全部记忆，不只是回答用到的。搜索会带出只有部分相关的记忆，所以“没有找到”的回答也可能有来源和上述说明。
 - 来源是本轮的工具结果，加上上下文中较早回答所依据的来源，由服务记录，不从模型文字解析。
 - `title` 和 `status` 不存储，每次读取时向核心重新获取，未获授权时为 `null`。
 - `scope` 恒为 `null`，因为 Agent 通道不返回范围。网关可用 `memory_id` 经所有者通道补上。
@@ -166,6 +178,16 @@ hearth-ember serve \
 页面因此看不到依赖记忆的回答逐字出现，应显示状态和已用时间，并允许取消。实测等待时间见[决策 024](DECISIONS.md)。
 
 不同对话的请求排队使用同一个模型，等待时状态为 `queued`，最多 4 个。
+
+## 核心挂起时
+
+每一步的全部核心调用合计最多 25 秒，核心没有运行时约 3 至 6 秒即放弃，见[决策 026](DECISIONS.md)。
+
+- `send` 在存入消息之前检查核心，不应答时直接以 `core_unavailable` 拒绝。
+- 搜索时放弃，以 `error` 结束。已经依赖记忆的一轮以 `core_unavailable` 扣留标记结束。模型随即空出，对话不再是 `busy`。
+- 沉默不是拒绝，**不擦除任何已存的回答**，恢复后重新核对。
+- 模型写作的时间不计入，只受每轮 300 秒限制。
+- 网关须等得更久：一般调用 30 秒，`health` 10 秒，`send` 的第一帧 20 秒。`recheck` 没有人等待，逐批核对，核心不应答时停止。
 
 ## 错误码
 

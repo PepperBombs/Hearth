@@ -19,15 +19,16 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from contextlib import suppress
 from dataclasses import dataclass, field
 
+from ..client import until, within
 from ..errors import HearthError
 from ..protocol import Message
 from . import MODEL_NAME, store
 from .inference import Call, Inference, Reply
-from .memory import Memory, MemoryReader, Ref
+from .memory import Memory, MemoryReader, Ref, lacking
 from .store import Entry, Store
 
 Event = tuple[str, Message]
@@ -86,11 +87,29 @@ NOTHING = {
     " Hearth.",
 }
 
+# Given with memories that match only in part. Without it the model takes what a similar
+# memory says about one thing for the answer about another.
+PARTIAL = (
+    "lacks: searched words that the memory does not contain. If the person, project or thing the"
+    " user asks about is among them, the memory is about another one: its content is no answer,"
+    " and must not be given as one. If no memory is about what is asked, say only that you found"
+    " nothing about it. Another word or a translation for the same thing is fine."
+)
+# What the service adds to an answer whose sources are not all confirmed by the owner.
+# Only when it is shown: never stored, and never given to the model.
+NOTICES = {
+    "Chinese": ("至少一条来源未经确认。", "至少一条来源有争议。"),
+    "English": ("At least one source is unconfirmed.", "At least one source is disputed."),
+}
+_BLANK_LINE = re.compile(r"\n[^\S\n]*\n\s*")
+
 
 @dataclass(frozen=True)
 class Limits:
     turn_seconds: float = 300  # without waiting for another conversation
     recheck_seconds: float = 5  # of the sources, while the model runs
+    # For all core calls of one step. The core itself may need 20 for one, see docs/IPC.md.
+    core_seconds: float = 25
     model_calls: int = 4  # the last one gets no tools
     calls_per_reply: int = 2
     answer_tokens: int = 700
@@ -123,6 +142,7 @@ class Turn:
     """One running answer. ``stop`` may come from any thread; the first reason counts."""
 
     conversation_id: str
+    question: str
     message_id: str = ""
     text: str = ""
     refs: tuple[Ref, ...] = ()  # all it depends on, replaced as a whole
@@ -204,7 +224,15 @@ class Ember:
         current, _ = self._consult(refs)
         # The consultation just now, or another thread, may have withdrawn some.
         latest = [self._store.message(entry.message_id) for entry in entries]
-        messages = [_message(entry, current) for entry in latest if entry is not None]
+        messages, question = [], None
+        for entry in latest:
+            if entry is None:
+                continue
+            if entry.role == "user":
+                question = entry.text
+            elif question is None:  # it is on the page before
+                question = self._store.question(conversation_id, entry.seq)
+            messages.append(_message(entry, current, question or ""))
         return {**conversation, "messages": messages, "before": earlier}
 
     def conversation_delete(self, conversation_id: str) -> Message:
@@ -225,7 +253,10 @@ class Ember:
 
         The gateway asks for this after a change, without saying which.
         """
-        self._consult(self._store.refs())
+        refs = list(self._store.refs())
+        for start in range(0, len(refs), 100):  # however many, each part has its time
+            if not self._consult(refs[start : start + 100])[1]:
+                break
         return {}
 
     def stop(self) -> None:
@@ -244,12 +275,15 @@ class Ember:
     def _consult(self, refs: Iterable[Ref]) -> tuple[dict[Ref, Memory], bool]:
         """Read sources again. Those the core refuses are withdrawn everywhere, for good.
 
-        The second value is False if the core could not be asked about all of them.
+        The second value is False if the core could not be asked about all of them in time.
+        Silence is no decision, so it neither allows nor erases anything.
         """
         current: dict[Ref, Memory] = {}
+        end = time.monotonic() + self._limits.core_seconds
         for ref in dict.fromkeys(refs):
             try:
-                memory = self._memory.read(ref)
+                with until(end):
+                    memory = self._memory.read(ref)
             except HearthError:
                 return current, False
             if memory is None:
@@ -316,7 +350,7 @@ class Ember:
         """
         if not text.strip() or len(text) > MAX_TEXT or _SURROGATE.search(text):
             raise HearthError("invalid_request")
-        turn = Turn(conversation_id)
+        turn = Turn(conversation_id, text)
         with self._registry:
             if conversation_id in self._turns:
                 raise HearthError("conversation_busy")
@@ -368,7 +402,7 @@ class Ember:
         entry = self._store.message(turn.message_id)
         if entry is None:  # deleted while it was being written
             return _error(HearthError("not_found"))
-        message = _message(entry, current)
+        message = _message(entry, current, turn.question)
         events: list[Event] = [("done", {"message": message})]
         if message.get("sources"):  # they carry titles, so the same check covers them
             events.insert(0, ("sources", {"sources": message["sources"]}))
@@ -458,7 +492,8 @@ class Ember:
         current: dict[Ref, Memory] = {}
         if refs:
             try:
-                outdated = self._memory.outdated(refs)
+                with within(self._limits.core_seconds):
+                    outdated = self._memory.outdated(refs)
             except HearthError:
                 raise HearthError("core_unavailable") from None
             for ref in outdated:
@@ -510,7 +545,8 @@ class Ember:
             error = "Only memory_search can be called, with english and chinese."
             return {}, json.dumps({"error": error})
         try:
-            memories = self._memory.search(*words.values())
+            with within(self._limits.core_seconds):
+                memories = self._memory.search(*words.values())
         except HearthError as error:
             emit("tool_call", {**event, "state": "failed", "error": error.code})
             raise
@@ -518,7 +554,7 @@ class Ember:
         given: list[Memory] = []
         rows: list[Message] = []
         for memory in memories:
-            row = self._row(memory)
+            row = self._row(memory, words.values())
             size = len(json.dumps(row, ensure_ascii=False))
             if size > room:
                 break
@@ -528,12 +564,14 @@ class Ember:
         self._depend(turn, [memory.ref for memory in given])
         emit("tool_call", {**event, "state": "finished"})
         result: Message = {"memories": rows, "answer_in": answer_in}
+        if any("lacks" in row for row in rows):
+            result["note"] = PARTIAL
         if not rows:
             result["say"] = NOTHING.get(answer_in, NOTHING["English"])
         return words, json.dumps(result, ensure_ascii=False)
 
-    def _row(self, memory: Memory) -> Message:
-        """What the model gets of one memory."""
+    def _row(self, memory: Memory, queries: Collection[str]) -> Message:
+        """What the model gets of one memory that was found with these queries."""
         body = memory.values.get("body") or ""
         status = memory.values.get("assertion_status")
         row: Message = {
@@ -543,6 +581,8 @@ class Ember:
             "status": status or "unknown",
             "confirmed": status == "user_confirmed",
         }
+        if missing := lacking(queries, f"{memory.values.get('title') or ''}\n{body}"):
+            row["lacks"] = missing
         if len(body) > self._limits.memory_chars:
             row["note"] = "Too long, only the beginning is given."
         return row
@@ -577,8 +617,9 @@ class Ember:
                 return
 
 
-def _message(entry: Entry, current: dict[Ref, Memory]) -> Message:
-    """The browser's message object. ``current`` is what the core allowed just now."""
+def _message(entry: Entry, current: dict[Ref, Memory], question: str) -> Message:
+    """The browser's message object. ``current`` is what the core allowed just now, and
+    ``question`` what this answer, if it is one, was asked."""
     shown: Message = {
         "message_id": entry.message_id,
         "role": entry.role,
@@ -590,13 +631,31 @@ def _message(entry: Entry, current: dict[Ref, Memory]) -> Message:
         return {**shown, "withheld": True, "reason": "core_unavailable"}
     shown |= {"withheld": False, "text": entry.text}
     if entry.role == "assistant":
-        shown["stop_reason"] = entry.stop_reason
-        shown["sources"] = _sources(current[ref] for ref in entry.refs)
+        sources = _sources(current[ref] for ref in entry.refs)
+        if entry.stop_reason != "cancelled":
+            shown["text"] = _with_notices(entry.text, sources, language(question))
+        shown |= {"stop_reason": entry.stop_reason, "sources": sources}
     return shown
 
 
 def _sources(memories: Iterable[Memory]) -> list[Message]:
     return [memory.source() for memory in memories]
+
+
+def _with_notices(text: str, sources: list[Message], answer_in: str) -> str:
+    """The model's text, unchanged, and what the owner must know about its sources."""
+    unconfirmed, disputed = notices = NOTICES.get(answer_in, NOTICES["English"])
+    states = [source["status"] for source in sources]
+    needed = [unconfirmed] if any(state != "user_confirmed" for state in states) else []
+    needed += [disputed] if "disputed" in states else []
+    if not text.strip():
+        return text
+    standing = set()  # those that already are the last paragraphs
+    for paragraph in reversed(_BLANK_LINE.split(text)):
+        if paragraph not in notices:
+            break
+        standing.add(paragraph)
+    return "\n\n".join([text, *(notice for notice in needed if notice not in standing)])
 
 
 def _error(error: HearthError) -> list[Event]:

@@ -75,8 +75,11 @@ class Demo:
         return int(json.loads((self.home / "run.json").read_text())["pid"])
 
     def processes(self) -> list[str]:
+        return list(self.running().values())
+
+    def running(self) -> dict[int, str]:
         """Every process of this host that was started for this demo."""
-        found = []
+        found = {}
         for entry in Path("/proc").iterdir():
             if entry.name.isdigit() and int(entry.name) != os.getpid():
                 try:
@@ -84,7 +87,7 @@ class Demo:
                 except OSError:
                     continue
                 if str(self.home) in line:
-                    found.append(line)
+                    found[int(entry.name)] = line
         return found
 
 
@@ -177,6 +180,29 @@ def test_nothing_survives_a_killed_supervisor(place: Demo) -> None:
     os.kill(place.supervisor(), signal.SIGTERM)  # as `stop` does
     wait_until(lambda: place.processes() == [], 30)
     assert browser.port == place.port
+
+
+def test_a_frozen_core_is_told_and_does_not_hold_up_the_stop(place: Demo) -> None:
+    browser = place.started()
+    assert titles(browser)
+    core = [pid for pid, line in place.running().items() if "/bin/hearth-core serve" in line
+            and "isolation" not in line]  # fmt: skip
+    assert len(core) == 1
+    os.kill(core[0], signal.SIGSTOP)
+    before = time.monotonic()
+    assert browser.get("/status", c.STATUS)["core"]["state"] == "unavailable"
+    assert browser.refused("GET", "/memories") == "core_unavailable"
+    assert time.monotonic() - before < 15
+    state = json.loads(place.run("status", "--json").stdout)
+    assert state["checks"]["core"] == "unavailable" and state["checks"]["gateway"] == "ok"
+    os.kill(core[0], signal.SIGCONT)
+    wait_until(lambda: browser.get("/status", c.STATUS)["core"]["state"] == "ok")
+    assert titles(browser)
+    os.kill(core[0], signal.SIGSTOP)
+    before = time.monotonic()
+    assert place.run("stop").returncode == 0 and "No process is left" in place.output
+    assert time.monotonic() - before < demo.STOP_SECONDS + 10
+    assert place.processes() == []
 
 
 def test_a_start_that_fails_leaves_nothing_behind(place: Demo, monkeypatch) -> None:

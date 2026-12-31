@@ -9,7 +9,6 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-import threading
 import time
 from collections.abc import Callable, Iterator, Set
 from datetime import UTC, datetime
@@ -17,9 +16,10 @@ from pathlib import Path
 from typing import Any
 
 from .. import search
-from ..client import CoreClient
+from ..client import CoreClient, until, within
 from ..ember import PURPOSE
 from ..errors import HearthError
+from ..methods import METHODS
 from .errors import WebError, from_core, need
 from .login import utc_text
 
@@ -33,6 +33,14 @@ CONTENT = ("kind", "title", "body", "evidence", "occurred_at")
 AUDIT_CHUNK = 500
 AUDIT_SCAN = 5000  # rows looked at for one page before the browser has to ask again
 NAMES_SECONDS = 10.0
+
+# The core gives up by itself after 15 seconds at its gate and 5 at the database, so one
+# call gets a little more. A core that does not run at all is noticed after 3, or after 6
+# if it stops during a call.
+CALL_SECONDS = 22.0
+READ_SECONDS = 25.0  # all core calls of one request, or those before its write
+AFTER_WRITE_SECONDS = 10.0  # reading back what was written
+STATE_SECONDS = 3.0
 
 
 def cursor_text(key: object) -> str:
@@ -64,15 +72,18 @@ class Core:
 
     def __init__(self, path: Path, credential: str, core_uid: int | None) -> None:
         self._client = CoreClient(path, "owner", credential, core_uid)
-        self._lock = threading.Lock()
         self._mode: Json | None = None
 
     def call(self, method: str, **params: Any) -> Json:
-        with self._lock:
-            try:
+        try:
+            if METHODS["owner"][method].writes:
+                self._client.connect()  # within what the request has left
+                with until(time.monotonic() + CALL_SECONDS):  # from here on it may happen
+                    return self._client.call(method, params)
+            with within(CALL_SECONDS):
                 return self._client.call(method, params)
-            except HearthError as error:
-                from_core(error)
+        except HearthError as error:
+            from_core(error)
 
     def rows(self, method: str, **params: Any) -> Iterator[Json]:
         """All rows of a list. Each page is a transaction of its own."""
@@ -85,21 +96,20 @@ class Core:
             cursor = {"cursor": page["next"]}
 
     def status(self) -> Json:
-        """Asked often, so a living connection answers it without an audit entry."""
+        """Asked often, so a core that runs answers it without an audit entry."""
         down = {"state": "unavailable", "mode": None, "agents_isolated_from_each_other": None}
-        if not self._lock.acquire(timeout=3):  # it is answering somebody right now
-            return {**down, **self._mode, "state": "ok"} if self._mode else down
+        if not self._client.is_alive() or self._client.waiting() > STATE_SECONDS:
+            return down
+        mode = self._mode
         try:
-            if self._mode is None or not self._client.is_connected():
-                self._mode = None
-                told = self._client.call("core_status", {})
+            if mode is None or not self._client.is_connected():
+                with within(STATE_SECONDS):
+                    told = self._client.call("core_status", {})
                 names = ("mode", "agents_isolated_from_each_other")
-                self._mode = {name: told[name] for name in names}
-            return {"state": "ok", **self._mode}
+                mode = self._mode = {name: told[name] for name in names}
+            return {"state": "ok", **mode}
         except HearthError:
             return down
-        finally:
-            self._lock.release()
 
     def close(self) -> None:
         self._client.close()
@@ -415,6 +425,7 @@ def _page(
 def _after_write(read: Callable[[], Json]) -> Json:
     """The change is made. Failing to read it back must not look like a refusal."""
     try:
-        return read()
+        with until(time.monotonic() + AFTER_WRITE_SECONDS):
+            return read()
     except (WebError, StopIteration):
         raise WebError("outcome_unknown") from None

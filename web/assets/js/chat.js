@@ -8,7 +8,7 @@ import { statusBadge } from './words.js';
 const LIMIT = 4000;
 const NEW = 'new';
 const fresh = () => ({
-  list: [], listLoading: false, listError: null, id: null, conv: null, loading: false, error: null, older: false,
+  list: [], listLoading: false, listError: null, id: null, conv: null, loading: false, error: null,
   turn: null, note: null, draft: '', sending: false,
 });
 let ui = fresh();
@@ -68,6 +68,7 @@ function keepFocus(e) { if (e.target.closest('button')) e.preventDefault(); }
 export function routeChat(id) { openRoute(id); }
 
 function openRoute(id) {
+  convRun++; // what is still on its way belongs to the chat before
   ui.note = null;
   ui.error = null;
   ui.conv = null;
@@ -142,25 +143,27 @@ async function loadConversation() {
   paint();
 }
 
+// Loading belongs to the chat as it was read. Read again, or another chat, it starts out idle.
 async function loadOlder() {
   const { conv } = ui;
-  if (!conv?.before || ui.older) return;
+  if (!conv?.before || conv.loadingOlder) return;
   const mine = convRun;
-  ui.older = true;
+  conv.loadingOlder = true;
   paintLog();
   try {
     const page = await getConversation(conv.id, conv.before);
-    if (mine !== convRun || ui.conv !== conv) return;
-    const known = new Set(conv.messages.map((m) => m.id));
-    const added = page.messages.filter((m) => !known.has(m.id));
-    conv.messages.unshift(...added);
-    conv.before = page.before;
-    say(`${count(added.length, 'earlier message')} added`);
+    if (mine === convRun && ui.conv === conv) { // otherwise the chat is being read again, and that answer counts
+      const known = new Set(conv.messages.map((m) => m.id));
+      const added = page.messages.filter((m) => !known.has(m.id));
+      conv.messages.unshift(...added);
+      conv.before = page.before;
+      say(`${count(added.length, 'earlier message')} added`);
+    }
   } catch (e) {
     if (is(e, 'unauthenticated')) return;
-    toast(errorText(e));
-  } finally { ui.older = false; }
-  if (!mount) return;
+    if (ui.conv === conv) toast(errorText(e));
+  } finally { conv.loadingOlder = false; }
+  if (!mount || ui.conv !== conv) return;
   const from = mount.log.scrollHeight - mount.log.scrollTop;
   paintLog({ keep: true });
   mount.log.scrollTop = mount.log.scrollHeight - from;
@@ -170,6 +173,7 @@ async function loadOlder() {
 async function ask() {
   const text = ui.draft.trim();
   if (!text || !canAsk()) return;
+  ui.id ||= NEW; // the list, which would choose a chat, may still be on its way
   ui.sending = true;
   ui.note = null;
   paintDock();
@@ -194,7 +198,7 @@ async function ask() {
     paint();
     return;
   }
-  const turn = { id, asked: text, status: '', tools: new Map(), text: '', started: Date.now(), abort: new AbortController(), cancelling: false, running: false };
+  const turn = { id, asked: text, status: '', since: Date.now(), tools: new Map(), text: '', started: Date.now(), abort: new AbortController(), cancelling: false, running: false };
   ui.turn = turn;
   ui.sending = false;
   ui.draft = '';
@@ -209,7 +213,7 @@ async function ask() {
       onStart: () => { turn.running = true; },
       on: (event, data) => {
         if (ui.turn !== turn) return;
-        if (event === 'status') { turn.status = String(data.status || ''); say(progress(turn)); }
+        if (event === 'status') { turn.status = String(data.status || ''); turn.since = Date.now(); say(progress(turn)); }
         else if (event === 'tool_call') turn.tools.set(data.call_id, data);
         else if (event === 'delta' && typeof data.text === 'string') turn.text += data.text;
         if (event === 'delta' && mount?.live?.isConnected && myTurn()) { mount.live.textContent = turn.text; toEnd(true); } else { paintDock(); if (event === 'delta') paintLog(); }
@@ -275,6 +279,8 @@ async function stop() {
 
 // Until the end it is not told whether anything was found, so the wait is explained after any search.
 const searched = (turn) => [...turn.tools.values()].some((t) => t.state === 'finished');
+// These steps take a moment. The model takes much longer, and that is no sign of a problem.
+const asksCore = (turn) => turn.status === 'searching' || turn.status === 'checking';
 function progress(turn) {
   if (turn.cancelling) return 'Stopping';
   return {
@@ -285,7 +291,8 @@ function progress(turn) {
 // One short line at most: on a small phone the panel must leave the chat visible.
 function explain(turn, seconds) {
   const failed = [...turn.tools.values()].find((t) => t.state === 'failed');
-  if (failed) return failed.error === 'core_unavailable' ? 'The search failed: the core service isn’t running.' : 'The search failed this time.';
+  if (failed) return failed.error === 'core_unavailable' ? 'The search failed: the data service isn’t responding.' : 'The search failed this time.';
+  if (status()?.core.available === false && (asksCore(turn) || searched(turn))) return 'This needs the data service, which isn’t responding.';
   if (turn.text) return '';
   if (searched(turn)) return 'An answer based on memories appears all at once.';
   return seconds >= 8 ? 'The model runs on this computer, so this takes a while.' : '';
@@ -298,6 +305,7 @@ function tick() {
   if (turn) {
     const s = Math.floor((Date.now() - turn.started) / 1000);
     if (s === 8) paintDock();
+    if (asksCore(turn) && Date.now() - turn.since > 3000) { turn.since = Infinity; mount.ctx.refreshStatus(); }
     const el = $('.elapsed', mount.dock);
     if (el) el.textContent = elapsed(s);
   } else if (busyElsewhere() && !ui.loading && ++polling % 5 === 0) loadConversation();
@@ -347,7 +355,7 @@ function paintLog({ keep = false } = {}) {
   } else if (!ui.conv && !turn && ui.id !== NEW) out.push(loadingPanel('Loading the chat…'));
   else {
     const messages = ui.conv?.messages || [];
-    if (ui.conv?.before) out.push(h('div', { class: 'more-row' }, button(ui.older ? 'Loading…' : 'Show earlier messages', loadOlder, '', { disabled: ui.older })));
+    if (ui.conv?.before) out.push(h('div', { class: 'more-row' }, button(ui.conv.loadingOlder ? 'Loading…' : 'Show earlier messages', loadOlder, '', { disabled: ui.conv.loadingOlder === true })));
     out.push(...messages.map(bubble));
     if (turn) {
       if (!asked(messages, turn)) out.push(bubble({ role: 'user', text: turn.asked }));
@@ -394,7 +402,7 @@ function source(s) {
 function withheld(reason) {
   const [title, text] = {
     sources_withdrawn: ['This answer was withdrawn', 'A memory it used is no longer shared, has expired, or was changed or deleted. The text has been erased, and sharing again won’t bring it back. You can ask again if you need to.'],
-    core_unavailable: ['This answer can’t be shown right now', 'The core service isn’t running, so we can’t check whether the memories it used are still allowed. Reload once it’s back, and the answer may reappear.'],
+    core_unavailable: ['This answer can’t be shown right now', 'Hearth’s data service isn’t responding, so we can’t check whether the memories it used are still allowed. Reload once it’s back, and the answer may reappear.'],
   }[reason] || ['This answer can’t be shown', `Reason: ${reason || 'not stated'}`];
   return h('div', { class: 'ember' }, h('div', { class: 'withheld-card', role: 'note', 'data-reason': reason }, h('b', {}, icon('lock'), title), h('p', {}, text),
     reason === 'core_unavailable' && button('Reload', () => { mount.ctx.refreshStatus(); loadConversation(); })));

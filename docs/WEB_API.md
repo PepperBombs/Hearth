@@ -119,10 +119,10 @@ require-trusted-types-for 'script'; trusted-types 'none'
 | 415 | `unsupported_media_type` | `Content-Type` 不是 JSON |
 | 429 | `limit_exceeded` | 达到上限，什么都没改 |
 | 500 | `internal_error` | 网关或核心出错 |
-| 503 | `core_unavailable` | 核心不可用。记忆与授权功能都停用 |
+| 503 | `core_unavailable` | 核心没有运行、没有应答或自己拒绝了。记忆与授权功能都停用。对写请求而言，**确实没有执行** |
 | 503 | `ember_unavailable` | Ember 服务不可用。其余功能照常 |
 | 503 | `model_unavailable` | Ember 在运行，但没有可用的本地模型。旧对话仍可读 |
-| 504 | `outcome_unknown` | 写操作已发出但没收到结果。**不要自动重试**，重新读取后由用户决定 |
+| 504 | `outcome_unknown` | 写操作已发出但没收到结果。可能已经执行，也可能稍后才执行。**不要自动重试**，重新读取后由用户决定 |
 
 ## 状态
 
@@ -141,7 +141,25 @@ require-trusted-types-for 'script'; trusted-types 'none'
 - `ember.state`：`ok`、`unavailable`。
 - `model.state`：`ok`、`loading`、`missing`（没有模型文件）、`unavailable`、`unknown`（Ember 不可用，无从得知）。`name` 可为 `null`。
 
-核心不可用时此接口仍返回 200。
+核心不可用时此接口仍返回 200。每次都实际询问核心是否运行，不写审计。核心或 Ember 挂起时最迟约 10 秒返回，不占用其他请求的线程。
+
+## 等待上限
+
+核心挂起时，每个请求都在有限时间内结束，不会无限期等待。依据见[决策 026](DECISIONS.md)。
+
+| 请求 | 核心没有运行 | 网关的最长时间 |
+| --- | --- | --- |
+| 读取 | 约 3 秒，请求途中停住约 6 秒 | 约 25 秒，读取对话约 33 秒 |
+| 写入 | 约 3 秒 `core_unavailable`，已发出时约 6 秒 `outcome_unknown` | 约 57 秒 |
+| `GET /status` | 约 3 秒 | 约 10 秒 |
+| 发送消息，到第一个事件 | 约 3 秒 `core_unavailable`，消息没有存入 | 约 23 秒 |
+| 事件流 | 约 6 秒内以扣留标记或 `error` 结束 | 不限总时长，每 15 秒至少一行保活注释 |
+
+- 前端须有自己的、更长的上限：读 40 秒，写 65 秒，状态与登录 15 秒，发送消息到响应头 30 秒，事件流静默 45 秒。写入超过上限时按 `outcome_unknown` 处理。
+- **不要用总时长判断事件流**。模型写作可以超过一分钟，保活注释仍在到达就表示一切正常。
+- 超时、被替换或已取消的请求，其结果一律丢弃。
+- 核心恢复后同一会话继续有效，重新读取即可，不需要重新登录。
+- 新建和删除对话、发送消息时，Ember 收到了请求却没有答复，返回 504 `outcome_unknown`。
 
 ## 记忆
 
@@ -449,6 +467,7 @@ Ember 不可用时本节接口返回 503 `ember_unavailable`，页面其余部�
 - `title` 是用户在该对话中的第一句话，未发言时为空串。
 - `withheld` 为 `true` 时没有 `text`、`sources` 和标题。`reason` 为 `sources_withdrawn`（某个来源已撤权、过期、删除，或 Ember 已可读到它的新版本，存储的回答已擦除，重新授权也不恢复）或 `core_unavailable`（暂时无法核对，核心恢复后重新读取可能再次出现）。界面不保留先前显示过的文字。
 - `sources` 是 Ember 实际读到的记忆，由服务记录，不是模型自称的引用。没有时为 `[]`。`title` 和 `status` 在 Ember 未获准读取相应字段时为 `null`。`scope` 由网关经所有者通道补上，查不到时为 `null`，它不会传回给 Ember。
+- 来源中有未经所有者确认的记忆时，`text` 末尾有服务加上的固定段落，如 `At least one source is unconfirmed.`。它按读取时的状态生成，不是模型写的，条件和措辞见 [EMBER_IPC](EMBER_IPC.md)。页面当作普通文字显示。
 - `stop_reason`：`complete`、`length`（达到长度上限）、`cancelled`、`error`。
 
 `DELETE /ember/conversations/{id}` 返回 204，不可撤销。

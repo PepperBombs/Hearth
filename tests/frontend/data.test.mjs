@@ -279,7 +279,7 @@ await section('access records', async () => {
 
 await section('core down', async () => {
   const f = await fixture('--core', 'down'); const t = await open(browser, f.url); await wait(t.page, 700);
-  check(/core service isn’t running/.test(await t.page.locator('#rows').innerText()) && await t.page.getByRole('button', { name: 'Add a memory' }).isDisabled(), 'a stopped core is explained and writing is off');
+  check(/data service isn’t responding/.test(await t.page.locator('#rows').innerText()) && await t.page.getByRole('button', { name: 'Add a memory' }).isDisabled(), 'a stopped core is explained and writing is off');
   await t.shot('core-down-desktop'); await t.context.close(); await f.stop();
 });
 

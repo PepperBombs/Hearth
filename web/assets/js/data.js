@@ -243,7 +243,10 @@ export function layoutData() { if (mount) { paintTop(); paintDetail(); } }
 /* Online state or core state changed: only the enabled state of buttons depends on it. */
 export function statusData() {
   if (!mount) return;
-  if (ui.error && mount.ctx.online && mount.ctx.status?.core.available) load();
+  if (mount.ctx.online && mount.ctx.status?.core.available) {
+    if (ui.error) load();
+    if (ui.id && ui.detailError?.code === 'core_unavailable') loadDetail();
+  }
   const now = app.canWrite();
   if (now === writable) return;
   writable = now;
@@ -288,7 +291,7 @@ function paintList() {
   box.setAttribute('aria-busy', String(ui.loading));
   const out = [];
   if (ui.error) {
-    out.push(errorPanel({ title: ui.error.code === 'core_unavailable' ? 'The core service isn’t running' : 'Couldn’t load this', detail: errorText(ui.error), offline: ui.error.code === 'offline', retry: load }));
+    out.push(errorPanel({ title: ui.error.code === 'core_unavailable' ? 'The data service isn’t responding' : 'Couldn’t load this', detail: errorText(ui.error), offline: ui.error.code === 'offline', retry: load }));
   } else if (ui.loading && !ui.items.length) out.push(loadingPanel());
   else if (!ui.items.length) out.push(emptyList());
   else {

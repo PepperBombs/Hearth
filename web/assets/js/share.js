@@ -170,13 +170,10 @@ async function finish(app, want) {
 export async function revokeAll(app, grants, before = '') {
   sheet('Stopping…', loadingPanel('One moment'));
   whenDismissed(() => {});
-  const failed = [];
-  for (const g of grants) {
-    try { await revokeGrant(g.id); } catch (e) {
-      if (signedOut(e)) return;
-      failed.push(e);
-    }
-  }
+  // All at once, so that one without an answer does not hold up the others.
+  const results = await Promise.allSettled(grants.map((g) => revokeGrant(g.id)));
+  const failed = results.filter((r) => r.status === 'rejected').map((r) => r.reason);
+  if (failed.some(signedOut)) return;
   if (failed.length) {
     sheet('Sharing may not have stopped', before && h('p', {}, before),
       h('p', {}, `We couldn’t confirm that ${count(failed.length, 'permission')} stopped. ${errorText(failed[0])} Content may still be shared. Reload to check.`),

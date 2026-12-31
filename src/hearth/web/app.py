@@ -10,17 +10,19 @@ import asyncio
 import json
 import re
 import sys
+import time
 from collections.abc import Awaitable, Callable, MutableMapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qsl
 
+from ..client import until
 from ..protocol import ProtocolError, decode_payload
 from .ember import Ember, Turn
 from .errors import WebError, need
 from .login import Session, Sessions
-from .owner import Json, Owner, limit_of
+from .owner import READ_SECONDS, Json, Owner, limit_of
 from .static import Files
 
 API = "/api/v1"
@@ -29,6 +31,7 @@ MAX_BODY = 512 * 1024
 BODY_SECONDS = 15.0
 KEEP_ALIVE_SECONDS = 15.0
 MAX_TURNS = 8
+STATUS_THREADS = 4
 
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self';"
@@ -103,12 +106,14 @@ def _version(call: Call) -> int | None:
 
 def routes(owner: Owner, ember: Ember) -> list[Route]:
     paged = frozenset({"limit", "cursor"})
+    asking = ThreadPoolExecutor(STATUS_THREADS, "health")
 
     def status(_: Call) -> Json:
-        chat, model = ember.status()
-        return {
-            "dev_fixture": False, "core": owner.core.status(), "ember": chat, "model": model,
-        }  # fmt: skip
+        """Both are asked at the same time, so neither adds to the other's silence."""
+        told = asking.submit(ember.status)
+        core = owner.core.status()
+        chat, model = told.result()
+        return {"dev_fixture": False, "core": core, "ember": chat, "model": model}
 
     return [
         Route("GET", "/status", status),
@@ -189,6 +194,11 @@ def routes(owner: Owner, ember: Ember) -> list[Route]:
     ]  # fmt: skip
 
 
+def _run_until(end: float, route: Route, call: Call) -> Json | None:
+    with until(end):
+        return route.run(call)
+
+
 def _bare(call: Call, run: Callable[[], Json]) -> Json:
     """For requests whose body has nothing to say."""
     need(not call.body)
@@ -225,6 +235,8 @@ class Gateway:
         # Ember being slow must not keep the owner from the memories, or from revoking.
         self._core_pool = ThreadPoolExecutor(8, "core")
         self._ember_pool = ThreadPoolExecutor(8, "ember")
+        # Whether they work has to be told most of all when the others are waiting.
+        self._status_pool = ThreadPoolExecutor(STATUS_THREADS, "status")
         self._turn_pool = ThreadPoolExecutor(MAX_TURNS, "turn")
         self._turns = 0
 
@@ -310,7 +322,17 @@ class Gateway:
                 need(query.keys() <= route.query)
                 call = Call(query, body, list(match.groups()))
                 pool = self._ember_pool if route.ember else self._core_pool
-                result = await asyncio.get_running_loop().run_in_executor(pool, route.run, call)
+                if path == "/status":
+                    pool = self._status_pool
+                end = time.monotonic() + READ_SECONDS  # waiting for a thread counts as well
+                try:
+                    result = await asyncio.get_running_loop().run_in_executor(
+                        pool, _run_until, end, route, call
+                    )
+                except WebError as error:
+                    if route.withdraws and error.code == "outcome_unknown":
+                        self._ember_pool.submit(self._ember.recheck)  # it may have happened
+                    raise
                 if route.withdraws:  # it is done; this must neither delay nor fail it
                     self._ember_pool.submit(self._ember.recheck)
                 return Answer(route.status, result)

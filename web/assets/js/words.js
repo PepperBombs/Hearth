@@ -89,7 +89,7 @@ const ACTIONS = {
   'grant.revoke': ['stopped sharing', 'stop sharing'], 'grant.list': ['looked at sharing', 'look at sharing'],
   'access.request': ['asked for access to a memory', 'ask for access to a memory'], 'access.review': ['looked at a request', 'look at a request'],
   'access.list': ['looked at the requests', 'look at the requests'], 'access.deny': ['denied a request', 'deny a request'],
-  'audit.read': ['looked at the activity', 'look at the activity'], 'core.status': ['checked the core service', 'check the core service'],
+  'audit.read': ['looked at the activity', 'look at the activity'], 'core.status': ['checked the data service', 'check the data service'],
   'session.start': ['connected to Hearth', 'connect to Hearth'],
   'agent.list': ['looked at the list of agents', 'look at the list of agents'], 'agent.register': ['registered an agent', 'register an agent'],
   'agent.disable': ['turned off an agent', 'turn off an agent'], 'agent.set_provider': ['changed the model behind an agent', 'change the model behind an agent'],

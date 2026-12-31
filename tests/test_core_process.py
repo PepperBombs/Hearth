@@ -24,7 +24,7 @@ from hearth.owner_service import initialize
 from hearth.protocol import request
 from hearth.runtime import ChannelAccess, RuntimeRefusal
 from hearth.storage import Database
-from hearth.wire import Wire
+from hearth.wire import Disconnected, Wire
 from tests.conftest import World, error_code
 from tests.harness import (
     SRC,
@@ -378,9 +378,14 @@ def test_lost_write_response_is_not_repeated(site: Site, tmp_path: Path):
                 near = Wire(listener.accept()[0])
             except OSError:
                 return
+            try:
+                hello = near.receive(5)
+            except Disconnected:  # only asked whether anybody is here
+                near.close()
+                continue
             connections.append(near)
             far = site.raw("agent")
-            far.send(near.receive(5), 5)
+            far.send(hello, 5)
             near.send(far.receive(5), 5)
             far.send(near.receive(5), 5)
             assert far.receive(5)["ok"] is True

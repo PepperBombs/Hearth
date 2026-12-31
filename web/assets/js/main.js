@@ -1,5 +1,5 @@
 import { $, h, icon } from './dom.js';
-import { ApiError, errorText, getSession, getStatus, hasToken, login, logout, whenSignedOut } from './api.js';
+import { ApiError, abandonReads, errorText, getSession, getStatus, hasToken, login, logout, whenCoreIsSilent, whenSignedOut } from './api.js';
 import { button, dismissSheet, ends, sheet, shutSheet, toast } from './ui.js';
 import { discardEdit, hasUnsavedEdit, layoutData, leaveData, renderData, resetData, routeData, statusData } from './data.js';
 import { renderSpaces, leaveSpaces } from './spaces.js';
@@ -91,7 +91,7 @@ function health() {
   if (!state.online) return ['bad', 'You’re offline'];
   if (!s) return ['', 'Checking status'];
   if (s.lost) return ['bad', 'Can’t reach Hearth'];
-  if (s.core.available === false) return ['bad', 'Core service isn’t running'];
+  if (s.core.available === false) return ['bad', 'Data service isn’t responding'];
   if (s.ember.available === false) return ['warn', 'Ember isn’t running'];
   if (s.model.state === 'loading') return ['warn', 'Model is loading'];
   if (s.model.available === false) return ['warn', 'Model unavailable'];
@@ -217,6 +217,14 @@ function renderUnreachable(e) {
     h('p', { role: 'alert' }, errorText(e)), button('Try again', boot, 'go1'))));
 }
 
+// So that the page does not say that all is well next to an error. Not again at once, because a
+// core that is well after all makes the page load again.
+let doubted = 0;
+whenCoreIsSilent(() => {
+  if (state.status?.core.available === false || Date.now() - doubted < 10000) return;
+  doubted = Date.now();
+  refreshStatus();
+});
 whenSignedOut(() => renderLogin('You’ve been signed out. Enter a new sign-in code.'));
 
 /* ---------- pages ---------- */
@@ -233,6 +241,7 @@ function render() {
   renderNotice();
   if (shown === at) { page.route?.(id, version); return; }
   PAGES[shown]?.leave();
+  abandonReads();
   shown = at;
   viewEl.className = 'view';
   viewEl.replaceChildren();
@@ -248,13 +257,13 @@ function guarded(then) {
 function openSettings() {
   closeDrawer();
   const s = state.status;
-  const names = { ok: 'Working', unavailable: 'Not running', loading: 'Loading', missing: 'No model file', unknown: 'Unknown' };
+  const names = { ok: 'Working', unavailable: 'Not running', silent: 'Not responding', loading: 'Loading', missing: 'No model file', unknown: 'Unknown' };
   const row = (name, v, more) => h('div', { class: 'settings-row' }, h('span', { class: `status-dot ${v?.available ? 'ok' : v?.available === false ? 'bad' : ''}` }),
     h('span', { class: 'grow' }, name, h('small', {}, [v ? names[v.state] || v.state : 'Checking', more].filter(Boolean).join(', '))));
   sheet('Settings',
     h('fieldset', { class: 'seg' }, h('legend', { class: 'sr' }, 'Appearance'), [['auto', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => h('label', {}, h('input', { type: 'radio', name: 'theme', value: k, checked: state.theme === k, onchange: () => saveTheme(k) }), label))),
     h('div', { class: 'settings-list' },
-      row('Core service (memories and sharing)', s?.core, s?.core.isolated === true ? 'agents are isolated from each other' : s?.core.isolated === false ? 'warning: agents are not isolated from each other' : ''),
+      row('Data service (memories and sharing)', s?.core && s.core.state === 'unavailable' ? { ...s.core, state: 'silent' } : s?.core, s?.core.isolated === true ? 'agents are isolated from each other' : s?.core.isolated === false ? 'warning: agents are not isolated from each other' : ''),
       row('Ember', s?.ember), row('Model on this computer', s?.model, s?.model.name)),
     h('p', { class: 'tip' }, 'Signing out signs out every open Hearth tab.'),
     ends(button('Sign out', async () => {

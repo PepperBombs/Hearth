@@ -11,12 +11,15 @@ from __future__ import annotations
 import json
 import os
 import re
+import signal
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from hearth.ember.agent import Limits
 from isolation import demo_data
 from isolation import environment as env
 from tests.chrome import Chrome, Page, installed
@@ -155,9 +158,12 @@ class Owner:
         self.answered()
 
     def streams(self) -> list[str]:
-        """All that the page was sent as event streams since it was loaded."""
+        """All that the page was sent as event streams since it was loaded.
+
+        In plain characters. JSON escapes Chinese ones, and no search would find them.
+        """
         found: list[str] = self.page.run("window.streams")
-        return found
+        return [re.sub(r"\\u([0-9a-f]{4})", lambda x: chr(int(x[1], 16)), text) for text in found]
 
     def shot(self, name: str) -> None:
         if SHOTS:
@@ -245,8 +251,12 @@ def test_the_seven_steps_in_the_page(real: Demo, chrome: Chrome) -> None:
     owner.chat()
     owner.ask("白桦项目的内部代号是什么？")  # 4. not found, and no hint
     log = owner.log()
-    assert PRIVATE not in log and log.count("白桦项目的") == 1  # only the question names it
+    assert PRIVATE not in log and "Based on 2 memories" in log
     streams = owner.streams()
+    named = re.search(r"^event: sources\ndata: (.*)$", streams[2], re.M)
+    assert named is not None and "银杏" in named[1] and "白桦" not in named[1]
+    # The model may confuse projects. Told at the end, so that the other steps run as well.
+    confused = re.search(f"白桦项目的(内部)?代号(是|为|：)\\W*({CODE}|{KEPT})", log)
     assert len(streams) == 3 and PRIVATE not in "".join(streams) and CODE not in streams[0]
     # The answer came as a whole, with its sources right before it.
     names = re.findall(r"^event: (\w+)", streams[1], re.M)
@@ -280,6 +290,7 @@ def test_the_seven_steps_in_the_page(real: Demo, chrome: Chrome) -> None:
     owner.ask("银杏项目的内部代号是什么？")
     assert KEPT in owner.log() and "Based on 1 memory" in owner.log()
     assert owner.page.complaints() == []
+    assert confused is None, f"the model gave another project's code: {log}"
 
 
 @needs_model
@@ -320,6 +331,56 @@ def test_waiting_stopping_and_revoking_during_an_answer(real: Demo, chrome: Chro
     assert '"withheld": true' in stream or '"withheld":true' in stream
     owner.shot("revoked")
     assert owner.page.complaints() == []
+
+
+@needs_model
+def test_a_long_answer_outlasts_the_core_limit(real: Demo, chrome: Chrome) -> None:
+    """The model may write for longer than any core call may take. A silent core ends it."""
+    owner = Owner(chrome, real)
+    owner.sign_in()
+    title, body = demo_data.CLAIMED[0][1:3]
+    owner.share(title, body)
+    long = (
+        f"Look up the {title.lower()}. Then write a detailed introduction to it for a new"
+        " colleague, in English, about 900 words in many paragraphs."
+    )
+    searched = "document.querySelector('.chat-dock').innerText.includes('appears all at once')"
+    limit = Limits().core_seconds
+    owner.chat()
+    owner.send(long)
+    owner.page.until(searched, ANSWER)
+    begun = time.monotonic()
+    while owner.page.run("document.querySelector('.chat-progress') !== null"):
+        assert "isn’t responding" not in owner.page.text()
+        assert time.monotonic() - begun < 2 * ANSWER
+        time.sleep(0.5)
+    took = time.monotonic() - begun
+    print(f"the answer took {took:.0f} seconds after the search")
+    assert took > limit  # the prompt asks for more than Ember may write
+    assert "Based on 1 memory" in owner.log() and "withheld" in owner.streams()[-1]
+    text = str(owner.page.run("[...document.querySelectorAll('.ember-text')].at(-1).innerText"))
+    assert len(text.split()) > 100, text
+    owner.shot("long-answer")
+
+    owner.chat()
+    owner.send(long)
+    owner.page.until(searched, ANSWER)
+    core = [pid for pid, line in real.running().items()
+            if "/bin/hearth-core serve" in line and "isolation" not in line]  # fmt: skip
+    os.kill(core[0], signal.SIGSTOP)
+    begun = time.monotonic()
+    try:
+        owner.page.shows("This answer can’t be shown right now", 40)
+        print(f"a frozen core ended it after {time.monotonic() - begun:.0f} seconds")
+        assert not {"sources", "delta"} & set(
+            re.findall(r"^event: (\w+)", owner.streams()[-1], re.M)
+        )
+    finally:
+        os.kill(core[0], signal.SIGCONT)
+    owner.page.click("Reload", "#log")
+    owner.page.until("document.querySelector('[data-reason=core_unavailable]') === null", 30)
+    owner.ask(f"What does the {title.lower()} say? One sentence.")
+    assert "Based on 1 memory" in owner.log()
 
 
 # Turns that end at once, to fill more than one page of a conversation.

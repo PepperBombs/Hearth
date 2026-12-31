@@ -110,7 +110,7 @@ def test_the_cookie_or_the_token_alone_is_worth_nothing(
             ):  # fmt: skip
                 reply = browser.send(method, f"/api/v1{where}", NEW, {name: value})
                 assert (reply.status, reply.code) == (401, "unauthenticated")
-                assert title not in reply.body.decode() and not reply.cookies
+                assert title not in str(reply.json) and not reply.cookies
             seen = browser.send("GET", "/api/v1/session", headers={name: value})
             assert seen.json == {
                 "authenticated": False, "csrf_token": None, "expires_at": None,

@@ -256,6 +256,13 @@ class Store:
             "m.conversation_id = ? AND m.seq < ?", (conversation_id, before or 2**62), MESSAGE_PAGE
         )
 
+    def question(self, conversation_id: str, seq: int) -> str | None:
+        """What the answer at a position was asked."""
+        found = self._entries(
+            "m.conversation_id = ? AND m.role = 'user' AND m.seq < ?", (conversation_id, seq), 1
+        )
+        return found[0].text if found else None
+
     def history(self, conversation_id: str) -> list[Entry]:
         return self._entries("m.conversation_id = ?", (conversation_id,), MAX_MESSAGES)
 

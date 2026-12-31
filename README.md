@@ -32,18 +32,25 @@ python3.11 -m venv .venv
 .venv/bin/ruff check src tests isolation
 ```
 
-## 试用
+## 只试用核心
+
+要在浏览器中聊天和管理记忆，按[本机演示](docs/DEMO.md)操作。**本节的命令只启动核心**，没有网页、登录码和模型，数据目录也与演示无关。
+
+每个终端都先进入仓库根目录并启用环境，新开的终端不会继承：
+
+```sh
+. .venv/bin/activate
+```
 
 数据库、套接字和凭据放在仓库外，数据目录与运行目录不能互相包含，两者的上级目录不能被其他用户写入。凭据只写入新建的 0600 文件，不在终端显示。
 
 ```sh
-export PATH="$PWD/.venv/bin:$PATH"
 mkdir -m 700 ~/hearth-demo
 hearth-core init --data-dir ~/hearth-demo/data --credential-out ~/hearth-demo/owner.credential
 hearth-core serve --mode single-user --data-dir ~/hearth-demo/data --runtime-dir ~/hearth-demo/run
 ```
 
-`serve` 在前台运行，出现 `hearth-core: ready` 后可用，按 Ctrl-C 或发送 SIGTERM 停止。在另一个终端操作：
+`serve` 在前台运行，出现 `hearth-core: ready` 后可用，按 Ctrl-C 或发送 SIGTERM 停止。在另一个终端同样启用环境后操作：
 
 ```sh
 export HEARTH_OWNER_SOCKET=~/hearth-demo/run/owner/owner.sock

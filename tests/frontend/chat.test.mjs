@@ -153,6 +153,34 @@ for (const size of [[1440, 900], [390, 844], [360, 640], [320, 568]]) {
   });
 }
 
+await section('STUB: a silent stream and results that come too late', async () => {
+  const f = await fixture(); let alive = true; let late = null; const ended = [];
+  const s = await stubInFront(f.url, async (req, res) => {
+    if (/\/messages$/.test(req.url)) {
+      res.on('close', () => ended.push(Date.now()));
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' }); res.write(sse('status', { status: 'generating' }));
+      const beat = setInterval(() => { if (alive) res.write(': still working\n\n'); }, 1000); res.on('close', () => clearInterval(beat));
+      return true;
+    }
+    if (late && /\/memories\?/.test(req.url) && /q=slow/.test(req.url)) { late.push(res); return true; }
+    return false;
+  });
+  const t = await start(s.url, { hurry: 15 }); const { page } = t; // silence counts after 3 s instead of 45
+  await say(page, 'A long question'); await wait(page, 6000);
+  check(/Writing the answer/.test(await dock(page)) && !/responding|in time/.test(await dock(page)), 'a model that writes for long is not cut off while the stream lives');
+  alive = false; await idle(page); await wait(page, 300);
+  check(/didn’t answer in time/.test(await dock(page)), 'a silent stream ends with a reason', await dock(page));
+  check(ended.length === 1 && t.calls.filter((c) => c.path.endsWith('/messages')).length === 1, 'its connection is closed and nothing is sent again');
+  late = []; await page.locator('.side a', { hasText: 'My Data' }).click(); await page.waitForSelector('.row');
+  await page.fill('#q', 'slow'); await page.waitForFunction(() => /Loading/.test(document.querySelector('.meta').textContent)); await wait(page, 400);
+  await page.fill('#q', 'storage'); await page.waitForFunction(() => /memor/.test(document.querySelector('.meta').textContent)); const now = await page.locator('#rows').innerText();
+  for (const res of late) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ items: [], next_cursor: null })); }
+  await wait(page, 500); check(late.length === 1 && await page.locator('#rows').innerText() === now && /Storage/i.test(now), 'a late list does not replace a newer one', now);
+  await page.fill('#q', 'slow again'); await page.waitForFunction(() => /didn’t answer in time/.test(document.querySelector('#rows').textContent), null, { timeout: 9000 });
+  check(await page.locator('#rows').getByRole('button', { name: 'Try again' }).count() === 1, 'a list without an answer can be asked for again');
+  await t.context.close(); await s.stop(); await f.stop();
+});
+
 await section('spaces', async () => {
   const f = await fixture(); const t = await open(browser, f.url); const { page } = t;
   await page.locator('.side a', { hasText: 'Spaces' }).click(); await wait(page);

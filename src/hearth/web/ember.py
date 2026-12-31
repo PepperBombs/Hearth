@@ -16,7 +16,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from ..client import peer_uid
+from ..client import peer_uid, within
 from ..protocol import Message, ProtocolError, request
 from ..wire import Disconnected, Wire
 from .errors import TEXTS, WebError, from_ember, need
@@ -24,12 +24,18 @@ from .errors import TEXTS, WebError, from_ember, need
 Json = dict[str, Any]
 
 CONNECT_SECONDS = 3.0
-CALL_SECONDS = 60.0  # it checks every source of a conversation with the core
+# Longer than Ember waits for the core (25), so that its own answer arrives.
+CALL_SECONDS = 30.0
+HEALTH_SECONDS = 10.0  # Ember waits 5 for the model server and 3 for the core
+RECHECK_SECONDS = 120.0  # nobody waits for it, and it reads every source there is
+FIRST_SECONDS = 20.0  # until Ember says that it has taken a message
+SCOPE_SECONDS = 2.0  # for a detail that may be missing, on an answer that is ready
 EVENT_SECONDS = 1800.0  # another answer may be ahead in the queue
 MAX_TEXT = 4000
 
 _SOURCE = ("memory_id", "title", "version", "status")
 _CONVERSATION = ("conversation_id", "title", "created_at", "updated_at", "busy")
+_WRITES = ("conversation_create", "conversation_delete")
 _EVENTS = {
     "status": ("status",),
     "tool_call": ("call_id", "tool", "state", "result_count", "error"),
@@ -73,13 +79,14 @@ class Ember:
             raise
         return wire
 
-    def call(self, method: str, **params: Any) -> Json:
+    def call(self, method: str, seconds: float = CALL_SECONDS, **params: Any) -> Json:
         wire = self._open()
+        lost = "outcome_unknown" if method in _WRITES else "ember_unavailable"
         try:
-            wire.send(request("1", method, params), CALL_SECONDS)
-            return _result(wire.receive(CALL_SECONDS))
+            wire.send(request("1", method, params), seconds)
+            return _result(wire.receive(seconds))
         except (OSError, Disconnected, ProtocolError):
-            raise WebError("ember_unavailable") from None
+            raise WebError(lost) from None
         finally:
             wire.close()
 
@@ -88,7 +95,7 @@ class Ember:
     def status(self) -> tuple[Json, Json]:
         """The state of Ember and of the model behind it."""
         try:
-            told = _picked(self.call("health")["model"], ("state", "name"))
+            told = _picked(self.call("health", HEALTH_SECONDS)["model"], ("state", "name"))
         except (WebError, KeyError):
             return {"state": "unavailable"}, {"state": "unknown", "name": None}
         state = told["state"] if told["state"] in ("ok", "loading") else "unavailable"
@@ -116,7 +123,8 @@ class Ember:
             self.call("conversation_get", **params), (*_CONVERSATION, "messages", "before")
         )
         earlier = None if found["before"] is None else str(found["before"])
-        messages = [self._message(item) for item in found["messages"]]
+        with within(SCOPE_SECONDS):
+            messages = [self._message(item) for item in found["messages"]]
         return {**found, "messages": messages, "before": earlier}
 
     def delete(self, conversation_id: str) -> None:
@@ -137,7 +145,7 @@ class Ember:
             try:
                 self._recheck_wanted.clear()
                 with suppress(WebError):
-                    self.call("recheck")
+                    self.call("recheck", RECHECK_SECONDS)
             finally:
                 self._recheck_lock.release()
 
@@ -147,14 +155,14 @@ class Ember:
         wire = self._open()
         try:
             params = {"conversation_id": conversation_id, "text": body["text"]}
-            wire.send(request("1", "send", params), CALL_SECONDS)
-            first = wire.receive(EVENT_SECONDS)
+            wire.send(request("1", "send", params), FIRST_SECONDS)
+            first = wire.receive(FIRST_SECONDS)
             if "event" not in first:
                 _result(first)
                 raise WebError("internal_error")
         except (OSError, Disconnected, ProtocolError):
             wire.close()
-            raise WebError("ember_unavailable") from None
+            raise WebError("outcome_unknown") from None  # it may have been stored
         except BaseException:
             wire.close()
             raise
@@ -162,9 +170,11 @@ class Ember:
 
     # -- shaping -----------------------------------------------------------------------
 
-    def _source(self, raw: object) -> Json:
-        source = _picked(raw, _SOURCE)
-        return {**source, "scope": self._scope_of(str(source["memory_id"]))}
+    def _sources(self, raw: list[object]) -> list[Json]:
+        """The scope is only a label, so the core gets little time for it."""
+        with within(SCOPE_SECONDS):
+            sources = [_picked(item, _SOURCE) for item in raw]
+            return [{**item, "scope": self._scope_of(str(item["memory_id"]))} for item in sources]
 
     def _message(self, raw: object) -> Json:
         base = _picked(raw, ("message_id", "role", "created_at", "withheld"))
@@ -173,13 +183,13 @@ class Ember:
         if base["role"] == "user":
             return {**base, **_picked(raw, ("text",))}
         said = _picked(raw, ("text", "stop_reason", "sources"))
-        return {**base, **said, "sources": [self._source(item) for item in said["sources"]]}
+        return {**base, **said, "sources": self._sources(said["sources"])}
 
     def _event(self, name: object, data: object) -> tuple[str, Json] | None:
         """An event as documented, or None for one the browser would not know."""
         if name == "sources":
             found = _picked(data, ("sources",))["sources"]
-            return "sources", {"sources": [self._source(item) for item in found]}
+            return "sources", {"sources": self._sources(found)}
         if name == "done":
             return "done", {"message": self._message(_picked(data, ("message",))["message"])}
         if name == "error":
