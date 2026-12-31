@@ -12,6 +12,7 @@ import sys
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 import anyio
 import pytest
@@ -141,7 +142,7 @@ def test_share_read_revoke_and_restart(lab: Lab) -> None:
     a_id, a = lab.agent("agent-a", "--propose-scope", SCOPE)
     b_id, b = lab.agent("agent-b", "--may-request-access")
     private = add_private(lab)
-    decision = {"kind": "decision", "title": "存储方案", "body": BODY}
+    decision: dict[str, Any] = {"kind": "decision", "title": "存储方案", "body": BODY}
     # Written by A when agents could still write.
     shared, kept = (old_claim(lab.db, a_id, scope=SCOPE, **decision) for _ in range(2))
 

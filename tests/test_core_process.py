@@ -16,6 +16,7 @@ from pathlib import Path
 
 import anyio
 import pytest
+from mcp import Client
 
 from hearth import runtime
 from hearth.client import CoreClient, configured_core_uid
@@ -567,7 +568,7 @@ def test_two_agents_changing_the_same_version_cannot_both_win(lab: Lab):
     async def scenario() -> list[object]:
         results: list[object] = []
 
-        async def attempt(client: object, body: str) -> None:
+        async def attempt(client: Client, body: str) -> None:
             made = await ok(
                 client, "memory_propose_update", memory_id=memory, base_version=1,
                 **{**DECISION, "body": body}, purpose=PURPOSE,

@@ -201,7 +201,8 @@ def test_a_proposal_shows_which_older_grants_still_share(site: OldSite) -> None:
 
 def test_an_outside_agent_cannot_tell_ended_from_missing(site: OldSite) -> None:
     for name in ("both", "reads-only"):
-        client, replies = site.raw("agent", f"sample-{name}"), []
+        client = site.raw("agent", f"sample-{name}")
+        replies: list[Any] = []
         for memory in (READ["memory_id"], IDS["memories"]["private"], MISSING):
             for extra in ({}, {"fields": ["body"]}):
                 client.send(

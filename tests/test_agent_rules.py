@@ -245,7 +245,8 @@ def test_every_result_says_what_it_supports(site: Site) -> None:
     assert said("memory_search", query="秘密") == (NOTHING, 0)
     partial = call_tool(site.b, "memory_search", {**purpose, "query": "本地 Zebra"})
     assert partial["note"] == PARTIAL
-    (item,) = partial["items"]  # type: ignore[misc]
+    items: Any = partial["items"]
+    (item,) = items
     assert item["lacks"] == ["Zebra"] and item["fields"]["title"] == "存储方案"
     assert (item["memory_id"], item["version"]) == (site.d, 1)
     # Without asking for parts the core answers as before.

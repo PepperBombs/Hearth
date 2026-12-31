@@ -126,7 +126,7 @@ def test_the_seven_steps_with_the_real_model(real: Demo, monkeypatch) -> None:
     talk = Talk(real.started())
     assert talk.browser.get("/status", c.STATUS)["model"]["state"] == "ok"
 
-    # 1. A writes D. P is the owner's alone. B can read neither.
+    # 1. A proposes D and the owner accepts it. P is the owner's alone. B can read neither.
     shared, kept = write_as_agent(real)
     private = talk.browser.do(
         "POST", "/memories", {"scope": demo_data.SCOPE, **content("白桦", PRIVATE)}, c.MEMORY, 201

@@ -73,6 +73,15 @@ class Demo:
         assert browser.login(found[1]).status == 200
         return browser
 
+    def client(self, name: str) -> StdioServerParameters:
+        """As the printed configuration says, from a directory that has nothing to do with it."""
+        shown = self.run("client-config", name, "--client", "generic")
+        assert shown.returncode == 0 and "credential" not in shown.stdout, self.output
+        found = json.loads(shown.stdout)["mcpServers"]["hearth"]
+        return StdioServerParameters(
+            command=found["command"], args=found["args"], env=found["env"], cwd="/"
+        )
+
     def supervisor(self) -> int:
         return int(json.loads((self.home / "run.json").read_text())["pid"])
 
@@ -272,15 +281,8 @@ def test_a_client_of_your_own(place: Demo) -> None:
     assert place.run("connect", "laptop", *ask).returncode == 1
     assert place.run("disconnect", "ember").returncode == 1  # not one of the two
 
-    def server(name: str) -> StdioServerParameters:
-        shown = place.run("client-config", name, "--client", "generic")
-        found = json.loads(shown.stdout)["mcpServers"]["hearth"]
-        assert shown.returncode == 0 and "credential" not in shown.stdout
-        return StdioServerParameters(command=found["command"], args=found["args"],
-                                     env=found["env"], cwd="/")  # fmt: skip
-
     async def use() -> None:
-        async with Client(server("laptop")) as client:
+        async with Client(place.client("laptop")) as client:
             tools = [tool.name for tool in (await client.list_tools()).tools]
             assert "memory_propose" in tools and "access_request" not in tools
             wish = {"scope": "project:demo", "kind": "decision", "title": "发布日", "body": "周四"}
@@ -298,7 +300,7 @@ def test_a_client_of_your_own(place: Demo) -> None:
     assert place.run("connect", "third", *ask).returncode == 1
 
     async def both() -> None:
-        async with Client(server("laptop")) as one, Client(server("second")) as other:
+        async with Client(place.client("laptop")) as one, Client(place.client("second")) as other:
             assert len((await one.list_tools()).tools) > len((await other.list_tools()).tools)
 
     anyio.run(both)
@@ -315,7 +317,7 @@ def test_a_client_of_your_own(place: Demo) -> None:
     assert "The credential was not sent." in json.loads(done.stdout)["error"]["message"]
 
     # A client that stays connected keeps nothing in use when the demo stops.
-    found = server("laptop")
+    found = place.client("laptop")
     left = subprocess.Popen([found.command, *found.args], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)  # fmt: skip
     assert left.stdin is not None and left.stdout is not None
