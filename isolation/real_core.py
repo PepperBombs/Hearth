@@ -103,6 +103,15 @@ def hand_over(root_value: str | os.PathLike[str], name: str, agent: str) -> dict
     return {"status": "handed over", "agent": agent, "credential": str(target)}
 
 
+def take_back(root_value: str | os.PathLike[str], agent: str) -> None:
+    """Remove the credential in one agent's directory, if there is one."""
+    root, manifest = _separated(root_value)
+    if agent not in manifest["agent_names"]:
+        raise env.IsolationError(f"unknown agent role: {agent}")
+    target = Path(manifest["agents"][agent]["credential"])
+    _in_namespace(root, lambda: target.unlink(missing_ok=True))
+
+
 def serve(root_value: str | os.PathLike[str], ready_timeout: float) -> int:
     """Run the core in the foreground and return its exit status.
 

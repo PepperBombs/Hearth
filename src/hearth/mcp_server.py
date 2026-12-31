@@ -11,7 +11,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import select
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +22,7 @@ import mcp_types as types
 from mcp.server import Server, ServerRequestContext
 from mcp.server.stdio import stdio_server
 
+from . import client_config
 from .client import CoreClient, configured_core_uid
 from .credentials import CredentialFileError, read_credential
 from .errors import HearthError
@@ -211,23 +214,79 @@ async def _serve(core: CoreClient) -> None:
         await server.run(read_stream, write_stream, server.create_initialization_options())
 
 
-def main() -> int:
+# What a client's user is told if the core refuses the start.
+_HELP = {
+    "unauthenticated": "The core does not accept this credential from this user. The owner may"
+    " have replaced it or disabled the agent.",
+    "unavailable": "The core does not answer. Start Hearth, then connect this server again.",
+}
+ANSWER_SECONDS = 10.0
+
+
+def refuse_start(status: int, reason: str, help: str = "") -> int:
+    """Say on stderr and to the client why nothing starts, and return the exit status.
+
+    A client shows its user the error it gets, but often not what stands on stderr. The text
+    names a setting at most, never a path, a uid or a credential.
+    """
+    print(f"hearth-mcp: {reason}", file=sys.stderr, flush=True)
+    if sys.stdin is not None and not sys.stdin.isatty():
+        try:
+            _answer_requests(f"hearth-mcp: {reason}. {help}".strip())
+        except OSError:
+            pass  # the client has gone
+    return status
+
+
+def _answer_requests(message: str) -> None:
+    """Refuse what the client asks, up to its ``initialize``. A newer one asks first which
+    revisions there are, and only then falls back to that."""
+    deadline, waiting = time.monotonic() + ANSWER_SECONDS, b""
+    while len(waiting) < 1 << 20:
+        left = max(0.0, deadline - time.monotonic())
+        if not select.select([0], [], [], left)[0] or not (more := os.read(0, 65536)):
+            return
+        *lines, waiting = (waiting + more).split(b"\n")
+        for line in lines:
+            try:
+                asked = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if not isinstance(asked, dict) or "method" not in asked or "id" not in asked:
+                continue
+            error = {"code": -32000, "message": message}
+            reply = {"jsonrpc": "2.0", "id": asked["id"], "error": error}
+            os.write(1, json.dumps(reply).encode() + b"\n")
+            if asked["method"] == "initialize":
+                return
+
+
+def main(argv: list[str] | None = None) -> int:
+    arguments = sys.argv[1:] if argv is None else argv
+    if arguments:  # a client starts it without any
+        return client_config.main(arguments)
     # SDK log records can quote message content, so they are switched off.
     logging.disable(logging.CRITICAL)
+    core = None
     try:
         path = Path(os.environ["HEARTH_AGENT_SOCKET"])
         token = read_credential(Path(os.environ["HEARTH_AGENT_CREDENTIAL_FILE"]))
         core = CoreClient(path, "agent", token, configured_core_uid())
         core.connect()
     except KeyError as error:
-        print(f"hearth-mcp: {error.args[0]} is not set", file=sys.stderr)
-        return 2
+        return refuse_start(2, f"{error.args[0]} is not set")
     except (CredentialFileError, ValueError) as error:
-        print(f"hearth-mcp: {error}", file=sys.stderr)
-        return 2
+        return refuse_start(2, str(error))
     except HearthError as error:
-        print(f"hearth-mcp: {error.code}", file=sys.stderr)
-        return 1
+        if core is not None and core.met_other_user():
+            given = "HEARTH_CORE_UID" in os.environ
+            return refuse_start(
+                1,
+                "HEARTH_CORE_UID does not name the user the core runs as" if given else
+                "HEARTH_CORE_UID is not set, and the core runs as another user",
+                "The credential was not sent.",
+            )  # fmt: skip
+        return refuse_start(1, error.code, _HELP.get(error.code, ""))
     anyio.run(_serve, core)
     return 0
 

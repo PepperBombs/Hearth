@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .errors import HearthError
 from .methods import METHODS
+from .model import MAX_UID
 from .protocol import (
     Channel,
     Message,
@@ -79,6 +80,7 @@ class Pulse:
         self._sock: socket.socket | None = None
         self._failed = float("-inf")
         self.refusal: Message | None = None
+        self.other_user = False  # whether somebody else than the core's user listens there
 
     def check(self, deadline: float, asked: float) -> bool:
         """A failure that was found after ``asked`` answers this caller as well."""
@@ -105,7 +107,8 @@ class Pulse:
                 self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                 self._sock.settimeout(SILENCE_SECONDS)
                 self._sock.connect(str(self._path))
-                if peer_uid(self._sock) != self._core_uid:
+                self.other_user = peer_uid(self._sock) != self._core_uid
+                if self.other_user:
                     raise ConnectionError("not the core")
                 self._sock.shutdown(socket.SHUT_WR)
             if not _readable(self._sock, deadline - time.monotonic()):
@@ -156,6 +159,10 @@ class CoreClient:
     def is_alive(self) -> bool:
         """Whether the core runs, asked now and answered within ``SILENCE_SECONDS``."""
         return self._pulse.check(_deadline(SILENCE_SECONDS), time.monotonic())
+
+    def met_other_user(self) -> bool:
+        """Whether the last attempt found another user behind the socket than the core's."""
+        return self._pulse.other_user
 
     def waiting(self) -> float:
         """For how many seconds the call under way has been without an answer."""
@@ -292,7 +299,7 @@ def configured_core_uid() -> int | None:
     value = os.environ.get("HEARTH_CORE_UID")
     if value is None:
         return None
-    if not (value.isascii() and value.isdigit()):
+    if not (value.isascii() and value.isdigit() and len(value) <= 10 and int(value) <= MAX_UID):
         raise ValueError("HEARTH_CORE_UID is not a uid")
     return int(value)
 

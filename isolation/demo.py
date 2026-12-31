@@ -1,4 +1,5 @@
-"""One command for the whole local demo: ``start``, ``stop``, ``status``, ``login-code``.
+"""One command for the whole local demo: ``start``, ``stop``, ``status``, ``login-code``, and
+``connect``, ``client-config`` and ``disconnect`` for a client of your own.
 
 ``start`` leaves one supervisor process behind, which runs the core, the web gateway,
 Ember and the model server as separate users. It holds a lock while it lives, and every
@@ -32,6 +33,7 @@ import anyio
 from mcp import Client, StdioServerParameters
 from mcp_types import TextContent
 
+from hearth import client_config, mcp_server
 from hearth.adapters import portable
 from hearth.contracts import SNAPSHOT_FORMAT_VERSION, PortableSnapshot
 from hearth.ember import PROVIDER, PURPOSE, setup
@@ -51,6 +53,7 @@ MODEL_SECONDS = 240.0  # the weights may have to come from a slow disk
 STOP_SECONDS = 20.0
 ORDER = ("core", "inference", "ember", "gateway")
 NEEDED = ("core", "gateway")  # without these there is nothing to show
+OUTSIDE = ("agent-a", "agent-b")  # the identities that the layout has for clients
 
 
 class DemoError(Exception):
@@ -192,6 +195,133 @@ def reset(place: Place, sure: bool) -> int:
         raise DemoError("the demo is running; stop it first") from None
     print("The demo data is deleted. The next start makes it anew.")
     return 0
+
+
+# -- clients of your own ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Wish:
+    """What the owner says about a new agent."""
+
+    name: str
+    provider: str
+    purpose: str
+    scopes: tuple[str, ...]
+    may_request: bool
+
+
+def connect(place: Place, wish: Wish) -> int:
+    """Register an agent and give it one of the identities. It has access to nothing."""
+    _running(place)
+    if not client_config.NAME.fullmatch(wish.name):
+        raise DemoError("a name has up to 64 letters, digits, - and _")
+    agents = _owner(place, "agents")
+    if any(row["name"] == wish.name for row in agents):
+        raise DemoError(
+            f"the name {wish.name} is taken, or was used before; the record of what an agent did"
+            " stays under its name"
+        )
+    held = {row["uid"]: row["name"] for row in agents if row["status"] == "active"}
+    free = [role for role in OUTSIDE if env.ROLE_ID[role] not in held]
+    if not free:
+        names = " and ".join(held[env.ROLE_ID[role]] for role in OUTSIDE)
+        raise DemoError(
+            f"this demo has room for two clients, and {names} have it. To end the access of one"
+            f" for good and make room: hearth-demo disconnect <name>"
+        )
+    role, handoff = free[0], f"{secrets.token_hex(8)}.handoff"
+    _owner(place, "purpose-add", wish.purpose)
+    if wish.provider != "none":
+        _owner(place, "provider-add", wish.provider)
+    # What is left there belonged to an agent that was disabled.
+    real_core.take_back(place.site, role)
+    added = _owner(
+        place, "agent-add", "--name", wish.name, "--provider", wish.provider, "--purpose",
+        wish.purpose, "--uid", str(env.ROLE_ID[role]),
+        *(part for scope in wish.scopes for part in ("--propose-scope", scope)),
+        *(["--may-request-access"] if wish.may_request else []),
+        "--credential-out", str(place.site / "owner" / handoff),
+    )  # fmt: skip
+    try:
+        real_core.hand_over(place.site, handoff, role)
+    except BaseException:
+        _owner(place, "agent-disable", added["agent_id"])
+        raise
+    print(f"{wish.name} is registered as {added['agent_id']}. It can read nothing yet.")
+    print(f"Its declared recipient is {wish.provider}: declared by you, not checked.")
+    print(f"Next: hearth-demo client-config {wish.name} --client ...")
+    return 0
+
+
+def disconnect(place: Place, name: str) -> int:
+    """End an agent for good and make room for another."""
+    _running(place)
+    row = _agent(place, name)
+    _owner(place, "agent-disable", row["agent_id"])
+    real_core.take_back(place.site, _identity(row))
+    print(f"{name} has no access any more, and its credential is deleted. What it already read")
+    print("stays wherever it went. Now remove Hearth from the client's own configuration.")
+    return 0
+
+
+def show_client_config(place: Place, name: str, client: str) -> int:
+    _running(place)
+    _identity(_agent(place, name))
+    command = [str(REPO / "hearth-demo"), "--home", str(place.home), "mcp", name]
+    python = os.environ.get("HEARTH_PYTHON")
+    try:
+        client_config.show(client, "hearth", command, {"HEARTH_PYTHON": python} if python else {})
+    except ValueError as error:
+        raise DemoError(str(error)) from None
+    return 0
+
+
+def serve_client(place: Place, name: str) -> int:
+    """What a client starts: ``hearth-mcp`` as the agent's own user, until one of the client,
+    the demo and the server ends."""
+    try:
+        supervisor = os.pidfd_open(int(_running(place)["pid"]))
+        role = _identity(_agent(place, name))
+    except (DemoError, env.IsolationError, OSError, subprocess.TimeoutExpired) as error:
+        told = isinstance(error, DemoError)
+        return mcp_server.refuse_start(1, str(error) if told else "the demo does not answer")
+    process = subprocess.Popen(_role_command(place, role, "hearth-mcp"), cwd=REPO)
+    for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(number, lambda *_: process.terminate())
+    child = os.pidfd_open(process.pid)
+    if child not in select.select([child, supervisor], [], [])[0]:
+        process.terminate()  # nothing may keep the layout in use after a stop
+    return process.wait()
+
+
+def as_owner(place: Place, arguments: list[str]) -> int:
+    """The owner's own command, with this terminal."""
+    _running(place)
+    return subprocess.run(
+        _role_command(place, "owner", "hearth-owner", *arguments), cwd=REPO, check=False
+    ).returncode
+
+
+def _owner(place: Place, *arguments: str) -> Any:
+    done = _role(place, "owner", "hearth-owner", *arguments)
+    if done.returncode != 0:
+        raise DemoError(f"{arguments[0]} was refused: {done.stderr.strip()[:300]}")
+    return json.loads(done.stdout) if done.stdout.strip() else None
+
+
+def _agent(place: Place, name: str) -> dict[str, Any]:
+    for row in _owner(place, "agents"):
+        if row["name"] == name and row["status"] == "active":
+            return dict(row)
+    raise DemoError("no active agent has this name; see hearth-demo connect")
+
+
+def _identity(row: dict[str, Any]) -> str:
+    for role in OUTSIDE:
+        if env.ROLE_ID[role] == row["uid"]:
+            return role
+    raise DemoError("this agent has none of the identities for clients")
 
 
 def _checks(place: Place, state: dict[str, Any]) -> dict[str, str]:
@@ -689,6 +819,23 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("login-code", help="print a code for a new browser tab")
     sub = commands.add_parser("reset", help="delete the demo data")
     sub.add_argument("--yes", action="store_true")
+    sub = commands.add_parser("connect", help="register a client of your own, without any access")
+    sub.add_argument("name")
+    sub.add_argument(
+        "--provider", required=True, help="who receives what it reads: provider:<name>, or none"
+    )
+    sub.add_argument("--purpose", required=True, help="what it reads for, as grants will say")
+    sub.add_argument("--propose-scope", action="append", default=[], help="where it may propose")
+    sub.add_argument("--may-request-access", action="store_true", help="let it ask you for access")
+    sub = commands.add_parser("disconnect", help="end a client's access for good")
+    sub.add_argument("name")
+    sub = commands.add_parser("client-config", help="print what a client needs to start Hearth")
+    sub.add_argument("name")
+    sub.add_argument("--client", choices=client_config.CLIENTS, required=True)
+    sub = commands.add_parser("mcp", help="the MCP server of one client, which starts this itself")
+    sub.add_argument("name")
+    sub = commands.add_parser("owner", help="your own command, hearth-owner, in this demo")
+    sub.add_argument("arguments", nargs=argparse.REMAINDER)
     return parser
 
 
@@ -710,6 +857,18 @@ def main(argv: list[str] | None = None) -> int:
             return status(place, args.json)
         if args.command == "login-code":
             return login_code(place)
+        if args.command == "connect":
+            scopes = tuple(args.propose_scope)
+            wish = Wish(args.name, args.provider, args.purpose, scopes, args.may_request_access)
+            return connect(place, wish)
+        if args.command == "disconnect":
+            return disconnect(place, args.name)
+        if args.command == "client-config":
+            return show_client_config(place, args.name, args.client)
+        if args.command == "mcp":
+            return serve_client(place, args.name)
+        if args.command == "owner":
+            return as_owner(place, args.arguments)
         return reset(place, args.yes)
     except (DemoError, env.IsolationError) as error:
         print(f"hearth-demo: {error}", file=sys.stderr)
