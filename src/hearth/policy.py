@@ -124,21 +124,24 @@ def ended_by_upgrade(
     """Whether the old approvals would still allow this, had the upgrade not ended them, and
     the agent may be told so.
 
-    They are judged by the rule they were made under: an agent with provider ``none`` needed
-    no disclosure. What the owner approved since does not count for this, but its end does,
-    and so does another recipient declared since.
+    They are judged by the rule they were made under. An agent without a declared recipient
+    needed no disclosure. What the owner approved since does not count for this, but its end
+    does, and so does a change of recipient since, except naming the first one:
+    ``told_of_upgrade`` is 1 more than the declaration up to which the old approvals count,
+    and it is above 1 only if there was no recipient at the upgrade.
     """
     agent = conn.execute("SELECT * FROM agents WHERE agent_id = ?", (agent_id,)).fetchone()
-    if not agent["told_of_upgrade"] or agent["declaration"] != 0:
+    if agent["told_of_upgrade"] != agent["declaration"] + 1:
         return False
-    chain = [] if agent["model_provider"] == "none" else provider_chain(conn, agent_id)
-    if chain is None:
-        return False
+    chain = provider_chain(conn, agent_id)
+    had_recipient = chain is not None and agent["declaration"] == 0
     used = frozenset(fields)
-    for action, party in [("read", f"agent:{agent_id}"), *(("disclose", one) for one in chain)]:
-        old = granted(conn, agent_id, action, purpose, party, now, BEFORE_UPGRADE).get(key)
-        if old is None or not used <= old.fields:
-            return False
+    parties = [("read", f"agent:{agent_id}"), *(("disclose", one) for one in chain or ())]
+    for action, party in parties:
+        if action == "read" or had_recipient:
+            old = granted(conn, agent_id, action, purpose, party, now, BEFORE_UPGRADE).get(key)
+            if old is None or not used <= old.fields:
+                return False
         if _ended_since(conn, (agent_id, *key, purpose, action, party), used, now):
             return False
     return True

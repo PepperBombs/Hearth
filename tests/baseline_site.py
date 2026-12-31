@@ -45,10 +45,16 @@ def load(name: str, path: Path) -> None:
 class OldSite(EmberSite):
     """A core with that data, upgraded, and an Ember that has not been started yet."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, ember_provider: str | None = None) -> None:
         self.core = CoreProcess(root / "data", root / "run")
         self.db = root / "data" / "hearth.db"
         load("core.sql", self.db)
+        if ember_provider is not None:  # as that version would have it in the same column
+            conn = sqlite3.connect(self.db)
+            conn.execute("UPDATE agents SET model_provider = ? WHERE name = 'ember'",
+                         (ember_provider,))  # fmt: skip
+            conn.commit()
+            conn.close()
         assert Database(self.db).migrate() == 1
         self.core.start()
         self.owner = self.client("owner", "sample-owner")

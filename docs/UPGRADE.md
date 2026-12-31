@@ -56,8 +56,13 @@ given to the model.
 
 The upgrade itself erases no answer. The text of a hidden answer stays on disk in Ember's private store until one of its sources is
 withdrawn, expires or is deleted, or until you delete the chat. Something you had withdrawn before the upgrade, while Ember was off, counts as
-well: Ember erases the answer the first time it checks, even if you have approved the memory again. You can bring that about yourself by revoking the old grant, although the
-upgrade has already ended it. There is no way to view or export a hidden answer.
+well: Ember erases the answer the first time it checks, even if you have approved the memory again. You can bring that about yourself by revoking
+the old grant, although the upgrade has already ended it.
+
+If you name another provider for Ember, its hidden answers are erased as well. The exception is an Ember that had no provider before the
+upgrade: you have to name one now, and naming the first erases nothing.
+
+There is no way to view or export a hidden answer.
 
 ## Let an agent ask for access
 

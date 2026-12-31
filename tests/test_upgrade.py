@@ -392,6 +392,53 @@ def test_another_provider_after_the_upgrade_erases(site: OldSite) -> None:
     erased(site, "single", "pair")
 
 
+@pytest.mark.parametrize("steps", [["none"], ["unknown"], ["none", "unknown", "none"]])
+def test_the_first_recipient_after_the_upgrade_erases_nothing(
+    tmp_path: Path, steps: list[str]
+) -> None:
+    """The upgrade makes the owner name one, so that alone is no withdrawal."""
+    site = OldSite(tmp_path, ember_provider=steps[0])
+    site.open()
+
+    def name(provider: str) -> None:
+        site.owner.call("agent_provider", {"agent_id": site.ember_id, "model_provider": provider})
+
+    site.ember.recheck()
+    kept(site, "single", "pair", "renewed", "twice")
+    erased(site, "mixed_last", "mixed_first")  # withdrawn before, whoever the recipient is
+    for provider in (*steps[1:], PROVIDER, PROVIDER):
+        name(provider)
+        site.ember.recheck()
+        assert last(site, "single") == last(site, "pair") == OLD
+        site.reopen()
+    kept(site, "single", "pair", "renewed", "twice")
+    made = renew(site, "PST")
+    for chat in ("single", "pair"):
+        assert site.say(site.chats[chat], "NEXT", "A fixed reply.")[-1][0] == "done"
+        assert not any(word in site.model.prompts[-1] for word in ("ANSWER_", "TITLE_", "SRC_"))
+    kept(site, "single", "pair", "renewed", "twice")
+    # Withdrawals count as always: of an old approval, and of a new one.
+    site.revoke(IDS["ember_grants"]["S"][:1])
+    site.revoke(made[1:2])  # to disclose P
+    site.ember.recheck()
+    erased(site, "single", "pair")
+    kept(site, "renewed", "twice")
+    # Another recipient is a decision, and going back does not undo it.
+    for provider in ("provider:x", PROVIDER):
+        name(provider)
+    site.ember.recheck()
+    erased(site, "renewed", "twice")
+
+
+@pytest.mark.parametrize("between", ["none", "unknown"])
+def test_taking_the_recipient_away_erases(site: OldSite, between: str) -> None:
+    site.open()
+    for provider in (between, PROVIDER):
+        site.owner.call("agent_provider", {"agent_id": site.ember_id, "model_provider": provider})
+    site.ember.recheck()
+    erased(site, "single", "pair", "renewed", "twice")
+
+
 def test_nothing_hidden_reaches_the_model(site: OldSite) -> None:
     site.open()
     for chat in ("single", "pair", "mixed_last"):

@@ -207,12 +207,19 @@ class OwnerService(Service):
 
     def set_model_provider(self, agent_id: str, model_provider: str) -> None:
         """Declare who sits behind an agent. After a change no earlier grant counts any more,
-        not even if it is changed back, so both have to be approved again."""
+        not even if it is changed back, so both have to be approved again.
+
+        The upgrade makes the owner name a recipient where there was none. That is no
+        withdrawal, so what Ember is told of its old approvals goes along with it, until the
+        first recipient is named: see ``policy.ended_by_upgrade``."""
         with self._operation("agent.set_provider") as (conn, ctx):
             self._agent(conn, ctx, agent_id)
             self._check_provider(conn, model_provider)
             conn.execute(
                 "UPDATE agents SET declaration = declaration + (model_provider != ?1),"
+                " told_of_upgrade = told_of_upgrade + (model_provider != ?1"
+                " AND model_provider IN ('none', 'unknown')"
+                " AND told_of_upgrade = declaration + 1),"
                 " model_provider = ?1 WHERE agent_id = ?2",
                 (model_provider, agent_id),
             )
