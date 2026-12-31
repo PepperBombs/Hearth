@@ -47,9 +47,7 @@ def checked(service: Service, channel: Channel, request: Request, descriptors: i
 # -- agent -------------------------------------------------------------------------
 
 
-def _get(agent: AgentService, before_upgrade: bool = False, **params: Any) -> Message:
-    if before_upgrade:
-        agent.check_before_upgrade(**params)
+def _get(agent: AgentService, **params: Any) -> Message:
     return agent.deliver(agent.prepare_read(**params))
 
 

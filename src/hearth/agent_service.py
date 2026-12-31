@@ -176,15 +176,19 @@ class AgentService(Service):
         version: int,
         fields: list[str] | None = None,
         purpose: str | None = None,
+        before_upgrade: bool = False,
     ) -> PreparedDelivery:
         """Authorise a read by this agent: of the fields named, or of all it may receive.
 
         Returns no content. One named field that is not granted refuses the whole read,
-        without saying which fields are."""
+        without saying which fields are. With ``before_upgrade`` it is always refused, and
+        only the reason tells whether the approvals of that time still stand."""
+        if before_upgrade:
+            self._refuse_as_before_upgrade(memory_id, version, fields, purpose)
         return self._prepare("read", memory_id, version, fields, purpose, None)
 
-    def check_before_upgrade(
-        self, *, memory_id: str, version: int, fields: list[str], purpose: str | None = None
+    def _refuse_as_before_upgrade(
+        self, memory_id: str, version: int, fields: list[str] | None, purpose: str | None
     ) -> NoReturn:
         """Whether the approvals from before the upgrade still stand, apart from the upgrade
         and whatever was approved since: ``approval_ended`` if so, else ``not_found``.
@@ -193,7 +197,7 @@ class AgentService(Service):
         with self._operation("memory.read.prepare") as (conn, ctx):
             model.require(model.is_id(memory_id, "mem"))
             ctx.memory_id, ctx.version = memory_id, model.positive(version)
-            names = model.fields(fields)
+            names = model.fields(fields or [])
             ctx.recipient = f"agent:{ctx.principal_id}"
             known = self._purpose_of(conn, ctx, purpose)
             key = (memory_id, version)
