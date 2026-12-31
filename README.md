@@ -21,8 +21,8 @@ python3.11 -m venv .venv && .venv/bin/pip install -e .
 ```
 
 Then follow [Connect your own MCP client](docs/MCP.md). If you have used Hearth before, read [Upgrade to Phase 3](docs/UPGRADE.md) first: every
-approval has to be given once more. What was tested, and that a real model in a real client is still open, is in the
-[roadmap](docs/ROADMAP.md#phase-3--outside-mcp-clients).
+approval has to be given once more. What was tested is in the [roadmap](docs/ROADMAP.md#phase-3--outside-mcp-clients).
+With a real model that is one small model in one client and a few questions. Other models and clients are still open.
 
 ## 阅读顺序
 

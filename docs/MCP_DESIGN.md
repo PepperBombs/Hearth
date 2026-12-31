@@ -345,7 +345,7 @@ found. It depends only on the items returned, so an empty answer reads the same 
 server instructions. Every memory whose content is given has a `source`, `<memory_id>, version <n>`, and the answer ends with `cite`, a fixed sentence that asks to
 name the source of each memory used, and none that was not used. `source` never holds a title or a text: stored text stays in `fields`, so it cannot
 become part of something that reads as an instruction. An empty answer and a refusal have neither, and are the same as for a memory that does not exist.
-Whether a model heeds this is not shown by any test here.
+Whether a model heeds this is up to the model. The tests here do not show it. One small model did in one client, with the exceptions in the [roadmap](ROADMAP.md#phase-3--outside-mcp-clients).
 
 **The answer to a proposal** is `waits_for_owner` with a fixed `note`: it is not remembered yet, and the owner may change or reject it. It is the same whatever else is
 remembered, waiting or in conflict.

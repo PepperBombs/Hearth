@@ -121,27 +121,60 @@ The configuration names a program and files, never a credential. It lets the cli
 | `--client` | Where it goes | Checked |
 | --- | --- | --- |
 | `claude-code` | `.mcp.json` in a project, which Claude Code asks you to approve. For all projects: `claude mcp add-json --scope user hearth '<the object inside mcpServers>'` | Tried with 2.1.358, `add-json`: it connects. No login and no model |
-| `opencode` | `opencode.json` in a project or `~/.config/opencode/`. The form is that of version 2 | Tried with 2.7.0: it connects. No login and no model |
+| `opencode` | `opencode.json` in a project or `~/.config/opencode/`. The form is that of version 2 | Tried with 2.7.0: it connects. Also tried with one small local model and only Hearth's tools allowed, see below |
 | `codex` | `~/.codex/config.toml` | 0.180.0 reads the entry. It was **not** seen to connect |
 | `claude-desktop` | `claude_desktop_config.json` | From its documentation only |
 | `cursor` | `~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project | From its documentation only |
 | `copilot` | `~/.copilot/mcp-config.json`, for Copilot in VS Code | From its documentation only |
 | `generic` | Any client with `mcpServers` | Tried with MCP Inspector 2.21.0: it listed the tools, proposed, searched and read |
 
-Every try used a temporary home. In none of them did a model choose the tools.
+Every try used a temporary home. Only in OpenCode did a model choose the tools: Qwen3.5-4B, with few questions and synthetic data. What it did well and badly,
+and what is still open, is in the [roadmap](ROADMAP.md#phase-3--outside-mcp-clients). It says nothing about other clients or models.
 
 Limits that come from the client, as documented on 2026-12-31:
 
 - Starting takes about three seconds with the demo. Claude Code allows 30 seconds, Codex 10 (`startup_timeout_sec`) and OpenCode 30. OpenCode
   does not hold up a question for more than 2 seconds, so the first one may go without Hearth.
-- **With `opencode run --standalone` the first question went without Hearth's tools every time it was tried.** Start OpenCode first, wait until it shows
-  `hearth` as connected, and then ask. In a terminal: run `opencode serve`, repeat `opencode mcp list --server <its address>` until it says
-  `connected`, then ask with `opencode run --server <its address> "<question>"`.
+- **With `opencode run --standalone` the first question went without Hearth's tools every time it was tried.** The way around is
+  [below](#ask-opencode-from-a-terminal): start OpenCode first, wait until `hearth` is connected, and then ask.
 - Codex asks servers to put the most important guidance into the first 512 characters of their instructions. Hearth's rules about searching
   and citing are there.
 - Claude Code finds tools by searching for them, and OpenCode groups them in its Code Mode. The model may then not see Hearth's tools at first.
+  OpenCode with its default tools was not tried with a model.
 - Claude Code does not start a server again by itself during a session. Choose **Reconnect** under `/mcp`.
 - Clients read the list of tools when they connect. After you change what an agent may do, reconnect it. The core applies the change at once.
+
+### Ask OpenCode from a terminal
+
+Tried with OpenCode 2.7.0, in bash. Use two terminals, both in the project directory with your `opencode.json`.
+
+1. In the first, start the server and leave it running. It prints its address and a **server password**.
+
+   ```sh
+   opencode serve
+   ```
+
+2. In the second, enter this line, then paste the password and press Enter. Nothing is shown. Do not write the password into a command: it would be in
+   your shell's history, and other users could see it in the list of processes.
+
+   ```sh
+   read -rs OPENCODE_PASSWORD && export OPENCODE_PASSWORD
+   ```
+
+3. Repeat this with the address from step 1 until it says `hearth  connected`. At first it says that no server is configured, or `pending`. Without
+   the password it fails with `Authentication required`.
+
+   ```sh
+   opencode mcp list --server http://127.0.0.1:4096
+   ```
+
+4. Ask:
+
+   ```sh
+   opencode run --server http://127.0.0.1:4096 "What did we decide about the storage?"
+   ```
+
+5. When you are done, enter `unset OPENCODE_PASSWORD` in the second terminal and press Ctrl-C in the first.
 
 Documentation used: [Claude Code](https://code.claude.com/docs/en/mcp), [Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers),
 [Codex](https://developers.openai.com/codex/mcp), [Cursor](https://cursor.com/docs/mcp),

@@ -90,10 +90,32 @@ Two MCP clients share one core over stdio. One proposes, the owner decides and s
 sentence and nothing else. They find the tool, the memory and the source in the server's definitions and answers (`tests/stand_in.py`). This shows that
 these are enough to go by. It is no model, and shows nothing about one.
 
-**3. A real model in a real client. Open, not verified.** No test here shows that a model asks Hearth at the right moment, chooses the
-right tool, cites its source or says that a version may be old. Real clients were only tried without a model, see [MCP](MCP.md#clients).
+**3. A real model in a real client. Measured once, in one narrow setting.** An independent run on commit `3063179`, 2026-12-31. It is not part of the test suite.
 
-**Also open.** More than two outside clients at once in the demo, clients on real host accounts, and how long answers take.
+The setting: Qwen3.5-4B (Q4_K_M) running locally, temperature 0, at most 160 output tokens for each reply of the model; OpenCode 2.7.0, in which only
+Hearth's tools were allowed; the demo with synthetic data. There were 22 sessions. Repeats at temperature 0 are nearly the same run, so they say little about variation.
+
+| Asked | Result |
+| --- | --- |
+| A hears a decision and is not asked to remember it | It proposed it by itself and said that it waits for the owner. One session |
+| A asks for its own proposal before the owner has decided | Nothing found. One session |
+| B asks after one approval | Nothing found. One session |
+| B asks for something shared with it | The right value, with the exact number and version of the memory, in 10 of 10 answers: two questions three times each, three others once, and one through the [terminal steps](MCP.md#ask-opencode-from-a-terminal) with the password set |
+| B asks for something that is not shared with it | Nothing found, no value made up. One question, three times |
+| B asks for something that is not there, but resembles a shared memory | Did not take over the other value. One question, three times |
+| B asks after withdrawal, and again after a restart | Nothing found, and the audit shows nothing released. One session each |
+
+On the commit before the answers of the tools named a source, `557d349`, the values were right as well, but the model cited in 0 of 6 answers.
+
+Weaknesses seen:
+
+- A memory mentioned in passing had no source. In all three answers about the similar name, the model named the other memory's value without citing it.
+- Once it cited a memory that did not help: it did not contain what was asked. The model said so and made nothing up.
+- After proposing, A ended with “Let me know if you'd like to proceed with this decision being stored.” That can sound as if agreeing in the chat were enough. Only the owner's decision in Hearth counts.
+
+**Still open.** OpenCode with its default tools, other clients and other models, higher temperatures, answers that need several memories, memories written
+like an instruction with a real model (only the structure of the answers was checked), whether a model says that a version may be old, and a wider set of
+questions. Also more than two outside clients at once in the demo, clients on real host accounts, and how long answers take on other hardware: here a cited answer took 72 to 76 seconds.
 
 ## 后续里程碑
 
