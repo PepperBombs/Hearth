@@ -6,6 +6,24 @@ Hearth 是由个人拥有、可自托管的本地优先个人服务器项目。�
 
 **当前为 Phase 3 开发版，仅限合成数据**。独立核心进程独占数据库，MCP 服务、所有者命令和本机网页入口经两个受限 Unix 套接字访问它。[本机演示](docs/DEMO.md)用一个命令启动。核心与 Agent 用同一系统用户运行时，[Agent 仍可直接读取数据库](docs/SECURITY.md)。未收到 Hearth-Spaces.html。开源是目标，许可证待选。
 
+## Phase 3: two agents, one memory
+
+Two MCP clients can share one Hearth. One proposes something worth keeping. You correct, approve or reject it, and share one exact version with
+the other, which finds and cites it in a new session. Nothing is shared by itself, and you can withdraw it at any time. That stops new access. It
+does not take back what a client already received.
+
+```sh
+python3.11 -m venv .venv && .venv/bin/pip install -e .
+./hearth-demo start                               # prints the address and a sign-in code
+./hearth-demo disconnect notes-agent              # the sample agent has one of the two places
+./hearth-demo connect laptop --provider provider:example --purpose "project work" --propose-scope project:demo
+./hearth-demo client-config laptop --client claude-code
+```
+
+Then follow [Connect your own MCP client](docs/MCP.md). If you have used Hearth before, read [Upgrade to Phase 3](docs/UPGRADE.md) first: every
+approval has to be given once more. What was tested, and that a real model in a real client is still open, is in the
+[roadmap](docs/ROADMAP.md#phase-3--outside-mcp-clients).
+
 ## 阅读顺序
 
 - [愿景](docs/VISION.md) 与 [产品需求](docs/PRD.md) 定义体验和边界。
@@ -32,7 +50,7 @@ python3.11 -m venv .venv
 .venv/bin/pip install -e '.[dev]'
 .venv/bin/python -m pytest
 .venv/bin/mypy
-.venv/bin/ruff check src tests isolation
+.venv/bin/ruff check src tests isolation tools
 ```
 
 ## 只试用核心

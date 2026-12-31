@@ -50,7 +50,22 @@ Run these in the repository. With a data directory of your own, put `--home <dir
 
 The client can now propose, but it sees nothing until you share something.
 
+### Try it with two clients
+
+Connect a second client, without `--propose-scope`. Then:
+
+1. Ask the first client to remember a decision. It can only propose it, and neither client finds it.
+2. Open “My Data” on the page, then “Proposals”. Choose “Correct first”, change the text, and approve it. It is a memory now, shared with nobody.
+3. Choose “Share this version with an agent” and the second client. Hearth asks for two approvals. After the first one the client still gets nothing.
+4. Start a new session of the second client and ask about it. It should name the title, the memory's number and version 1.
+5. Edit the memory. The second client keeps version 1, and is not told that there is a newer one.
+6. Choose “Stop sharing the old one”. The next question finds nothing, also after a restart of Hearth.
+
+“Activity” shows who read which version. Whether the clients ask Hearth at the right moment is up to their models.
+
 ## Share one memory
+
+On the page: open the memory and choose “Share”. The same in a terminal:
 
 Reading and passing on are two approvals, and a client needs **both**: `read` for the agent and `disclose` for its provider. Each is for one
 version, some fields, one purpose and a time. An approval for version 1 does not cover version 2.
@@ -69,6 +84,8 @@ version, some fields, one purpose and a time. An approval for version 1 does not
 `./hearth-demo owner grants` says of each approval whether it gives access now, and what is missing if not.
 
 ## Decide about a proposal
+
+On the page they are under “Proposals”. The list is read again when you open it or choose “Reload”, not by itself.
 
 A proposal is not a memory. No agent finds it, and it does not become one by waiting. At most 50 of one agent can wait.
 

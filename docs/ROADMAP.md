@@ -1,6 +1,6 @@
 # 交付与验收
 
-Phase 0 已完成，Phase 1 与 1.5 的实现状态见各节末尾，其余阶段均未实现。每阶段保留可复现输入、步骤、观察结果及失败记录。
+Phase 0 至 2 的实现状态见各节，Phase 3 见 [Outside MCP clients](#phase-3--outside-mcp-clients)，其余阶段均未实现。每阶段保留可复现输入、步骤、观察结果及失败记录。
 
 ## Phase 0 · 初始化
 
@@ -26,6 +26,8 @@ Phase 0 已完成，Phase 1 与 1.5 的实现状态见各节末尾，其余阶�
 - 删除不会清除已导出的包。
 - 旧备份的完整恢复与隔离区未实现，仅验证了导入不激活旧授权。
 - 未用真实 MCP 客户端产品、其他架构或大数据量验证。
+
+**Phase 3 起的变化。** 第 1 步中 A 不再直接写入，而是提案，由所有者批准。第 2 步须批准两项：读取，以及向 B 的模型商披露。上述测试已按此修改。
 
 ## Phase 1.5 · 核心进程隔离
 
@@ -59,7 +61,7 @@ HEARTH_EMBER_MODEL_DIR=<模型目录> python -m pytest tests/test_ember_real.py 
 - `tests/test_core_hang.py`、`tests/test_core_hang_page.py`：冻结真实核心或网关，核对每条路径的等待上限、扣留、写入结果不明、恢复和资源，后者用正式前端和真实 Chrome。模型是**替身**。
 - `tests/frontend/*.test.mjs`：前端对 `tools/web_fixture.py` 的检查，**不涉及真实服务**，覆盖布局、键盘、错误状态和界面全为英文。
 - `tests/test_demo.py`：以一个命令启动各自 uid 的真实服务，覆盖没有模型、重启、强行杀死、启动失败和中断的首次启动。
-- `tests/test_demo_real.py`：经网页入口用真实模型重做上述七步，A 是经 MCP 写入的示例 Agent，B 是 Ember。另以中英文互问预置数据，核对回答的语言、事实、未经确认的标注和找不到的情形。须指明模型目录，否则跳过，按未验证计。
+- `tests/test_demo_real.py`：经网页入口用真实模型重做上述七步，A 是经 MCP 提案、由所有者批准的示例 Agent，B 是 Ember。另以中英文互问预置数据，核对回答的语言、事实、未经确认的标注和找不到的情形。须指明模型目录，否则跳过，按未验证计。
 
 ```sh
 HEARTH_EMBER_MODEL_DIR=<模型目录> python -m pytest tests/test_demo_real.py
@@ -70,14 +72,28 @@ HEARTH_EMBER_MODEL_DIR=<模型目录> python -m pytest tests/test_demo_real.py
 ## Phase 3 · Outside MCP clients
 
 Two MCP clients share one core over stdio. One proposes, the owner decides and shares a version, the other finds and cites it.
-[MCP](MCP.md) is the guide, [MCP_DESIGN](MCP_DESIGN.md) the design. Work in progress.
+[MCP](MCP.md) is the guide, [MCP_DESIGN](MCP_DESIGN.md) the design. Results come in three groups, which say different things.
 
-- `tests/test_agent_rules.py`: permissions, both approvals, proposals, requests, and what a client is told about a result.
+**1. Protocol checks by a script.** The test calls the tools itself. They show what the core gives out, not what a model would do.
+
+- `tests/test_two_clients.py::test_protocol_script`: the whole way with the real page, gateway, core and launcher. Two clients start from
+  the printed configuration, each step in a new session: propose, correct, approve, one and both approvals, a new version, two proposals about the
+  same thing, a private record, withdrawal, restart and audit.
+- `tests/test_agent_rules.py`: every way out in every state, permissions, proposals, requests, and what a client is told about a result.
 - `tests/test_upgrade.py`: databases made by the version before, with the real core and Ember, and a stand-in for the model.
 - `tests/test_client_config.py`: every printed configuration starts the server, and a server that cannot start says why.
 - `tests/test_demo.py`: connecting, using and disconnecting a client with every service under its own user.
+- `tests/test_demo_page.py`: one approval gives an agent nothing, both do, and withdrawing either one ends it, asked through the agent.
+- `tests/test_proposals_page.py`: decisions in the page while something else happens: two tabs, lost answers, a silent core.
 
-These are checks of the protocol by scripts. **Open:** whether a real model in a real client chooses the tools at the right moment.
+**2. A scripted stand-in that chooses the tools.** `tests/test_two_clients.py::test_scripted_stand_in` goes the same way, but its clients get a
+sentence and nothing else. They find the tool, the memory and the source in the server's definitions and answers (`tests/stand_in.py`). This shows that
+these are enough to go by. It is no model, and shows nothing about one.
+
+**3. A real model in a real client. Open, not verified.** No test here shows that a model asks Hearth at the right moment, chooses the
+right tool, cites its source or says that a version may be old. Real clients were only tried without a model, see [MCP](MCP.md#clients).
+
+**Also open.** More than two outside clients at once in the demo, clients on real host accounts, and how long answers take.
 
 ## 后续里程碑
 

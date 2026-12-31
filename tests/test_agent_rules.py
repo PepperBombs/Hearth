@@ -158,6 +158,85 @@ def test_a_change_while_the_owner_confirms_leaves_no_access(site: Site) -> None:
     assert outcomes <= {"approved", "conflict"}
 
 
+def test_every_way_out_in_every_state(site: Site) -> None:
+    """The table "every way out" of MCP_DESIGN, row by row, with an own new session each time."""
+    third = "provider:third"
+    site.owner.call("provider_add", {"recipient": third})
+    purpose = {"purpose": site.PURPOSE}
+    text = {"kind": "fact", "title": "t", "body": "b"}
+
+    def look() -> tuple[list[Any], Any, list[Any]]:
+        b = site.client("agent", site.b_token)
+        found: list[Any] = []
+        for item in (site.d, MISSING):
+            wanted = site.read(memory_id=item)
+            update = {"memory_id": item, "base_version": 1, **text, **purpose}
+            asked = {**wanted, "recipient": third}
+            for method, params in (
+                ("memory_get", wanted), ("memory_disclose", {**wanted, "recipient": site.PROVIDER}),
+                ("memory_disclose", asked), ("memory_propose_update", update),
+            ):  # fmt: skip
+                try:
+                    found.append(b.call(method, params).get("status", "content"))
+                except Exception as error:  # noqa: BLE001
+                    found.append((getattr(error, "code", repr(error)), str(error)))
+        for method, params in (
+            ("memory_search", {**purpose, "query": "本地"}), ("memory_list", purpose),
+            ("memory_search", {**purpose, "query": "本地 other", "match": "any"}),
+        ):  # fmt: skip
+            page = b.call(method, params)
+            found.append((len(page["items"]), page["total"], page["next_cursor"]))
+        fixed: list[Any] = []
+        for method, params in (
+            ("memory_propose", {"scope": site.SCOPE, **text}), ("access_request", site.read()),
+            ("access_request", site.read(memory_id=MISSING)),
+        ):  # fmt: skip
+            made = b.call(method, params)
+            fixed.append(made)
+        for method in ("memory_add", "memory_update"):
+            for params in ({}, site.read(), {"nonsense": 1}):
+                fixed.append((method, error_code(b.call, method, params)))
+        fixed.append(b.call("agent_profile", {}))
+        for answer in fixed:  # numbers drawn at random, the same way for an absent memory
+            for name in ("request_id", "access_request_id") if isinstance(answer, dict) else ():
+                answer.pop(name, None)
+        return found[:8], found[8:], fixed
+
+    site.owner.call("agent_requesting", {"agent_id": site.b_id, "allowed": True})
+    change = {"agent_id": site.b_id, "scope": site.SCOPE, "allowed": True}
+    site.owner.call("agent_proposing", change)
+    absent = ("not_found", "No accessible record matches this request.")
+    nothing = ([absent] * 8, [(0, 0, None)] * 3)
+    disclose = {"action": "disclose", "recipient": site.PROVIDER}
+
+    *seen, always = look()  # connected only
+    assert tuple(seen) == nothing
+    read = site.grant_one()
+    states = [("read only", look())]
+    site.grant_one(**disclose)
+    whole = look()
+    site.owner.call("grant_revoke", {"grant_id": read})
+    states += [("read withdrawn, so disclose only", look())]
+    read = site.grant_one()
+    assert look() == whole
+    for row in site.owner.call("grant_list", {})["items"]:
+        if row["action"] == "disclose":
+            site.owner.call("grant_revoke", {"grant_id": row["grant_id"]})
+    states += [("disclose withdrawn", look())]
+    for name, (reads, pages, fixed) in states:
+        assert ((reads, pages), fixed) == (nothing, always), name
+    reads, pages, fixed = whole
+    assert reads == ["content", "content", absent, "recorded", *[absent] * 4]
+    assert pages == [(1, 1, None)] * 3 and fixed == always
+    # A third party needs a grant that names it, and the other two as well.
+    site.grant_one(action="disclose", recipient=third)
+    assert look()[0] == [absent] * 8
+    site.grant_one(**disclose)
+    assert look()[0] == ["content", "content", "content", "recorded", *[absent] * 4]
+    assert always[:3] == [{"status": "recorded"}] * 3
+    assert {code for _, code in always[3:9]} == {"propose_instead"}
+
+
 # -- asking and proposing need a permission ----------------------------------------------------
 
 

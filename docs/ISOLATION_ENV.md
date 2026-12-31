@@ -323,6 +323,9 @@ python -m isolation hand-over --root "$ROOT" --name a.handoff --agent agent-a
 as agent-a "$ROOT/app/bin/hearth-mcp"          # MCP over stdio
 ```
 
+With `--provider none` this agent can connect but gets no content. To share something with it, register a
+provider and approve both `read` and `disclose`, see [MCP](MCP.md).
+
 Environment variables set by `run-role`:
 
 - core: `HEARTH_ISOLATION_ROOT`, `HEARTH_ISOLATION_ROLE`,

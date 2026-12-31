@@ -120,25 +120,30 @@ Inspector as the client. M: measured with the core at the baseline commit, over 
 With provider `none` the baseline gives content with a read grant alone (R). Its `memory_update` also tells an agent, by
 `version_conflict`, that a memory it wrote has changed since (R).
 
-**The new rule, for every agent on every route.** Intended (I) until the tests named in [ROADMAP](ROADMAP.md) say otherwise. An agent
-whose provider is `none` or `unknown` is always in the first column, whatever grants it has.
+**The new rule, for every agent on every route.** An agent whose provider is `none` or `unknown` is always in the first
+column, whatever grants it has.
+
+- T: checked in every column over the core's socket, by `test_every_way_out_in_every_state` in `tests/test_agent_rules.py`, with approvals of one field.
+  That only approved fields are searched, ranked and counted is checked in `tests/test_core.py` and `tests/test_ipc.py`.
+- P: checked in the column "Both" only, by `test_without_permission_nothing_can_be_left_with_the_owner`. The core decides it before it looks at grants.
+- C: from reading the code. No test goes through the columns.
 
 | Way out | Connected only | Read only | Disclose only | Both | Either one withdrawn |
 | --- | --- | --- | --- | --- | --- |
-| `memory_search`: items, snippet, ids, `total`, order, `lacks`, cursor | absent I | absent I | absent I | Fields that **both** grants name. Only those are searched, ranked and counted I | absent I |
-| `memory_list` | absent I | absent I | absent I | same rule I | absent I |
-| `memory_get` | absent I | absent I | absent I | Fields, if both grants name all that were asked for, else absent I | absent I |
-| `memory_disclose` to its own provider | absent I | absent I | absent I | same rule I | absent I |
-| `memory_disclose` to a third party | absent I | absent I | absent I | absent, unless a further grant names that party I | absent I |
-| `memory_propose_update` | absent I | absent I | absent I | `recorded`. Never says that the base is old I | absent I |
-| `memory_propose` | `recorded` I | `recorded` I | `recorded` I | `recorded`. Never says that something similar exists I | `recorded` I |
-| `access_request` | `recorded` I | `recorded` I | `recorded` I | `recorded`, also for an absent id I | `recorded` I |
-| `access_request`, `memory_propose` and `memory_propose_update` without permission | `forbidden` I | same I | same I | same, for any arguments I | same I |
-| `memory_add`, `memory_update` | `propose_instead` I | same I | same I | same, for any arguments I | same I |
-| `agent_profile`, tool list, server instructions | Its own registration only I | same I | same I | same. No counts, no memory ids I | same I |
-| Errors | A fixed text for each code I | same I | same I | same I | same I |
-| Resources, prompts, notifications, logging, sampling | Not offered I | same I | same I | same I | same I |
-| stderr of `hearth-mcp` | An error code or an exception class I | same I | same I | same I | same I |
+| `memory_search`: items, snippet, ids, `total`, order, `lacks`, cursor | absent T | absent T | absent T | Fields that **both** grants name. Only those are searched, ranked and counted T | absent T |
+| `memory_list` | absent T | absent T | absent T | same rule T | absent T |
+| `memory_get` | absent T | absent T | absent T | Fields, if both grants name all that were asked for, else absent T | absent T |
+| `memory_disclose` to its own provider | absent T | absent T | absent T | same rule T | absent T |
+| `memory_disclose` to a third party | absent T | absent T | absent T | absent, unless a further grant names that party T | absent T |
+| `memory_propose_update` | absent T | absent T | absent T | `recorded`. Never says that the base is old T | absent T |
+| `memory_propose` | `recorded` T | `recorded` T | `recorded` T | `recorded`. Never says that something similar exists T | `recorded` T |
+| `access_request` | `recorded` T | `recorded` T | `recorded` T | `recorded`, also for an absent id T | `recorded` T |
+| `access_request`, `memory_propose` and `memory_propose_update` without permission | `forbidden` P | same P | same P | same, for any arguments P | same P |
+| `memory_add`, `memory_update` | `propose_instead` T | same T | same T | same, for any arguments T | same T |
+| `agent_profile`, tool list, server instructions | Its own registration only T | same T | same T | same. No counts, no memory ids T | same T |
+| Errors | A fixed text for each code C | same C | same C | same C | same C |
+| Resources, prompts, notifications, logging, sampling | Not offered C | same C | same C | same C | same C |
+| stderr of `hearth-mcp` | An error code or an exception class C | same C | same C | same C | same C |
 
 **What changes state.** Only `memory_propose`, `memory_propose_update` and `access_request` leave anything with the owner, and each needs
 a permission that is off by default. All other calls, refused ones included, only add rows to the audit. A client may keep an old list of

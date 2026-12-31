@@ -409,7 +409,7 @@ limits are in [MCP_DESIGN](MCP_DESIGN.md).
 
 - **An answer to an agent is a disclosure to whoever is behind it.** The core gives content only with a live `read` and a live
   `disclose` grant that match each other, for every agent and on every route. An agent without a declared provider gets
-  nothing. This replaces the rule for `none` in [008](#008-已采纳--授权与披露语义). After the provider changes, both grants must be approved again. The
+  nothing. This replaces the rule for `none` in [008](#008-已采纳--读取与披露的授权语义). After the provider changes, both grants must be approved again. The
   declaration is the owner's and cannot be verified. What a client says about itself is ignored.
 - **No agent writes a memory.** Agents propose, the owner decides, and sharing the result is a further decision. Direct writes are
   refused with one fixed answer. Old write scopes stay as history without effect. Proposals are kept apart from memories. An
