@@ -157,11 +157,11 @@ class Separated:
         assert done.returncode == 0, done.stderr
         return json.loads(done.stdout) if done.stdout.strip() else None
 
-    def agent(self, role: str, *extra: str) -> str:
+    def agent(self, role: str, *extra: str, provider: str = PROVIDER) -> str:
         """Register an agent and hand its credential to that agent only."""
         handoff = f"{role}.handoff"
         made = self.owner(
-            "agent-add", "--name", role, "--provider", PROVIDER,
+            "agent-add", "--name", role, "--provider", provider,
             "--credential-out", str(self.owner_dir / handoff),
             "--uid", str(env.ROLE_ID[role]), *extra,
         )  # fmt: skip
