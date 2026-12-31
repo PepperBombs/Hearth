@@ -5,8 +5,9 @@ The text of an answer is stored once it is complete, and erased for good when
 one of its sources is found withdrawn.
 
 An answer from before version 2 that depended on a memory does not say which approval it
-rested on, so it can never be checked again. It stays hidden, but its text stays until it is
-erased like any other.
+rested on, so no approval can show it again. It stays hidden, and its text stays until one of
+the approvals of that time is found withdrawn. It is erased apart from the later answers, which
+rest on later approvals.
 """
 
 from __future__ import annotations
@@ -237,25 +238,26 @@ class Store:
                 (text, stop_reason, message_id),
             )
 
-    def withdraw(self, ref: Ref, outdated: bool = False) -> int:
-        """Erase every answer, in all conversations, that depended on ``ref``; if that is only
-        outdated, those of them that can be shown."""
+    def withdraw(self, ref: Ref, old: bool = False) -> int:
+        """Erase every answer, in all conversations, that depended on ``ref``: those from
+        before the upgrade, or those since."""
         with self._transaction() as conn:
             done = conn.execute(
                 "UPDATE messages SET text = '', withdrawn = 1 WHERE withdrawn = 0"
-                f" AND old <= {0 if outdated else 1} AND message_id"
+                " AND old = ? AND message_id"
                 " IN (SELECT message_id FROM sources"
                 " WHERE memory_id = ? AND version = ? AND fields = ?)",
-                (ref.memory_id, ref.version, json.dumps(ref.fields)),
+                (old, ref.memory_id, ref.version, json.dumps(ref.fields)),
             )
             return done.rowcount
 
-    def refs(self) -> list[Ref]:
-        """Every source an answer that still stands depends on."""
+    def refs(self, old: bool = False) -> list[Ref]:
+        """Every source that an answer still depends on, before the upgrade or since."""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT DISTINCT s.memory_id, s.version, s.fields FROM sources s"
-                " JOIN messages m USING (message_id) WHERE m.withdrawn = 0"
+                " JOIN messages m USING (message_id) WHERE m.withdrawn = 0 AND m.old = ?",
+                (old,),
             ).fetchall()
         return [Ref(row[0], row[1], tuple(json.loads(row[2]))) for row in rows]
 

@@ -183,6 +183,27 @@ class AgentService(Service):
         without saying which fields are."""
         return self._prepare("read", memory_id, version, fields, purpose, None)
 
+    def check_before_upgrade(
+        self, *, memory_id: str, version: int, fields: list[str], purpose: str | None = None
+    ) -> NoReturn:
+        """Whether the approvals from before the upgrade still stand, apart from the upgrade
+        and whatever was approved since: ``approval_ended`` if so, else ``not_found``.
+
+        Never content, and only Ember, which has answers from that time, gets the first."""
+        with self._operation("memory.read.prepare") as (conn, ctx):
+            model.require(model.is_id(memory_id, "mem"))
+            ctx.memory_id, ctx.version = memory_id, model.positive(version)
+            names = model.fields(fields)
+            ctx.recipient = f"agent:{ctx.principal_id}"
+            known = self._purpose_of(conn, ctx, purpose)
+            key = (memory_id, version)
+            if known is not None and policy.ended_by_upgrade(
+                conn, ctx.principal_id, key, names, known, ctx.occurred_at
+            ):
+                raise Refusal("approval_ended", "approval_ended_by_upgrade")
+            raise Refusal("not_found", "no_approval_before_upgrade")
+        raise AssertionError("a refusal always raises")
+
     def prepare_disclosure(
         self,
         *,

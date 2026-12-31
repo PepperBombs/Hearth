@@ -121,25 +121,50 @@ def ended_by_upgrade(
     purpose: str,
     now: str,
 ) -> bool:
-    """Whether only the upgrade keeps this agent from a version, and it may be told so.
+    """Whether the old approvals would still allow this, had the upgrade not ended them, and
+    the agent may be told so.
 
-    The old grants have to allow exactly this by today's rules. A recipient declared since,
-    or a newer grant that is over again, is a decision of the owner and ends this.
+    They are judged by the rule they were made under: an agent with provider ``none`` needed
+    no disclosure. What the owner approved since does not count for this, but its end does,
+    and so does another recipient declared since.
     """
     agent = conn.execute("SELECT * FROM agents WHERE agent_id = ?", (agent_id,)).fetchone()
-    chain = provider_chain(conn, agent_id)
-    if not agent["told_of_upgrade"] or agent["declaration"] != 0 or chain is None:
+    if not agent["told_of_upgrade"] or agent["declaration"] != 0:
         return False
+    chain = [] if agent["model_provider"] == "none" else provider_chain(conn, agent_id)
+    if chain is None:
+        return False
+    used = frozenset(fields)
     for action, party in [("read", f"agent:{agent_id}"), *(("disclose", one) for one in chain)]:
         old = granted(conn, agent_id, action, purpose, party, now, BEFORE_UPGRADE).get(key)
-        if old is None or not set(fields) <= old.fields:
+        if old is None or not used <= old.fields:
             return False
-    decided_since = conn.execute(
-        "SELECT 1 FROM grants WHERE agent_id = ? AND memory_id = ? AND version = ?"
-        " AND purpose = ? AND declaration != ? AND (state != 'active' OR expires_at <= ?)",
-        (agent_id, *key, purpose, BEFORE_UPGRADE, now),
-    ).fetchone()
-    return decided_since is None
+        if _ended_since(conn, (agent_id, *key, purpose, action, party), used, now):
+            return False
+    return True
+
+
+def _ended_since(
+    conn: sqlite3.Connection, binding: tuple[object, ...], used: frozenset[str], now: str
+) -> bool:
+    """Whether an approval from after the upgrade is over for one of these fields, and no
+    other one covered the field at that moment. A later one does not undo it."""
+    rows = conn.execute(
+        "SELECT approved_at, fields, MIN(expires_at, COALESCE(revoked_at, expires_at)) AS ended"
+        " FROM grants WHERE agent_id = ? AND memory_id = ? AND version = ? AND purpose = ?"
+        " AND action = ? AND recipient = ? AND approved_at IS NOT NULL AND declaration != ?",
+        (*binding, BEFORE_UPGRADE),
+    ).fetchall()
+    for row in rows:
+        if row["ended"] > now:
+            continue
+        lost = used & frozenset(json.loads(row["fields"]))
+        for other in rows:
+            if other["approved_at"] <= row["ended"] < other["ended"]:
+                lost -= frozenset(json.loads(other["fields"]))
+        if lost:
+            return True
+    return False
 
 
 _EARLIER = {

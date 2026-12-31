@@ -63,6 +63,15 @@ class Memory:
         }
 
 
+def _params(ref: Ref) -> Message:
+    return {
+        "memory_id": ref.memory_id,
+        "version": ref.version,
+        "fields": list(ref.fields),
+        "purpose": PURPOSE,
+    }
+
+
 class MemoryReader:
     def __init__(self, core: Core) -> None:
         self._core = core
@@ -81,19 +90,20 @@ class MemoryReader:
     def read(self, ref: Ref) -> Memory | None:
         """The current content, or None once the core refuses it for good.
 
-        Raises ``approval_ended`` if only an upgrade ended the owner's approval, and
-        ``core_unavailable`` if the core did not decide.
+        Raises ``core_unavailable`` if the core did not decide.
         """
-        found = self._call(
-            "memory_get",
-            {
-                "memory_id": ref.memory_id,
-                "version": ref.version,
-                "fields": list(ref.fields),
-                "purpose": PURPOSE,
-            },
-        )
+        found = self._call("memory_get", _params(ref))
         return None if found is None else Memory(ref, dict(found["fields"]))
+
+    def stood(self, ref: Ref) -> bool:
+        """Whether what the owner approved before the upgrade would still allow this source,
+        whatever was approved since. Raises like ``read``."""
+        try:
+            self._core.call("memory_get", {**_params(ref), "before_upgrade": True})
+        except HearthError as error:
+            if error.code in ("approval_ended", "not_found"):
+                return error.code == "approval_ended"
+        raise HearthError("core_unavailable")
 
     def search(self, *queries: str) -> list[Memory]:
         """The best matches for the same words in one or more languages. The core matches
@@ -167,8 +177,6 @@ class MemoryReader:
         try:
             return self._core.call(method, params)
         except HearthError as error:
-            if error.code == "not_found":
+            if error.code in ("not_found", "approval_ended"):
                 return None
-            if error.code == "approval_ended":
-                raise
             raise HearthError("core_unavailable") from None

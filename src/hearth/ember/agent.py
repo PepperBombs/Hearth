@@ -6,8 +6,9 @@ erases all stored answers that depended on it, and the model's cache is replaced
 before the model runs again.
 
 An answer from before the upgrade that depended on a memory is never shown and never used
-again, whatever is approved later. Its sources are still checked, so it is erased like any
-other; that the upgrade ended an approval erases nothing.
+again, whatever is approved later. It is checked apart from the later ones: it is erased when
+the approvals of its time no longer cover a source, even if there are new ones. That the
+upgrade ended them erases nothing.
 
 An answer that depends on any memory is held back until that last check, then
 released whole. Only text written without any memory in the prompt is streamed.
@@ -224,8 +225,10 @@ class Ember:
         earlier = entries[0].seq if len(entries) == store.MESSAGE_PAGE else None
         if running is not None:
             entries = [entry for entry in entries if entry.message_id != running.message_id]
-        refs = [ref for entry in entries if not entry.withdrawn for ref in entry.refs]
-        current, _ = self._consult(refs)
+        end = time.monotonic() + self._limits.core_seconds
+        current, decided = self._consult(_refs(entries), end)
+        if decided:
+            self._consult_old(_refs(entries, old=True), end)
         # The consultation just now, or another thread, may have withdrawn some.
         latest = [self._store.message(entry.message_id) for entry in entries]
         messages, question = [], None
@@ -257,10 +260,12 @@ class Ember:
 
         The gateway asks for this after a change, without saying which.
         """
-        refs = list(self._store.refs())
-        for start in range(0, len(refs), 100):  # however many, each part has its time
-            if not self._consult(refs[start : start + 100])[1]:
-                break
+        for old in (False, True):
+            refs = self._store.refs(old)
+            for start in range(0, len(refs), 100):  # however many, each part has its time
+                part = refs[start : start + 100]
+                if not (self._consult_old(part) if old else self._consult(part)[1]):
+                    return {}
         return {}
 
     def stop(self) -> None:
@@ -276,27 +281,41 @@ class Ember:
 
     # -- sources -----------------------------------------------------------------------
 
-    def _consult(self, refs: Iterable[Ref]) -> tuple[dict[Ref, Memory], bool]:
-        """Read sources again. Those the core refuses are withdrawn everywhere, for good.
+    def _consult(
+        self, refs: Iterable[Ref], end: float | None = None
+    ) -> tuple[dict[Ref, Memory], bool]:
+        """Read sources again. Those the core refuses are withdrawn everywhere, for good, from
+        all answers since the upgrade.
 
         The second value is False if the core could not be asked about all of them in time.
         Silence is no decision, so it neither allows nor erases anything.
         """
         current: dict[Ref, Memory] = {}
-        end = time.monotonic() + self._limits.core_seconds
+        end = end or time.monotonic() + self._limits.core_seconds
         for ref in dict.fromkeys(refs):
             try:
                 with until(end):
                     memory = self._memory.read(ref)
-            except HearthError as error:
-                if error.code == "approval_ended":  # by the upgrade, not by the owner
-                    continue
+            except HearthError:
                 return current, False
             if memory is None:
                 self._withdraw(ref)
             else:
                 current[ref] = memory
         return current, True
+
+    def _consult_old(self, refs: Iterable[Ref], end: float | None = None) -> bool:
+        """The same for answers from before the upgrade, which nothing brings back."""
+        end = end or time.monotonic() + self._limits.core_seconds
+        for ref in dict.fromkeys(refs):
+            try:
+                with until(end):
+                    stood = self._memory.stood(ref)
+            except HearthError:
+                return False
+            if not stood:
+                self._store.withdraw(ref, old=True)  # no prompt or cache ever has these
+        return True
 
     def _require(self, refs: Iterable[Ref]) -> dict[Ref, Memory]:
         """Without the core's decision about every source nothing goes on."""
@@ -305,8 +324,8 @@ class Ember:
             raise HearthError("core_unavailable")
         return current
 
-    def _withdraw(self, ref: Ref, outdated: bool = False) -> None:
-        self._store.withdraw(ref, outdated)
+    def _withdraw(self, ref: Ref) -> None:
+        self._store.withdraw(ref)
         with self._registry:
             turns = [turn for turn in self._turns.values() if ref in turn.refs]
         for turn in turns:
@@ -494,7 +513,9 @@ class Ember:
     def _history(self, turn: Turn) -> list[Message]:
         """Earlier questions with their answers, as far as all sources still hold."""
         entries = self._store.history(turn.conversation_id)[:-2]  # not the current pair
-        refs = {ref for entry in entries if not entry.withdrawn for ref in entry.refs}
+        if not self._consult_old(_refs(entries, old=True)):
+            raise HearthError("core_unavailable")
+        refs = _refs(entries)
         current: dict[Ref, Memory] = {}
         if refs:
             try:
@@ -505,7 +526,7 @@ class Ember:
             current = self._require(refs)
             for ref in outdated:
                 if current.pop(ref, None) is not None:  # else it is already dealt with
-                    self._withdraw(ref, outdated=True)
+                    self._withdraw(ref)
         chosen: list[Message] = []
         used: list[Ref] = []
         room = self._limits.history_chars
@@ -622,6 +643,12 @@ class Ember:
             if not decided:
                 turn.stop("core_unavailable")
                 return
+
+
+def _refs(entries: Iterable[Entry], old: bool = False) -> list[Ref]:
+    """What the answers that are not erased depend on, before the upgrade or since."""
+    return [ref for entry in entries if not entry.withdrawn and entry.old == old
+            for ref in entry.refs]  # fmt: skip
 
 
 def _message(entry: Entry, current: dict[Ref, Memory], question: str) -> Message:
