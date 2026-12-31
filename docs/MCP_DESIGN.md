@@ -10,8 +10,8 @@ Synthetic data only, see [decision 010](DECISIONS.md).
 | --- | --- | --- |
 | Local stdio server | `hearth-mcp`, a thin client of the agent socket. No permission logic of its own | Guidance for a model, a way to learn its own purpose and scopes, a connection flow, client examples |
 | Separate identities | One credential per agent, stored as a digest. In separated mode one uid per agent | A flow that puts a new credential in place for a client, and a way to remove it |
-| Read, disclose | Grants for one version, set of fields, purpose, recipient and time | Nothing in the core. See [point 4](#4-can-the-existing-permissions-express-this) for agents without a declared provider |
-| Propose | `memory_add` and `memory_update` write a claim directly, in scopes fixed at registration | A proposal that waits for the owner, and a permission for it that can be given and withdrawn |
+| Read, disclose | Grants for one version, set of fields, purpose, recipient and time | An agent without a declared provider reads with a read grant alone. See [the first rule](#4-two-rules-for-every-agent) |
+| Propose | `memory_add` and `memory_update` write a claim directly, in scopes fixed at registration | A proposal that waits for the owner, a permission for it that can be given and withdrawn, and an end to direct writing. See [the second rule](#4-two-rules-for-every-agent) |
 | Review | Confirm, dispute, delete | Correct, reject, conflicts, where a text came from |
 | Version rules | A grant never extends to a new version | B is not told that the text is one approved version and may be old |
 | Withdrawal, audit | Immediate, audited, survives a restart | Which proposal an audit row is about |
@@ -120,18 +120,20 @@ Inspector as the client. M: measured with the core at the baseline commit, over 
 With provider `none` the baseline gives content with a read grant alone (R). Its `memory_update` also tells an agent, by
 `version_conflict`, that a memory it wrote has changed since (R).
 
-**An external agent.** Intended (I) until the tests named in [ROADMAP](ROADMAP.md) say otherwise.
+**The new rule, for every agent on every route.** Intended (I) until the tests named in [ROADMAP](ROADMAP.md) say otherwise. An agent
+whose provider is `none` or `unknown` is always in the first column, whatever grants it has.
 
-| Way out | Connected only | Read only | Disclose only | Both | Disclose withdrawn |
+| Way out | Connected only | Read only | Disclose only | Both | Either one withdrawn |
 | --- | --- | --- | --- | --- | --- |
 | `memory_search`: items, snippet, ids, `total`, order, `lacks`, cursor | absent I | absent I | absent I | Fields that **both** grants name. Only those are searched, ranked and counted I | absent I |
 | `memory_list` | absent I | absent I | absent I | same rule I | absent I |
 | `memory_get` | absent I | absent I | absent I | Fields, if both grants name all that were asked for, else absent I | absent I |
+| `memory_disclose` to its own provider | absent I | absent I | absent I | same rule I | absent I |
 | `memory_disclose` to a third party | absent I | absent I | absent I | absent, unless a further grant names that party I | absent I |
 | `memory_propose_update` | absent I | absent I | absent I | `recorded`. Never says that the base is old I | absent I |
 | `memory_propose` | `recorded` I | `recorded` I | `recorded` I | `recorded`. Never says that something similar exists I | `recorded` I |
 | `access_request` | `recorded` I | `recorded` I | `recorded` I | `recorded`, also for an absent id I | `recorded` I |
-| `memory_add`, `memory_update` | `forbidden`, absent I | same I | same I | same: it never has a write scope I | same I |
+| `memory_add`, `memory_update` | `propose_instead` I | same I | same I | same, for any arguments I | same I |
 | `agent_profile`, tool list, server instructions | Its own registration only I | same I | same I | same. No counts, no memory ids I | same I |
 | Errors | A fixed text for each code I | same I | same I | same I | same I |
 | Resources, prompts, notifications, logging, sampling | Not offered I | same I | same I | same I | same I |
@@ -159,30 +161,61 @@ Read, disclose and propose are withdrawn one by one. Withdrawing read or disclos
 an open session. Withdrawing propose stops new proposals and leaves the waiting ones to the owner. Disabling
 the agent ends all three and its credential.
 
-## 4. Can the existing permissions express this?
+## 4. Two rules for every agent
 
-Almost. `policy.readable` already asks for both grants whenever a provider is declared, and refuses
-an `unknown` one. Two things cannot be expressed.
+Both are enforced in the core, so they hold for `hearth-mcp`, for the launcher and for a program that opens the agent socket itself.
+There is no option, no wrapper and no kind of agent that is exempt. The core cannot tell the routes apart and does not try.
 
-**An agent registered with `--provider none` reads with a read grant alone.** `none` says that no model
-is behind it. For an external client that contradicts point 2.
+### Content needs two live grants
 
-| Option | Cost | |
-| --- | --- | --- |
-| **A. An agent can be registered as external.** The core then refuses `none` as its provider and refuses it write scopes. Fixed at registration | One column with default 0. Stored grants, the IPC version, Ember, the sample agent and the existing tests stay as they are. An agent registered as before is still under the old rule, also over `hearth-mcp` | **Recommended and implemented** |
-| B. Every agent on the agent channel needs both grants | `none` loses its meaning. Every stored grant of such an agent stops working and needs a second approval. Changes what `memory_get`, `memory_search` and `memory_list` return with a read grant alone, and breaks `test_e2e.py`, `test_ipc.py`, `test_core.py`, `test_isolation_real.py` and others built on that rule | Not done. Needs a decision |
-| C. Only the connection flow refuses `none` | No change in the core, but the rule is then a habit of one command | Too weak |
+A read grant **and** a disclose grant to the declared provider, for the same agent, version, purpose and fields, both not expired. An
+agent whose provider is `none` or `unknown` has nobody a disclose grant could name, so it gets nothing.
 
-**Proposing is not a permission yet.** Write scopes allow a claim to be stored directly, and are fixed at
-registration. The addition is a table of scopes an agent may propose in, which the owner can change at any time.
+`none` and `unknown` can still be registered. They mean "no recipient declared", which is a correct state for an agent that only
+proposes. Refusing them would need a rule for what the owner has to declare instead, and would not make anything safer. Previewing or
+approving a grant for such an agent is refused with `recipient_not_declared`, because the grant could not work.
 
-Wherever the owner sees an agent that is not external and has the provider `none`, it says that a read grant alone is enough for it,
-also over `hearth-mcp`. The connection flow registers external agents only.
+**Declaring a recipient does not bring old grants back.** `grant_epoch` does not do this: it only ends deliveries that
+were already prepared, and stored grants stay valid across it. An old read grant and an old disclose grant to `provider:x` would
+start to work the moment the owner declares `provider:x`. So the agent and each grant get a number, `declaration`. It
+goes up when the declared provider changes, a grant keeps the number under which it was approved, and only a grant
+with the agent's present number counts. A number and not a time, because a clock can go back. After every change of
+the provider **both** grants have to be approved again, also when it is changed back.
 
-**Export and import.** The portable format does not carry the new column. Every imported agent is therefore stored as external,
-the stricter kind, and as before disabled and without a credential. Permission to propose is not in the format, so an import cannot bring it back.
+What happens to a database from before:
 
-Phase 2's isolation, Ember and the meaning of all stored rows do not change.
+- Memories, audit and grant rows stay as they are. No consent is inferred and nothing is converted.
+- An agent with a declared provider and both grants is not affected. Ember is one.
+- An agent with `none` or `unknown` is refused from the first request on. The audit says `recipient_not_declared`. After a
+  recipient was declared it says `approved_for_earlier_recipient` until both are approved again.
+- The owner's list of grants says for each one whether it gives access (`gives_access`) and what is missing (`still_needed`).
+
+### No agent writes a memory
+
+Proposing is the only way in, and only an approval by the owner writes a memory. This needs neither a kind of agent nor a write
+scope, so the column `external` of the earlier draft is gone.
+
+- `memory_add` and `memory_update` leave the list of agent methods and `agent_add` no longer takes write scopes. The two **names**
+  are still known, and are answered before anything else is looked at: no argument is checked and no memory is looked up. So the answer
+  `propose_instead` is the same for a memory that exists, one that does not, one the agent wrote, any version and any scope. Its text
+  names the two methods to use. Simply dropping the names would have given `forbidden`, which does not tell a client what to do.
+- The refusal is audited as `memory.add` or `memory.update` with the reason `direct_write_removed`, without the arguments.
+- Old rows in `agent_write_scopes` stay as history. Nothing reads them to decide anything. They are **not** turned into permission to
+  propose. The owner's list of agents shows them as `former_write_scopes`.
+- `memories.writer_agent_id` stays as history too. The owner manages these memories. Existing claims keep their status, author and versions.
+
+Permission to propose is a new table of scopes for each agent, which the owner can change at any time.
+
+**Export and import.** The portable format does not change. An imported agent is disabled, has no credential and `unknown` as its
+provider, imported grants are inactive, and neither write scopes nor permission to propose are in the format.
+
+### The unconfirmed sample of the demo
+
+At the baseline the sample agent `notes-agent` writes three claims itself, among them "Storage plan". New demos get
+them through the owner's own `import`: the demo registers `notes-agent`, writes a bundle with three claims by that agent's id, and imports it as the
+owner. An import accepts `agent_claim` and the author as they are and never confirms anything, so the page still says "Said by an agent".
+This adds no way in for an agent: the import exists on the owner's socket only. The seven steps do not change. `notes-agent` gets the
+made-up provider `provider:sample-notes`, because with `none` its request for "January goal" could no longer be approved.
 
 ## Proposals
 
@@ -197,11 +230,14 @@ pending ──approve──→ approved    text as proposed, author stays the ag
 
 - An approval creates a memory, or the next version of one. The version is `user_confirmed`. The owner's
   view of it has an `origin`: the proposal, the agent and whether it was corrected. The proposal keeps the original
-  text. `evidence` is carried over unless the owner changes it. The memory belongs to the owner, so the agent cannot update
-  it directly.
+  text. `evidence` is carried over unless the owner changes it. The memory belongs to the owner, so no agent can update
+  it.
 - **The approval is bound to what was shown.** The review has a digest over the proposal, the current
   version of its target and all conflicts. If any of them has changed, approving fails with `conflict` and the owner
   has to look again.
+- **It takes effect once.** The decision and the new version are one transaction, and only a waiting proposal can be decided. A second approval,
+  whether repeated, sent at the same time or sent again after an unknown result, is refused with `already_decided`. The proposal then says
+  what was decided and which version it became.
 - Approving shares nothing with anybody, not with the author either.
 - An update names a memory and the version it is based on. The agent must be able to read exactly that version
   at that moment.
@@ -250,31 +286,30 @@ say whether to stop them (`revoke_older_grants`). They are stopped in the same t
 
 ## Tools
 
-The core checks every call against the full schema. What `hearth-mcp` lists is guidance, and depends on the registration.
+The core checks every call against the full schema. What `hearth-mcp` lists is guidance.
 
-| Tool | Listed for external | Input | Output |
+| Tool | Listed | Input | Output |
 | --- | --- | --- | --- |
-| `memory_search` | yes | `query`; optional `scope`, `limit`, `cursor`, `purpose` | `total`, `items` (`memory_id`, `version`, `newer_shared_version`, `fields`, `lacks`), `next_cursor`, `version_note` |
-| `memory_list` | yes | the same without `query` | the same without `lacks` |
-| `memory_get` | yes | `memory_id`, `version`, `fields`; optional `purpose` | `fields`, `version`, `newer_shared_version`, `purpose`, `recipient`, `version_note` |
-| `memory_propose` | yes | `scope`, `kind`, `title`, `body`; optional `evidence`, `occurred_at` | `status: recorded` |
-| `memory_propose_update` | yes | `memory_id`, `base_version`, `kind`, `title`, `body`; optional `evidence`, `occurred_at`, `purpose` | `status: recorded` |
-| `agent_profile` | no | none | `name`, `external`, `declared_provider`, `purpose`, `propose_scopes`, `write_scopes` |
+| `memory_search` | always | `query`; optional `scope`, `limit`, `cursor`, `purpose`, `match` | `total`, `items` (`memory_id`, `version`, `newer_shared_version`, `fields`, and `lacks` for a partial match), `next_cursor`, `version_note` |
+| `memory_list` | always | the same without `query` and `match` | the same without `lacks` |
+| `memory_get` | always | `memory_id`, `version`, `fields`; optional `purpose` | `fields`, `version`, `newer_shared_version`, `purpose`, `recipient`, `version_note` |
+| `memory_propose` | with permission to propose | `scope`, `kind`, `title`, `body`; optional `evidence`, `occurred_at` | `status: recorded` |
+| `memory_propose_update` | with permission to propose | `memory_id`, `base_version`, `kind`, `title`, `body`; optional `evidence`, `occurred_at`, `purpose` | `status: recorded` |
+| `agent_profile` | no | none | `name`, `declared_provider`, `purpose`, `propose_scopes` |
 | `memory_disclose`, `access_request` | no | as before; `purpose` optional | as before |
-| `memory_add`, `memory_update` | no, and refused | as before | as before |
 
-An agent registered as before is listed the seven tools it always had, and the two for proposals once it may propose. Its answers do not
-change: `lacks`, `newer_shared_version` and `version_note` are only for external agents.
+Every agent that comes through `hearth-mcp` gets this list. That makes eight methods on the agent socket: seven before, minus the two for writing,
+plus three. `version_note` is added by `hearth-mcp`, everything else comes from the core.
 
 **Purpose.** It is something the client says, so it is not proof of anything. A grant matches only its exact purpose, and an unknown one is answered
 like an empty store (M). So a made-up purpose cannot widen access, but it can hide what was shared, and the model then
 reports that nothing exists. In the first run a model filled in a purpose by itself. A model cannot know the right one, so it is no longer
-asked: the owner sets one purpose when registering an external agent, the core uses it when a call names none, and the listed definitions
-do not have the parameter. A call may still name one, and gets nothing if it is not the granted one.
+asked: the owner sets one purpose for the agent, the core uses it when a call names none, and the listed definitions then
+do not have the parameter. Without one set, the parameter stays in the definitions, and a call that names none is answered like an empty store. A call may still name one, and gets nothing if it is not the granted one.
 
 **Size of the definitions.** The seven definitions are 4,965 characters of JSON. That is roughly 1,300 tokens, and the local model reads about
 28 tokens per second ([decision 020](DECISIONS.md)), so they alone may take some 45 seconds. This fits the timeout in the first run, but it is
-an estimate. An external agent is listed five short definitions. A test keeps them below 2,800 characters. The
+an estimate. The new list has at most five short definitions. A test keeps them below 2,800 characters. The
 core's checks do not depend on what is listed.
 
 **When a client uses them.** The server instructions and descriptions ask it to search when earlier decisions,
@@ -290,10 +325,12 @@ At the baseline every word of a query has to be in the title or body (`search.ma
 | Option | For | Against |
 | --- | --- | --- |
 | Description that asks for short queries and a retry | No change in the core | Depends on the model. In the first run the model was not tried on a retry |
-| **Partial matches, ranked, each with the words it lacks** | Works in one call and with any client. Ember does this already | An answer can be about something else. `lacks` says so, but the model has to heed it |
+| **Partial matches, ranked, each with the words it lacks, as an option of the search** | Works in one call and with any client. Ember does this already | An answer can be about something else. `lacks` says so, but the model has to heed it |
 | Synonyms, or a vector index | Would also find other wordings | New dependencies, and an index over everything is exactly what may not influence the answer |
 
-**Recommended and implemented: partial matches, for external agents,** together with a description that asks for one to three key words.
+**Implemented: `match`, an option of `memory_search`.** `all` is the default and the present rule. `any` allows partial matches, and `hearth-mcp` sets it when
+a call does not. Ember does not set it, so its results stay the same. The option is about ranking only, never about access. The description asks for
+one to three key words, and says that a record that lacks the name asked about is about something else.
 
 - If anything contains all words, only that is returned, as before. Otherwise come those that contain a part of the query.
 - The words are compared as Ember compares them ([decision 028](DECISIONS.md)): whole words in most scripts, with regular English endings, and
@@ -303,13 +340,16 @@ At the baseline every word of a query has to be in the title or body (`search.ma
 - **It only ever looks at fields the agent may receive at this moment.** Words are weighed by their length, never by how often they occur
   anywhere. Items, `total`, order, `lacks` and the cursor are computed from that set alone.
 
+**Known limit:** Phase 2 showed that a model may still mix up similar names, although it is told which words are missing.
+
 It does not find synonyms or translations. An empty answer still does not prove that nothing exists, and the description says so.
 
 ## Owner methods
 
 | Method | Purpose |
 | --- | --- |
-| `agent_add` | New and optional: `external`, `purpose`, `propose_scopes` |
+| `agent_add` | New and optional: `purpose`, `propose_scopes`. No longer: `write_scopes` |
+| `agent_provider` | As before. After a change every grant of the agent has to be approved again |
 | `agent_purpose` | Set the purpose used when a call names none |
 | `agent_proposing` | Give or withdraw proposing in one scope |
 | `proposal_list`, `proposal_get` | Waiting and decided proposals; one with its conflicts and digest |
@@ -320,8 +360,9 @@ The gateway passes these on under `/proposals` and `/agents/{id}/…`, see [WEB_
 
 ## Migration 3
 
-Additions only: a column `agents.external` with default 0, tables `agent_purposes`, `agent_propose_scopes` and `proposals`, and a
-column `audit_events.proposal_id`. No stored row changes its meaning. As with every migration the database is copied first. An
+Additions only: the columns `agents.declaration` and `grants.declaration` with default 0, `agents.purpose`, `audit_events.proposal_id`, and the
+tables `agent_propose_scopes` and `proposals`. No row is changed or removed. What changes is what the core does with
+old rows, as described [above](#4-two-rules-for-every-agent). As with every migration the database is copied first. An
 older program refuses the migrated database. The portable format stays at version 1, and proposals, like access requests, are not in it.
 
 ## Which files change

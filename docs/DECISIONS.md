@@ -54,6 +54,8 @@ Phase 1 拒绝根目录下的所有符号链接，包括指向根内的链接，
 
 决定维持本条：写入记忆不授予写入者读取权，Agent 读取自己写入的内容同样需要所有者批准。
 
+Phase 3 起由 [029](#029-已采纳--mcp-客户端作为外部接收方写入改为待审提议) 收紧：`none` 与 `unknown` 都不再得到内容，每个 Agent 都需要对其模型商的 `disclose` 授权，Agent 也不再直接写入记忆。
+
 ## 009 已采纳 · 导入不带来任何权限
 
 核心按格式版本维护表和列的允许清单，构建与应用快照共用，未知版本、表或列整体拒绝。凭据、所有者、写入范围、目的、模型商、来源目录、访问申请和审计不导出。导入在一个事务内完成：Agent 停用且无凭据，授权恒为 `imported_inactive` 且批准时间为空，用户确认退回 `unverified_import`，Agent 不能续写导入的记忆，删除记录优先于导入行。
@@ -405,16 +407,19 @@ Ember 使用 **Qwen3.5-4B 的 Q4_K_M GGUF**，由 **llama.cpp v1.2.0** 的 `llam
 2026-12-31 · Phase 3. Written in English, like the other documents of this phase. The design and its
 limits are in [MCP_DESIGN](MCP_DESIGN.md).
 
-- **An answer to an MCP client is a disclosure to that client.** An agent can be registered as external. The core then
-  requires a declared provider, so that nothing leaves without both a `read` and a `disclose` grant, and gives it no write
-  scope. The declaration is the owner's and cannot be verified. What a client says about itself is ignored.
-- **Agents propose, the owner decides.** Proposals are kept apart from memories. An approval is bound by a digest to
-  the text and the conflicts that were shown. A corrected text is the owner's and keeps a link to the proposal.
+- **An answer to an agent is a disclosure to whoever is behind it.** The core gives content only with a live `read` and a live
+  `disclose` grant that match each other, for every agent and on every route. An agent without a declared provider gets
+  nothing. This replaces the rule for `none` in [008](#008-已采纳--授权与披露语义). After the provider changes, both grants must be approved again. The
+  declaration is the owner's and cannot be verified. What a client says about itself is ignored.
+- **No agent writes a memory.** Agents propose, the owner decides, and sharing the result is a further decision. Direct writes are
+  refused with one fixed answer. Old write scopes stay as history without effect. Proposals are kept apart from memories. An
+  approval is bound by a digest to the text and the conflicts that were shown, and takes effect once. A corrected text is the owner's and
+  keeps a link to the proposal.
 - **B is never told that its version is old**, because of decision 008, but every answer says that this is not known.
 - **The way in is the existing launcher.** No new socket and no exception in the core.
 
-The alternative of requiring both grants from every agent would change the meaning of stored grants and of
-`none`. The alternative of using direct claims as proposals would put unreviewed text among the memories and
-let an agent add versions by itself. Costs: one more state to understand, and two approvals to share a version with an
-external agent. Agents registered before, or without `--external`, keep the old rules. Re-evaluate when a
-client can be given its own host account, or when old-style agents are no longer needed.
+Rejected: a flag for external agents. The core cannot tell a client of `hearth-mcp` from another program with the same credential,
+so agents without the flag would have been a way around the rule. Rejected as well: direct claims as proposals, which put
+unreviewed text among the memories. Cost: this breaks existing agents on purpose. Those without a declared provider lose access until
+the owner declares one and approves again, and those that wrote directly have to propose. [UPGRADE](UPGRADE.md) says how. Re-evaluate
+when a client can be given its own host account.
