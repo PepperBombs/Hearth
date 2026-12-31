@@ -1,0 +1,302 @@
+"""What an agent may do, what ends an approval, and what hearth-mcp says about a result."""
+
+from __future__ import annotations
+
+import json
+import random
+import string
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from hearth import matching, search
+from hearth.client import CoreClient
+from hearth.mcp_server import FOUND, LISTED, NOTHING, PARTIAL, call_tool, tools_for
+from tests.conftest import error_code
+from tests.harness import Site, table
+
+MISSING = "mem_" + "0" * 32
+OTHER = "provider:other"
+
+
+@pytest.fixture
+def site(tmp_path: Path) -> Site:
+    return Site(tmp_path)
+
+
+def declare(site: Site, *providers: str) -> None:
+    for provider in providers:
+        site.owner.call("provider_add", {"recipient": provider})
+        change = {"agent_id": site.b_id, "model_provider": provider}
+        site.owner.call("agent_provider", change)
+
+
+def terms(site: Site, **changes: Any) -> dict[str, Any]:
+    return {"agent_id": site.b_id, "duration_seconds": 3600, **site.read(), **changes}
+
+
+def body(shown: dict[str, Any]) -> dict[str, Any]:
+    return {name: shown[name] for name in ("proposal", "digest")}
+
+
+def answers(client: CoreClient, site: Site) -> list[Any]:
+    """Every call that can return content."""
+    purpose = {"purpose": site.PURPOSE}
+    found: list[Any] = []
+    for method, params in (
+        ("memory_get", site.read()),
+        ("memory_disclose", {**site.read(), "recipient": site.PROVIDER}),
+        ("memory_search", {**purpose, "query": "本地"}),
+        ("memory_search", {**purpose, "query": "本地 other", "match": "any"}),
+        ("memory_list", purpose),
+    ):
+        try:
+            found.append(client.call(method, params).get("items", True))
+        except Exception as error:  # noqa: BLE001
+            found.append(getattr(error, "code", repr(error)))
+    return found
+
+
+CLOSED = ["not_found", "not_found", [], [], []]
+
+
+# -- the declared recipient ------------------------------------------------------------------
+
+
+def test_declaring_back_revives_nothing(site: Site) -> None:
+    site.grant()
+    assert answers(site.b, site)[0] is True
+    declare(site, OTHER)
+    assert answers(site.b, site) == CLOSED
+    declare(site, site.PROVIDER)
+    for _ in range(2):
+        assert answers(site.b, site) == CLOSED  # the old session
+        assert answers(site.client("agent", site.b_token), site) == CLOSED
+        site.core.stop()
+        site.core.start()
+    assert {row["ended_by"] for row in site.owner.call("grant_list", {})["items"]} == {
+        "recipient_changed"
+    }
+    site.grant_one()
+    assert answers(site.b, site) == CLOSED  # one new and one old do not pair
+    site.grant_one(action="disclose", recipient=site.PROVIDER)
+    assert answers(site.b, site)[0] is True
+    declare(site, site.PROVIDER)  # the same again is no change
+    assert answers(site.b, site)[0] is True
+
+
+def test_a_preview_or_request_from_before_a_change_is_refused(site: Site) -> None:
+    site.owner.call("agent_requesting", {"agent_id": site.b_id, "allowed": True})
+    asked = site.b.call("access_request", site.read())["access_request_id"]
+    disclose = {"action": "disclose", "recipient": site.PROVIDER}
+    stale = [
+        site.owner.call("grant_preview", terms(site)),
+        site.owner.call("grant_preview", terms(site, **disclose)),
+        site.owner.call("request_preview", {"access_request_id": asked}),
+    ]
+    declare(site, OTHER, site.PROVIDER)
+    newer = site.b.call("access_request", site.read())["access_request_id"]
+    before = table(site.db, "access_requests")
+    codes = [error_code(site.owner.call, "grant_approve", body(shown)) for shown in stale]
+    assert codes == ["conflict", "conflict", "request_outdated"]
+    # A preview of the old request is not one of the new request either.
+    swapped = body(stale[2])
+    swapped["proposal"] = {**swapped["proposal"], "access_request_id": newer}
+    assert error_code(site.owner.call, "grant_approve", swapped) == "conflict"
+    assert table(site.db, "access_requests") == before and table(site.db, "grants") == []
+    rows = {row["access_request_id"]: row for row in site.owner.call("request_list", {})["items"]}
+    assert rows[asked]["cannot_approve"] == "recipient_changed"
+    assert rows[newer]["cannot_approve"] is None
+    fresh = site.owner.call("request_preview", {"access_request_id": newer})
+    assert site.owner.call("grant_approve", body(fresh))["grant_id"]
+
+
+def test_an_approval_gives_exactly_what_was_requested(site: Site) -> None:
+    site.owner.call("agent_requesting", {"agent_id": site.b_id, "allowed": True})
+    asked = site.b.call("access_request", site.read())["access_request_id"]
+    for change in (
+        {"fields": ["title", "body"]}, {"memory_id": site.p}, {"duration_seconds": 60},
+        {"action": "disclose", "recipient": site.PROVIDER}, {"agent_id": site.a_id},
+    ):  # fmt: skip
+        shown = site.owner.call(
+            "grant_preview", terms(site, **{"duration_seconds": 86_400, **change})
+        )
+        proposal = {**shown["proposal"], "access_request_id": asked}
+        wrong = {"proposal": proposal, "digest": shown["digest"]}
+        assert error_code(site.owner.call, "grant_approve", wrong) == "conflict", change
+    assert table(site.db, "grants") == []
+    assert [row["state"] for row in table(site.db, "access_requests")] == ["pending"]
+
+
+def test_a_change_while_the_owner_confirms_leaves_no_access(site: Site) -> None:
+    second = site.client("owner", site.owner_file.read_text().strip())
+    outcomes = set()
+    for turn in range(12):
+        shown = site.owner.call("grant_preview", terms(site))
+        start = threading.Barrier(2)
+
+        def confirm(shown: dict[str, Any] = shown, start: threading.Barrier = start) -> None:
+            start.wait()
+            try:
+                second.call("grant_approve", body(shown))
+                outcomes.add("approved")
+            except Exception as error:  # noqa: BLE001
+                outcomes.add(getattr(error, "code", repr(error)))
+
+        thread = threading.Thread(target=confirm)
+        thread.start()
+        start.wait()
+        time.sleep(turn % 4 / 1000)
+        declare(site, OTHER, site.PROVIDER)
+        thread.join()
+        rows = site.owner.call("grant_list", {})["items"]
+        assert all(row["ended_by"] == "recipient_changed" for row in rows)
+    assert outcomes <= {"approved", "conflict"}
+
+
+# -- asking and proposing need a permission ----------------------------------------------------
+
+
+def test_without_permission_nothing_can_be_left_with_the_owner(site: Site) -> None:
+    site.grant()
+    text = {"kind": "fact", "title": "t", "body": "b"}
+    calls = [
+        ("access_request", {**site.read(), "memory_id": item}) for item in (site.d, site.p, MISSING)
+    ]
+    calls += [("access_request", {**site.read(), "purpose": "never registered"})]
+    calls += [("memory_propose", {"scope": scope, **text}) for scope in (site.SCOPE, "nowhere")]
+    calls += [
+        ("memory_propose_update", {"memory_id": item, "base_version": 1, **text})
+        for item in (site.d, site.p, MISSING)
+    ]
+    seen = set()
+    for name, params in calls:  # an old tool list may still name them
+        with pytest.raises(Exception) as caught:
+            call_tool(site.b, name, params)
+        seen.add((caught.value.code, str(caught.value)))  # type: ignore[attr-defined]
+        last = site.audit()[-1]
+        assert (last["actor_id"], last["result"]) == (site.b_id, "denied")
+        assert last["reason"] in ("requesting_not_allowed", "proposing_not_allowed")
+        assert last["memory_id"] is None
+    assert seen == {("forbidden", "This operation is not permitted.")}
+    assert table(site.db, "proposals") == table(site.db, "access_requests") == []
+    assert names(site.b) == ["memory_search", "memory_list", "memory_get"]
+
+
+def names(client: CoreClient) -> list[str]:
+    return [tool.name for tool in tools_for(client.call("agent_profile", {}))]
+
+
+def test_tools_appear_with_their_permission_and_stay_short(site: Site) -> None:
+    site.owner.call("agent_requesting", {"agent_id": site.b_id, "allowed": True})
+    assert names(site.b)[3:] == ["access_request"]
+    change = {"agent_id": site.b_id, "scope": site.SCOPE, "allowed": True}
+    site.owner.call("agent_proposing", change)
+    assert names(site.b)[3:] == ["memory_propose", "memory_propose_update", "access_request"]
+    site.owner.call("agent_purpose", {"agent_id": site.b_id, "purpose": site.PURPOSE})
+    listed = [
+        tool.model_dump(exclude_none=True, by_alias=True)
+        for tool in tools_for(site.b.call("agent_profile", {}))
+    ]
+    assert len(json.dumps(listed, separators=(",", ":"))) < 2800
+    site.owner.call("agent_requesting", {"agent_id": site.b_id, "allowed": False})
+    site.owner.call("agent_proposing", {**change, "allowed": False})
+    assert names(site.b) == ["memory_search", "memory_list", "memory_get"]
+
+
+# -- what a result says ------------------------------------------------------------------------
+
+
+def test_a_read_without_fields_gives_what_is_approved_and_no_more(site: Site) -> None:
+    site.grant(fields=["title", "body"])
+    ask = {name: value for name, value in site.read().items() if name != "fields"}
+    found = call_tool(site.b, "memory_get", ask)
+    assert found["fields"] == {"title": "存储方案", "body": site.BODY}
+    assert (found["memory_id"], found["version"]) == (site.d, 1)
+    codes = []
+    for extra in (["body", "evidence"], ["author"]):
+        codes.append(error_code(call_tool, site.b, "memory_get", {**ask, "fields": extra}))
+    codes.append(error_code(call_tool, site.b, "memory_get", {**ask, "memory_id": site.p}))
+    codes.append(error_code(call_tool, site.b, "memory_get", {**ask, "memory_id": MISSING}))
+    assert codes == ["not_found"] * 4
+
+
+def test_every_result_says_what_it_supports(site: Site) -> None:
+    purpose = {"purpose": site.PURPOSE}
+
+    def said(tool: str, **more: Any) -> tuple[Any, int]:
+        found = call_tool(site.b, tool, {**purpose, **more})
+        return found["note"], len(found["items"])  # type: ignore[arg-type]
+
+    # Nothing approved, something hidden or nothing there: the same words.
+    empty = [call_tool(site.b, "memory_search", {**purpose, "query": word})
+             for word in ("本地", "私人决定", "nowhere")]  # fmt: skip
+    empty.append(call_tool(site.b, "memory_list", purpose))
+    for found in empty:
+        found.pop("request_id")
+    assert empty == [empty[0]] * 4 and empty[0]["note"] == NOTHING
+    site.grant(fields=["title", "body"])
+    assert said("memory_list") == (LISTED, 1)
+    assert said("memory_search", query="本地") == (FOUND, 1)
+    assert said("memory_search", query="秘密") == (NOTHING, 0)
+    partial = call_tool(site.b, "memory_search", {**purpose, "query": "本地 Zebra"})
+    assert partial["note"] == PARTIAL
+    (item,) = partial["items"]  # type: ignore[misc]
+    assert item["lacks"] == ["Zebra"] and item["fields"]["title"] == "存储方案"
+    assert (item["memory_id"], item["version"]) == (site.d, 1)
+    # Without asking for parts the core answers as before.
+    assert site.b.call("memory_search", {**purpose, "query": "本地 Zebra"})["items"] == []
+
+
+# -- matching a part, in bounded time ----------------------------------------------------------
+
+
+def _same_word(one: str, other: str) -> bool:
+    """The rule as it was written word against word, to compare with."""
+    first, second = one.casefold(), other.casefold()
+    if first == second:
+        return True
+    if one[0].isupper() and other[0].isupper():
+        return False
+
+    def bases(word: str) -> set[str]:
+        if not (word.isascii() and word.isalpha()):
+            return {word}
+        shorter = (word[:-cut] + end for cut in range(1, 5) for end in ("", "e", "y", "ie"))
+        return {word, *(base for base in shorter if word in matching._inflected(base))}
+
+    return first[0] == second[0] and not bases(first).isdisjoint(bases(second))
+
+
+def test_looking_words_up_equals_comparing_them() -> None:
+    chance = random.Random(3)
+    stems = ["plan", "stop", "travel", "carry", "tie", "Robert", "Anna", "box", "go", "agree",
+             "café", "R2", "Falcon-3391", "die", "bus", "make", "Orion", "s", "ing"]  # fmt: skip
+    stems += ["".join(chance.choices(string.ascii_lowercase[:9], k=4)) for _ in range(40)]
+    words = [stem + end for stem in stems for end in ("", "s", "es", "ed", "ing", "d", "ied")]
+    words += [word.capitalize() for word in words] + [stem[:-1] + "ies" for stem in stems]
+    for one in chance.sample(words, 150):
+        for other in words:
+            assert matching._Text(other).has(one) == _same_word(one, other), (one, other)
+
+
+def test_a_long_text_and_query_cost_little_more_than_an_exact_search() -> None:
+    chance = random.Random(4)
+    text = " ".join("".join(chance.choices(string.ascii_lowercase, k=6)) for _ in range(9000))
+    query = " ".join("".join(chance.choices(string.ascii_lowercase, k=3)) for _ in range(50))
+
+    def fastest(call: Any) -> float:
+        took = []
+        for _ in range(3):
+            start = time.process_time()
+            call()
+            took.append(time.process_time() - start)
+        return min(took)
+
+    exact = fastest(lambda: search.match_score(["zz"], None, text))
+    assert fastest(lambda: matching.coverage(query, text)) < 3 * exact + 0.05
+    assert fastest(lambda: matching.coverage("\ufdfa" * 200, text)) < 3 * exact + 0.05
+    assert fastest(lambda: matching.coverage("存" * 200, "储" * 20_000)) < 3 * exact + 0.05

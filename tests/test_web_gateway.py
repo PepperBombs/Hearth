@@ -413,7 +413,9 @@ def test_proposals_are_reviewed_corrected_and_rejected(entry: Entry, browser: c.
     grants = {site.grant(), *(row["grant_id"] for row in browser.all("/grants", c.GRANTS))}
     shown = browser.get(storage, c.PROPOSAL)
     assert [(i["type"], i["memory_id"]) for i in shown["conflicts"]] == [("same_title", site.d)]
-    assert grants < {row["grant_id"] for row in shown["older_grants"]} | grants
+    assert {row["grant_id"] for row in shown["older_grants"]} == grants and len(grants) == 2
+    alone = {"digest": shown["digest"], "revoke_older_grants": True}  # a new memory stops none
+    assert browser.refused("POST", f"{storage}/approve", alone) == "invalid_request"
     decide = {
         "digest": shown["digest"], "revoke_older_grants": True, "replaces_memory_id": site.d,
     }  # fmt: skip
@@ -449,6 +451,31 @@ def test_agents_are_allowed_to_propose_and_disabled(entry: Entry, browser: c.Bro
     assert browser.do("POST", f"{path}/disable", {}, c.AGENT)["status"] == "disabled"
     assert error_code(site.b.call, "memory_list", {}) == "unauthenticated"
     assert browser.refused("POST", f"{path}/disable", {}) == "not_found"
+
+
+def test_asking_for_access_is_allowed_and_ends_with_the_recipient(
+    entry: Entry, browser: c.Browser
+) -> None:
+    site = entry.site
+    path = f"/agents/{site.b_id}/requesting"
+    assert error_code(site.b.call, "access_request", site.read()) == "forbidden"
+    assert browser.refused("POST", path, {"allowed": "yes"}) == "invalid_request"
+    assert browser.do("POST", path, {"allowed": True}, c.AGENT)["may_request_access"] is True
+    asked = site.b.call("access_request", site.read())["access_request_id"]
+    preview = browser.get(f"/grant-requests/{asked}", c.REQUEST)["preview"]
+    body = {name: preview[name] for name in ("proposal", "digest")}
+    provider = {"agent_id": site.b_id}
+    site.owner.call("provider_add", {"recipient": "provider:other"})
+    for name in ("provider:other", site.PROVIDER):  # and back
+        site.owner.call("agent_provider", {**provider, "model_provider": name})
+    shown = browser.get(f"/grant-requests/{asked}", c.REQUEST)
+    assert (shown["cannot_approve"], shown["preview"]) == ("recipient_changed", None)
+    assert browser.refused("POST", f"/grant-requests/{asked}/approve", body) == "request_outdated"
+    assert browser.do("POST", path, {"allowed": False}, c.AGENT)["may_request_access"] is False
+    assert error_code(site.b.call, "access_request", site.read()) == "forbidden"
+    assert len(browser.all("/grant-requests", c.REQUESTS)) == 1  # it stays until denied
+    browser.do("POST", f"/grant-requests/{asked}/deny", {}, c.DENIED)
+    assert browser.all("/grants", c.GRANTS) == []
 
 
 def test_nothing_can_be_shared_without_a_declared_recipient(

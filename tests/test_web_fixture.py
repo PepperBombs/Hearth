@@ -89,6 +89,9 @@ def test_editing_and_deciding(browser: c.Browser) -> None:
     for row in waiting:
         shown = browser.get(f"/grant-requests/{row['access_request_id']}", c.REQUEST)
         where = f"/grant-requests/{row['access_request_id']}"
+        if shown["cannot_approve"]:
+            old = {"proposal": {"access_request_id": row["access_request_id"]}, "digest": "0"}
+            assert browser.refused("POST", f"{where}/approve", old) == "request_outdated"
         if shown["preview"] is None:
             browser.do("POST", f"{where}/deny", {}, c.DENIED)
         else:
@@ -99,7 +102,8 @@ def test_editing_and_deciding(browser: c.Browser) -> None:
             grant = browser.do("POST", f"{where}/approve", body, c.APPROVED)
             revoke = f"/grants/{grant['grant_id']}/revoke"
             assert browser.do("POST", revoke, {}, c.GRANT)["state"] == "revoked"
-    assert len(waiting) == 3 and browser.all("/grant-requests", c.REQUESTS) == []
+    assert [row["cannot_approve"] for row in waiting] == [None, None, None, "upgrade"]
+    assert browser.all("/grant-requests", c.REQUESTS) == []
 
 
 def test_proposals_and_agents(browser: c.Browser) -> None:
@@ -139,6 +143,8 @@ def test_proposals_and_agents(browser: c.Browser) -> None:
     path = f"/agents/{agents['editor']['agent_id']}"
     change = {"scope": "personal", "allowed": True}
     assert "personal" in browser.do("POST", f"{path}/proposing", change, c.AGENT)["propose_scopes"]
+    allowed = {"allowed": True}
+    assert browser.do("POST", f"{path}/requesting", allowed, c.AGENT)["may_request_access"]
     assert browser.do("POST", f"{path}/disable", {}, c.AGENT)["status"] == "disabled"
     terms = {
         "agent_id": agents["agent-a"]["agent_id"], "memory_id": MEMORY, "version": 1,

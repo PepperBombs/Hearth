@@ -139,16 +139,16 @@ def test_a_core_that_stops_running_is_noticed_and_asked_nothing(stub) -> None:
     made.runs = False
     before = time.monotonic()
     # It runs no more, so not even the request goes out, and a write surely did not happen.
-    assert error_code(core.call, "memory_add", {}) == "unavailable"
+    assert error_code(core.call, "memory_propose", {}) == "unavailable"
     assert time.monotonic() - before < SOON and made.requests == []
     # It takes the write and then says nothing. Whether it happened is not known.
     made.runs = True
     core = CoreClient(made.path, "agent", "x")
     core.connect()
     made.answer = lambda _: setattr(made, "runs", False)
-    assert error_code(core.call, "memory_add", {}) == "outcome_unknown"
+    assert error_code(core.call, "memory_propose", {}) == "outcome_unknown"
     assert time.monotonic() - before < 2 * SOON
-    assert [asked["method"] for asked in made.requests] == ["memory_add"]  # not sent again
+    assert [asked["method"] for asked in made.requests] == ["memory_propose"]  # not sent again
 
 
 def test_waiting_for_another_thread_is_limited_too(stub) -> None:

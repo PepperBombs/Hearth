@@ -353,3 +353,30 @@ def test_approval_screen_escapes_terminal_control(lab: Lab) -> None:
     for char in "\x1b\u202e\x9b":
         assert char not in done.stdout
     assert "\\u202e" in done.stdout
+
+
+def test_stopping_older_grants_says_which_ones(lab: Lab) -> None:
+    """Only those of the memory that the text becomes a version of, and nothing silently."""
+    a_id, _ = lab.agent("agent-a", "--propose-scope", SCOPE)
+    b_id, _ = lab.agent("agent-b")
+    memory = lab.owner(
+        "memory-add", "--scope", SCOPE, "--kind", "fact", "--title", "Same", "--body-file", "-",
+        stdin="old",
+    )["memory_id"]  # fmt: skip
+    grants = lab.share(b_id, memory, "body")
+    agent = CoreClient(
+        lab.core.agent_socket, "agent", (lab.root / "agent-a.credential").read_text().strip()
+    )
+    text = {"scope": SCOPE, "kind": "fact", "title": "Same", "body": "new"}
+    agent.call("memory_propose", text)
+    (row,) = lab.owner("proposals")
+    approve = ("proposal-approve", row["proposal_id"], "--stop-older-grants")
+    done = lab.command(*approve, stdin="approve\n")
+    assert done.returncode != 0 and "would stop nothing" in done.stderr
+    assert lab.owner("proposals")[0]["state"] == "pending"
+    done = lab.command(*approve, "--next-version-of", memory, stdin="approve\n")
+    assert done.returncode == 0, done.stderr
+    shown, end = json.JSONDecoder().raw_decode(done.stdout)
+    assert shown["approve"]["older_grants_stopped"] == grants
+    assert shown["approve"]["older_grants_kept_on_their_version"] == []
+    assert json.loads(done.stdout[end:])["revoked_grants"] == grants
