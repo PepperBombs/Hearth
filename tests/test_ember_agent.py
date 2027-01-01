@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from hearth.ember.agent import NOTHING
 from hearth.errors import HearthError
 from tests.conftest import error_code
 from tests.ember_site import ANSWER, FACT, SECRET, EmberSite, blocked, search
@@ -154,7 +153,9 @@ def test_a_search_uses_both_languages_and_names_that_of_the_answer(site: EmberSi
         prompt = site.model.prompts[-1]
         assert f'answer_in\\": \\"{language}' in prompt and say[-1][0] == "done"
         # The words for an empty result are given in the language of the question.
-        nothing = NOTHING["Chinese" if language == "Chinese" else "English"]
+        # The Chinese begins with "I found no ... that I can".
+        chinese_words = "\u6ca1\u6709\u627e\u5230\u6211\u53ef\u4ee5"
+        nothing = chinese_words if language == "Chinese" else "I found no related memory"
         assert (nothing in prompt) is (found == WEATHER)
 
 
