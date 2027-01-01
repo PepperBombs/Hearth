@@ -346,13 +346,13 @@ def test_grant_terms_are_enforced_in_the_core(site: Site):
 
 def test_private_record_changes_nothing_another_agent_sees(site: Site):
     for number in range(4):
-        made = site.claim(title=f"决定 {number}")
+        made = site.claim(title=f"Decision {number}")
         site.grant(memory_id=made, fields=["title", "body"])
 
     def observe() -> list[object]:
         seen: list[object] = []
         for method, extra in (
-            ("memory_search", {"query": "决定"}), ("memory_search", {"query": "秘密"}),
+            ("memory_search", {"query": "decision"}), ("memory_search", {"query": "secret"}),
             ("memory_list", {}),
         ):  # fmt: skip
             cursor: dict[str, str] = {}
@@ -374,7 +374,8 @@ def test_private_record_changes_nothing_another_agent_sees(site: Site):
     present = observe()
     site.owner.call("memory_delete", {"memory_id": site.p})
     assert observe() == present
-    site.owner.call("memory_add", site.memory(title="另一个私人决定", body="合成的秘密内容"))
+    other = site.memory(title="Another private decision", body="Synthetic secret content")
+    site.owner.call("memory_add", other)
     assert observe() == present
 
 
@@ -469,7 +470,7 @@ def test_audit_failure_closes_access(site: Site):
     live, data = site.b, stored(site.db)
     for method, params in (
         ("memory_get", site.read()),
-        ("memory_search", {"query": "决定", "purpose": site.PURPOSE}),
+        ("memory_search", {"query": "decision", "purpose": site.PURPOSE}),
         ("memory_list", {"purpose": site.PURPOSE}),
     ):
         with pytest.raises(HearthError) as caught:
@@ -490,7 +491,7 @@ def test_a_busy_core_refuses_instead_of_waiting_forever(site: Site):
 
 
 def test_owner_lists_larger_than_a_frame_are_paged(site: Site):
-    body = "字" * 65_536
+    body = "\u5b57" * 65_536  # a Chinese sign, three bytes long
     made = {
         site.owner.call("memory_add", site.memory(title=str(number), body=body))["memory_id"]
         for number in range(8)
@@ -499,7 +500,7 @@ def test_owner_lists_larger_than_a_frame_are_paged(site: Site):
     cursor: dict[str, object] = {}
     pages = 0
     while True:
-        page = site.owner.call("memory_search", {"query": "字", **cursor})
+        page = site.owner.call("memory_search", {"query": body[0], **cursor})
         seen += [row["memory_id"] for row in page["items"]]
         pages += 1
         if page["next"] is None:

@@ -1,33 +1,33 @@
-# 本机网页接口契约 · 版本 1
+# Local web interface contract · version 1
 
-2026-12-30 · 接口规范，供前端与网关共同遵守。标为“已定”的部分只做兼容性新增，其他改动须先与使用方商定。实现与验证状态见[路线](ROADMAP.md)和[安全边界](SECURITY.md)。网关与 Ember 服务之间的协议见 `docs/EMBER_IPC.md`。
+2026-12-30 · Interface specification that the front end and the gateway both follow. Parts marked “settled” only get compatible additions; other changes have to be agreed with those who use them first. For what is implemented and verified see [roadmap](ROADMAP.md) and [security boundaries](SECURITY.md). The protocol between the gateway and the Ember service is in `docs/EMBER_IPC.md`.
 
-## 与先前约定的差异
+## Differences from earlier agreements
 
-核心的真实模型与先前口头约定有以下不同，以本文为准。
+The real model of the core differs from earlier verbal agreements as follows. This document is authoritative.
 
-| 先前约定 | 实际 | 前端要做的 |
+| Earlier agreement | In fact | What the front end has to do |
 | --- | --- | --- |
-| 状态恰为 `claim`、`user_confirmed`、`unverified_import` | 核心有五种：`agent_claim`、`inference`、`user_confirmed`、`disputed`、`unverified_import` | 约定中的 `claim` 即 `agent_claim`。`disputed` 不能显示成普通说法。历史版本另看 `superseded_by` |
-| 批准只需 `POST .../approve` | 核心把批准绑定到所有者看到的内容 | 先取 `GET /grant-requests/{id}`，展示后把其中的 `proposal` 和 `digest` 原样送回 |
-| `/grant-requests` 列出全部申请 | 核心只列出未处理的 | 处理过的申请看 `/grants` 和 `/audit` |
-| 授权状态只有启用与撤销 | `active`、`revoked`、`imported_inactive`。过期的授权仍是 `active` | 用网关附加的 `effective_state` 显示 |
-| 确认针对一条记忆 | 核心确认的是某一个版本 | 确认时带上用户正在看的 `version` |
-| 新建、删除视核心而定 | 所有者通道都支持 | `POST /memories` 与 `DELETE /memories/{id}` 可用，删除不可撤销 |
+| The statuses are exactly `claim`, `user_confirmed` and `unverified_import` | The core has five: `agent_claim`, `inference`, `user_confirmed`, `disputed`, `unverified_import` | The `claim` of the agreement is `agent_claim`. `disputed` must not be shown as an ordinary statement. For historical versions, also look at `superseded_by` |
+| Approving needs only `POST .../approve` | The core binds the approval to what the owner saw | First get `GET /grant-requests/{id}`, show it, then send its `proposal` and `digest` back unchanged |
+| `/grant-requests` lists all requests | The core lists only those not yet decided | For decided requests see `/grants` and `/audit` |
+| A grant is only active or revoked | `active`, `revoked`, `imported_inactive`. An expired grant is still `active` | Show the `effective_state` that the gateway adds |
+| Confirming applies to a memory | The core confirms one particular version | Send the `version` the user is looking at when confirming |
+| Creating and deleting depend on the core | The owner channel supports both | `POST /memories` and `DELETE /memories/{id}` are available; deletion cannot be undone |
 
-## 服务与地址
+## Service and address
 
-- 一个进程同时提供静态文件和接口，地址 `http://127.0.0.1:8790`，端口可配置。只绑定回环地址，拒绝其他地址。
-- 接口在 `/api/v1` 下，下文省略此前缀。其他路径是 `web/` 目录中的静态文件，`/` 对应 `web/index.html`。
-- 只接受 `Host` 为 `127.0.0.1:<端口>` 或 `localhost:<端口>`。两者的会话互不相通，建议固定使用 `127.0.0.1`。
-- 从另一台电脑查看时，用相同端口转发：`ssh -N -L 127.0.0.1:8790:127.0.0.1:8790 <主机>`，然后在本机打开 `http://127.0.0.1:8790`。端口不同时 `Host` 不符，会被拒绝。
+- One process provides both the static files and the interface, at `http://127.0.0.1:8790`; the port can be configured. It binds only to the loopback address and refuses other addresses.
+- The interface is under `/api/v1`; this prefix is left out below. Other paths are static files in the `web/` directory, and `/` is `web/index.html`.
+- `Host` is accepted only as `127.0.0.1:<port>` or `localhost:<port>`. The two do not share sessions, so always using `127.0.0.1` is recommended.
+- To view it from another computer, forward the same port: `ssh -N -L 127.0.0.1:8790:127.0.0.1:8790 <host>`, then open `http://127.0.0.1:8790` there. With different ports `Host` does not match and is refused.
 
-## 前端文件
+## Front-end files
 
-- 全部在仓库根目录的 `web/`，为直接可用的 `index.html`、CSS、JS 模块和图片。没有构建步骤，不访问外部网络。
-- 只提供这些扩展名：`.html .css .js .mjs .json .svg .png .jpg .webp .ico .woff2 .webmanifest`。点开头的文件、链接和目录列表都返回 404。
-- 没有 SPA 回退，未知路径返回 404，页面内路由用 `#`。
-- 所有响应都带以下 CSP，前端不能放宽：
+- They are all in `web/` in the root of the repository: `index.html`, CSS, JS modules and images that can be used directly. There is no build step and no access to external networks.
+- Only these extensions are served: `.html .css .js .mjs .json .svg .png .jpg .webp .ico .woff2 .webmanifest`. Files starting with a dot, links and directory listings all return 404.
+- There is no SPA fallback. Unknown paths return 404; routing within the page uses `#`.
+- All responses carry the following CSP, which the front end cannot loosen:
 
 ```text
 default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self';
@@ -36,100 +36,100 @@ base-uri 'none'; frame-ancestors 'none';
 require-trusted-types-for 'script'; trusted-types 'none'
 ```
 
-因此不能用内联脚本、`onclick=` 属性、`style=` 属性、`<style>`、`data:` 图片和 `eval`，也不能把字符串赋给 `innerHTML`。用 `textContent`、`createElement` 和 `element.style.x = …`。记忆正文、标题和模型输出一律是不可信文本，不按 HTML 或 Markdown 执行。
+Inline scripts, `onclick=` attributes, `style=` attributes, `<style>`, `data:` images and `eval` therefore cannot be used, nor can strings be assigned to `innerHTML`. Use `textContent`, `createElement` and `element.style.x = …`. The text and titles of memories and the model's output are always untrusted text and are not executed as HTML or Markdown.
 
-- 登录码和记忆内容都不写入 `localStorage`、`sessionStorage`、`IndexedDB`、URL 或控制台。`csrf_token` 只放在 `sessionStorage` 和内存中，理由见“会话”。
+- Neither the sign-in code nor the content of memories is written to `localStorage`, `sessionStorage`, `IndexedDB`, the URL or the console. `csrf_token` is kept only in `sessionStorage` and in memory; for the reason see “Session”.
 
-## 会话
+## Session
 
-启动命令在终端显示一次性登录码，形如 `7K3M-Q2XW-9FHT-4B6N-RC8D`。它 10 分钟内有效，用过即废，签发新码时旧码作废。用户把它输入页面，前端用 POST 提交。大小写、空格和连字符不影响。登录码不出现在 URL 中，前端也不从 URL 读取。
+The start command shows a one-time sign-in code in the terminal, in the form `7K3M-Q2XW-9FHT-4B6N-RC8D`. It is valid for 10 minutes and expires once used; issuing a new code invalidates the old one. The user types it into the page, and the front end submits it by POST. Case, spaces and hyphens do not matter. The sign-in code does not appear in the URL, and the front end does not read it from the URL either.
 
-登录后得到两个秘密，**缺一不可**：
+Signing in gives two secrets, and **both are required**:
 
-- Cookie，`HttpOnly; SameSite=Strict; Path=/`，脚本读不到，浏览器自动附带。
-- `csrf_token`，只在 `POST /session` 的响应中给出。前端存入 `sessionStorage`，并在 `/api/v1` 的**每个请求**上带 `X-Hearth-CSRF: <csrf_token>`，读取和流式发送也一样。只有 `POST /session` 不需要。
+- A cookie, `HttpOnly; SameSite=Strict; Path=/`, which scripts cannot read and the browser attaches automatically.
+- `csrf_token`, given only in the response of `POST /session`. The front end stores it in `sessionStorage` and sends `X-Hearth-CSRF: <csrf_token>` on **every request** to `/api/v1`, including reads and streamed sending. Only `POST /session` does not need it.
 
-需要两个，是因为浏览器的 Cookie 不区分端口：用户打开本机其他端口的网页时，那个服务也会收到 Hearth 的 Cookie。`sessionStorage` 按端口隔离，它拿不到令牌，单凭 Cookie 读不到任何数据，也换不到令牌。
+Two are needed because browser cookies do not distinguish ports: when the user opens a page on another port of this machine, that service receives Hearth's cookie too. `sessionStorage` is isolated by port, so that service cannot get the token, and with the cookie alone it can neither read any data nor obtain the token.
 
-前端规则只有一条：**任何 401 `unauthenticated` 都清除已存的令牌并显示登录码页面**，不重试。退出后同样清除。
+The front end has only one rule: **on any 401 `unauthenticated`, clear the stored token and show the sign-in code page**, without retrying. Clear it after signing out as well.
 
-刷新页面不受影响。新标签页没有令牌，须输入新的登录码，启动器有单独的命令签发，不必重启，签发也不影响已有会话。新标签页登录后加入同一会话，原标签页继续可用，任一标签页退出则全部退出。同一会话最多 16 个标签页。
+Reloading the page has no effect on this. A new tab has no token and needs a new sign-in code. The launcher has a separate command that issues one without a restart, and issuing one does not affect existing sessions. After signing in, the new tab joins the same session and the original tab keeps working; signing out in any tab signs out all of them. A session can have at most 16 tabs.
 
-会话闲置 2 小时或登录满 12 小时后失效。会话只存在网关内存中，**网关重启后全部失效**，须用新登录码重新登录。
+A session ends after 2 hours without activity or 12 hours after signing in. Sessions exist only in the memory of the gateway. **All of them end when the gateway restarts**, and signing in again needs a new sign-in code.
 
-`GET /session` 不需要登录，页面加载时先调用，已存有令牌时带上请求头。没有会话，或两个秘密缺了一个，都得到：
+`GET /session` does not require being signed in. Call it first when the page loads, with the header if a token is stored. Without a session, or if one of the two secrets is missing, the answer is:
 
 ```json
 {"authenticated": false, "csrf_token": null, "expires_at": null, "dev_fixture": false}
 ```
 
-`POST /session`，请求 `{"code": "7K3M-Q2XW-9FHT-4B6N-RC8D"}`，成功返回 200：
+`POST /session`, with the request `{"code": "7K3M-Q2XW-9FHT-4B6N-RC8D"}`, returns 200 on success:
 
 ```json
 {
   "authenticated": true,
-  "csrf_token": "p3Jx…43 个字符",
+  "csrf_token": "p3Jx…43 characters",
   "expires_at": "2026-12-31T08:00:00.000000Z",
   "dev_fixture": false
 }
 ```
 
-两个秘密都有效时，`GET /session` 返回同样的内容，`csrf_token` 就是请求带来的那个。
+When both secrets are valid, `GET /session` returns the same content, and `csrf_token` is the one sent with the request.
 
-登录码错误、过期或用过都返回 401 `login_code_rejected`，不区分原因。`DELETE /session` 退出，返回 204。
+A sign-in code that is wrong, expired or used returns 401 `login_code_rejected`, without distinguishing the reason. `DELETE /session` signs out and returns 204.
 
-`expires_at` 是满 12 小时的时刻，闲置可能使会话更早结束。
+`expires_at` is the moment when 12 hours are over; inactivity may end the session earlier.
 
-## 通用规则
+## General rules
 
-- 请求体为 JSON 对象，`Content-Type: application/json`，不超过 512 KiB。没有内容的 `POST` 也发送 `{}`。多余的字段和查询参数都会被拒绝。
-- 响应为 JSON，字段名用 snake_case。时间为 UTC 的 ISO 8601，例如 `2026-12-30T20:00:00.000000Z`。`occurred_at` 例外，它保留作者写入时的时区。
-- 除 `GET /session` 与 `POST /session` 外，所有接口都需要会话。读取也需要，因为本机其他用户能连接回环端口。
-- 没有 CORS。跨站请求一律拒绝。所有响应带 `Cache-Control: no-store`。
-- 未知的附加字段和未来新增的枚举值应容忍，按普通文字显示。
+- A request body is a JSON object, `Content-Type: application/json`, of at most 512 KiB. A `POST` without content also sends `{}`. Extra fields and query parameters are refused.
+- Responses are JSON with field names in snake_case. Times are ISO 8601 in UTC, for example `2026-12-30T20:00:00.000000Z`. `occurred_at` is an exception: it keeps the time zone the author wrote.
+- Except for `GET /session` and `POST /session`, all interfaces need a session. Reading needs one too, because other users on this machine can connect to the loopback port.
+- There is no CORS. Cross-site requests are always refused. All responses carry `Cache-Control: no-store`.
+- Unknown additional fields and enumeration values added in the future should be tolerated and shown as ordinary text.
 
-### 分页
+### Paging
 
-列表返回 `{"items": [...], "next_cursor": null}`。有下一页时 `next_cursor` 是不透明字符串，原样放进 `?cursor=`，并保持相同的筛选条件。`limit` 默认 50，上限 100，`/audit` 的上限为 200。各页是独立读取，期间的改动可能造成遗漏或重复。
+Lists return `{"items": [...], "next_cursor": null}`. If there is a next page, `next_cursor` is an opaque string: put it into `?cursor=` unchanged and keep the same filters. `limit` is 50 by default and at most 100; for `/audit` at most 200. Each page is a separate read, so changes in between can cause omissions or duplicates.
 
-带筛选时，一页可能少于 `limit` 甚至为空而 `next_cursor` 不为空，此时继续取下一页。
+With filters, a page may have fewer items than `limit`, or even none, while `next_cursor` is not empty. Then go on to the next page.
 
-### 错误
+### Errors
 
 ```json
 {"error": {"code": "version_conflict", "message": "The expected version is not current. Nothing was changed."}}
 ```
 
-界面只按 `code` 判断。`message` 是固定的英文说明，不含任何数据，不直接展示给用户。
+The interface decides only by `code`. `message` is a fixed English explanation without any data, and is not shown to the user directly.
 
-| HTTP | `code` | 含义与处理 |
+| HTTP | `code` | Meaning and handling |
 | --- | --- | --- |
-| 400 | `invalid_request` | 参数或请求体不合规则，修改后再试 |
-| 400 | `host_rejected` | `Host` 不在允许清单，多半是转发端口不同 |
-| 401 | `unauthenticated` | 没有会话、已失效，或 Cookie 与令牌缺一。清除令牌，显示登录码页面 |
-| 401 | `login_code_rejected` | 登录码无效，只出现在 `POST /session` |
-| 403 | `origin_rejected` | 不是同源请求 |
-| 403 | `forbidden` | 核心不允许此操作 |
-| 404 | `not_found` | 不存在或已删除、已处理 |
-| 405 | `method_not_allowed` | 路径不支持该方法 |
-| 409 | `version_conflict` | `expected_version` 已不是当前版本，什么都没改。取新版本给用户比较 |
-| 409 | `conflict` | 与现状冲突，什么都没改。批准时表示内容在预览后变了，须重新取预览并重新确认 |
-| 409 | `conversation_busy` | 该对话有一轮正在进行 |
+| 400 | `invalid_request` | The parameters or the request body break the rules; change them and try again |
+| 400 | `host_rejected` | `Host` is not in the allowlist, most likely because the forwarded port is different |
+| 401 | `unauthenticated` | No session, the session has ended, or the cookie or the token is missing. Clear the token and show the sign-in code page |
+| 401 | `login_code_rejected` | The sign-in code is invalid; occurs only for `POST /session` |
+| 403 | `origin_rejected` | Not a same-origin request |
+| 403 | `forbidden` | The core does not allow this operation |
+| 404 | `not_found` | Does not exist, or was deleted or already decided |
+| 405 | `method_not_allowed` | The path does not support this method |
+| 409 | `version_conflict` | `expected_version` is no longer the current version; nothing was changed. Get the new version and let the user compare |
+| 409 | `conflict` | Conflicts with the present state; nothing was changed. For an approval it means that the content changed after the preview: get a new preview and confirm again |
+| 409 | `conversation_busy` | A turn is in progress in this conversation |
 | 409 | `already_decided` | The proposal has been decided meanwhile. Load it again |
 | 409 | `recipient_not_declared` | The agent has no declared recipient, so nothing can be approved for it |
 | 409 | `request_outdated` | The agent has to ask again, see `cannot_approve`. Only deny it |
-| 413 | `body_too_large` | 请求体过大 |
-| 415 | `unsupported_media_type` | `Content-Type` 不是 JSON |
-| 429 | `limit_exceeded` | 达到上限，什么都没改 |
-| 500 | `internal_error` | 网关或核心出错 |
-| 503 | `core_unavailable` | 核心没有运行、没有应答或自己拒绝了。记忆与授权功能都停用。对写请求而言，**确实没有执行** |
-| 503 | `ember_unavailable` | Ember 服务不可用。其余功能照常 |
-| 503 | `model_unavailable` | Ember 在运行，但没有可用的本地模型。旧对话仍可读 |
-| 504 | `outcome_unknown` | 写操作已发出但没收到结果。可能已经执行，也可能稍后才执行。**不要自动重试**，重新读取后由用户决定 |
+| 413 | `body_too_large` | The request body is too large |
+| 415 | `unsupported_media_type` | `Content-Type` is not JSON |
+| 429 | `limit_exceeded` | A limit was reached; nothing was changed |
+| 500 | `internal_error` | An error in the gateway or the core |
+| 503 | `core_unavailable` | The core is not running, did not answer or refused by itself. Memories and grants are both out of service. For a write request, **it was definitely not carried out** |
+| 503 | `ember_unavailable` | The Ember service is unavailable. Everything else works as usual |
+| 503 | `model_unavailable` | Ember is running, but no local model is available. Earlier conversations can still be read |
+| 504 | `outcome_unknown` | The write was sent but no result came back. It may have been carried out, or may be carried out later. **Do not retry automatically**; read again and let the user decide |
 
-## 状态
+## Status
 
-`GET /status`，可每 15 秒左右轮询一次：
+`GET /status` can be polled about every 15 seconds:
 
 ```json
 {
@@ -140,33 +140,33 @@ require-trusted-types-for 'script'; trusted-types 'none'
 }
 ```
 
-- `core.state`：`ok`、`unavailable`。不可用时 `mode` 和 `agents_isolated_from_each_other` 为 `null`。
-- `ember.state`：`ok`、`unavailable`。
-- `model.state`：`ok`、`loading`、`missing`（没有模型文件）、`unavailable`、`unknown`（Ember 不可用，无从得知）。`name` 可为 `null`。
+- `core.state`: `ok`, `unavailable`. If unavailable, `mode` and `agents_isolated_from_each_other` are `null`.
+- `ember.state`: `ok`, `unavailable`.
+- `model.state`: `ok`, `loading`, `missing` (no model file), `unavailable`, `unknown` (Ember is unavailable, so there is no way to know). `name` may be `null`.
 
-核心不可用时此接口仍返回 200。每次都实际询问核心是否运行，不写审计。核心或 Ember 挂起时最迟约 10 秒返回，不占用其他请求的线程。
+This interface returns 200 even if the core is unavailable. It really asks every time whether the core is running, and writes no audit record. If the core or Ember hangs, it returns after about 10 seconds at the latest, and does not occupy the threads of other requests.
 
-## 等待上限
+## Limits on waiting
 
-核心挂起时，每个请求都在有限时间内结束，不会无限期等待。依据见[决策 026](DECISIONS.md)。
+When the core hangs, every request ends within a limited time; none waits forever. For the basis see [decision 026](DECISIONS.md).
 
-| 请求 | 核心没有运行 | 网关的最长时间 |
+| Request | The core is not running | Longest time of the gateway |
 | --- | --- | --- |
-| 读取 | 约 3 秒，请求途中停住约 6 秒 | 约 25 秒，读取对话约 33 秒 |
-| 写入 | 约 3 秒 `core_unavailable`，已发出时约 6 秒 `outcome_unknown` | 约 57 秒 |
-| `GET /status` | 约 3 秒 | 约 10 秒 |
-| 发送消息，到第一个事件 | 约 3 秒 `core_unavailable`，消息没有存入 | 约 23 秒 |
-| 事件流 | 约 6 秒内以扣留标记或 `error` 结束 | 不限总时长，每 15 秒至少一行保活注释 |
+| Read | About 3 seconds; about 6 seconds if it stops during the request | About 25 seconds; about 33 seconds for reading a conversation |
+| Write | About 3 seconds, `core_unavailable`; if already sent, about 6 seconds, `outcome_unknown` | About 57 seconds |
+| `GET /status` | About 3 seconds | About 10 seconds |
+| Sending a message, until the first event | About 3 seconds, `core_unavailable`; the message is not stored | About 23 seconds |
+| Event stream | Ends within about 6 seconds with the withheld marker or `error` | No limit on the total duration; at least one keep-alive comment line every 15 seconds |
 
-- 前端须有自己的、更长的上限：读 40 秒，写 65 秒，状态与登录 15 秒，发送消息到响应头 30 秒，事件流静默 45 秒。写入超过上限时按 `outcome_unknown` 处理。
-- **不要用总时长判断事件流**。模型写作可以超过一分钟，保活注释仍在到达就表示一切正常。
-- 超时、被替换或已取消的请求，其结果一律丢弃。
-- 核心恢复后同一会话继续有效，重新读取即可，不需要重新登录。
-- 新建和删除对话、发送消息时，Ember 收到了请求却没有答复，返回 504 `outcome_unknown`。
+- The front end needs longer limits of its own: 40 seconds for reads, 65 seconds for writes, 15 seconds for status and signing in, 30 seconds from sending a message to the response headers, and 45 seconds of silence on the event stream. A write that exceeds its limit is treated as `outcome_unknown`.
+- **Do not judge the event stream by its total duration.** The model may write for more than a minute; as long as keep-alive comments arrive, everything is fine.
+- The results of requests that timed out, were replaced or were cancelled are always discarded.
+- After the core recovers, the same session remains valid. Reading again is enough; there is no need to sign in again.
+- If Ember received a request to create or delete a conversation or to send a message, but did not reply, 504 `outcome_unknown` is returned.
 
-## 记忆
+## Memories
 
-### 对象
+### Object
 
 ```json
 {
@@ -175,9 +175,9 @@ require-trusted-types-for 'script'; trusted-types 'none'
   "current_version": 2,
   "scope": "project:demo",
   "kind": "decision",
-  "title": "存储方案",
-  "body": "项目决定采用本地存储",
-  "evidence": "2026-12-30 讨论纪要（合成）",
+  "title": "Storage plan",
+  "body": "Project decision: use local storage",
+  "evidence": "Minutes of the discussion on 2026-12-30 (synthetic)",
   "occurred_at": "2026-12-30T10:00:00+08:00",
   "author": {"kind": "agent", "id": "agt_0123456789abcdef0123456789abcdef", "name": "agent-a"},
   "status": "agent_claim",
@@ -186,23 +186,23 @@ require-trusted-types-for 'script'; trusted-types 'none'
 }
 ```
 
-- `status`：`agent_claim`（Agent 的说法）、`inference`（推断）、`user_confirmed`、`disputed`（所有者认为有误）、`unverified_import`（导入，未核实）。
-- `superseded_by` 不为 `null` 时，该版本已被那个版本取代。
-- `kind`：`event`、`fact`、`preference`、`decision`、`relation`、`project_context`、`goal`、`working`。
-- `author.kind`：`owner`、`agent`、`import`。`name` 只有 Agent 才有，查不到时为 `null`。
-- `evidence` 与 `occurred_at` 可为 `null`。
-- **待办**：核心接受的 `occurred_at` 比浏览器能解析的更宽。页面遇到无法解析的值时原样显示。统一核心校验或规定格式留待以后处理，本轮不改核心。
+- `status`: `agent_claim` (said by an agent), `inference`, `user_confirmed`, `disputed` (the owner considers it wrong), `unverified_import` (imported, not verified).
+- If `superseded_by` is not `null`, this version was replaced by that one.
+- `kind`: `event`, `fact`, `preference`, `decision`, `relation`, `project_context`, `goal`, `working`.
+- `author.kind`: `owner`, `agent`, `import`. Only agents have a `name`, which is `null` if it cannot be found.
+- `evidence` and `occurred_at` may be `null`.
+- **To do**: the core accepts a wider range of `occurred_at` than browsers can parse. The page shows a value it cannot parse as it is. Unifying the validation in the core or specifying the format is left for later; the core is not changed in this round.
 
-### 接口
+### Interfaces
 
-`GET /memories?q=&status=&scope=&kind=&limit=&cursor=`：各条的当前版本，新的在前。`q` 不超过 200 字，空格分隔的词须全部出现在标题或正文中，支持一两个字的中文。列表项没有 `body`、`evidence` 和 `occurred_at`，另有 `snippet`（命中处附近或开头的原文，约 80 字）：
+`GET /memories?q=&status=&scope=&kind=&limit=&cursor=`: the current version of each memory, newest first. `q` has at most 200 characters. Words separated by spaces must all appear in the title or the text; Chinese words of one or two characters are supported. List items have no `body`, `evidence` or `occurred_at`, but a `snippet` (the original text near the match or from the beginning, about 80 characters):
 
 ```json
 {
   "items": [{
     "memory_id": "mem_0123456789abcdef0123456789abcdef", "version": 2, "current_version": 2,
-    "scope": "project:demo", "kind": "decision", "title": "存储方案",
-    "snippet": "项目决定采用本地存储",
+    "scope": "project:demo", "kind": "decision", "title": "Storage plan",
+    "snippet": "Project decision: use local storage",
     "author": {"kind": "agent", "id": "agt_0123456789abcdef0123456789abcdef", "name": "agent-a"},
     "status": "agent_claim", "superseded_by": null, "created_at": "2026-12-30T20:00:00.000000Z"
   }],
@@ -210,33 +210,33 @@ require-trusted-types-for 'script'; trusted-types 'none'
 }
 ```
 
-`GET /scopes`：`{"items": [{"scope": "project:demo", "count": 3}], "next_cursor": null}`，供筛选使用。
+`GET /scopes`: `{"items": [{"scope": "project:demo", "count": 3}], "next_cursor": null}`, for filtering.
 
-`GET /memories/{id}`：完整对象。可加 `?version=1` 取旧版本。
+`GET /memories/{id}`: the full object. Add `?version=1` for an old version.
 
-`GET /memories/{id}/versions`：完整对象的列表，旧的在前，可分页。用户确认过的旧版本可能与 Agent 较新的说法并存，两者都要能看到。
+`GET /memories/{id}/versions`: a list of full objects, oldest first, with paging. An old version the user confirmed may exist alongside a newer claim by an agent, and both must be visible.
 
-`POST /memories`：新建，所有者写的内容直接为 `user_confirmed`。返回 201 与完整对象。`evidence` 和 `occurred_at` 可省略。`scope` 由小写字母、数字和 `: _ / -` 组成，不超过 100 字。`title` 不超过 200 字，`body` 不超过 65536 字，`evidence` 不超过 2000 字。
-
-```json
-{"scope": "project:demo", "kind": "fact", "title": "标题", "body": "正文"}
-```
-
-`PATCH /memories/{id}`：改出新版本，只需给出要改的字段，未给出的沿用 `expected_version` 的内容。`evidence` 或 `occurred_at` 设为 `null` 表示清除。`scope` 不能改。至少给出一个字段。返回新版本的完整对象，状态为 `user_confirmed`。旧授权仍只对应旧版本，不会延伸到新版本。
-
-**编辑不会停掉旧版本上的授权。** 获准的 Agent 仍能读到旧内容，Ember 也会继续依据旧文字回答，直到授权到期或撤销。所以编辑成功后，界面应取 `GET /grants?memory_id=…&effective_state=active`，列出 `version` 小于新版本的授权，提供“撤销”和“改为分享新版本”（对新版本重新预览并批准，再撤销旧的）。
+`POST /memories`: creates a memory; what the owner writes is `user_confirmed` right away. Returns 201 and the full object. `evidence` and `occurred_at` can be left out. `scope` consists of lowercase letters, digits and `: _ / -`, with at most 100 characters. `title` has at most 200 characters, `body` at most 65536 and `evidence` at most 2000.
 
 ```json
-{"expected_version": 2, "body": "项目决定采用本地加密存储"}
+{"scope": "project:demo", "kind": "fact", "title": "Title", "body": "Text"}
 ```
 
-`POST /memories/{id}/confirm` 与 `POST /memories/{id}/dispute`：请求 `{"version": 2}`，返回该版本的完整对象。确认不等于分享，不产生任何授权。
+`PATCH /memories/{id}`: makes a new version. Give only the fields to change; the others keep the content of `expected_version`. Setting `evidence` or `occurred_at` to `null` clears it. `scope` cannot be changed. At least one field is required. Returns the full object of the new version, with status `user_confirmed`. Old grants still apply only to the old version and do not extend to the new one.
 
-`DELETE /memories/{id}`：返回 204。正文、历史和来源立即清除，相关授权停用，**不可撤销**。确认前可用 `GET /grants?memory_id=…` 列出受影响的授权。
+**Editing does not stop grants for the old version.** An agent with permission can still read the old content, and Ember goes on answering from the old text, until the grant expires or is withdrawn. After a successful edit, the interface should therefore get `GET /grants?memory_id=…&effective_state=active`, list the grants whose `version` is lower than the new one, and offer “withdraw” and “share the new version instead” (preview and approve again for the new version, then withdraw the old one).
 
-## 授权
+```json
+{"expected_version": 2, "body": "Project decision: use encrypted local storage"}
+```
 
-`GET /grants?effective_state=&memory_id=&agent_id=&limit=&cursor=`，新的在前：
+`POST /memories/{id}/confirm` and `POST /memories/{id}/dispute`: the request is `{"version": 2}`, and the full object of that version is returned. Confirming is not sharing and creates no grant.
+
+`DELETE /memories/{id}`: returns 204. The text, history and sources are cleared immediately and the related grants are disabled. This **cannot be undone**. Before confirming, the affected grants can be listed with `GET /grants?memory_id=…`.
+
+## Grants
+
+`GET /grants?effective_state=&memory_id=&agent_id=&limit=&cursor=`, newest first:
 
 ```json
 {
@@ -245,7 +245,7 @@ require-trusted-types-for 'script'; trusted-types 'none'
     "agent_id": "agt_0123456789abcdef0123456789abcdef",
     "agent_name": "ember",
     "memory_id": "mem_0123456789abcdef0123456789abcdef",
-    "memory_title": "存储方案",
+    "memory_title": "Storage plan",
     "version": 1,
     "scope": "project:demo",
     "fields": ["title", "body"],
@@ -265,15 +265,15 @@ require-trusted-types-for 'script'; trusted-types 'none'
 }
 ```
 
-- `state` 是核心存储的值。`effective_state` 供显示：`active`、`expired`、`revoked`、`imported_inactive`（随数据导入，从未在此批准，不生效）。真正的判定始终在核心。
-- `action`：`read` 只让该 Agent 自己读取。`disclose` 允许它把字段交给 `recipient`，例如它背后的模型。每个 Agent 要读到内容，两种都需要。
-- `recipient` 为 `agent:<id>` 或 `provider:<名称>`。`recipient_name` 是可显示的名称。
-- `memory_title` 是该记忆当前版本的标题，已删除时为 `null`。
-- `fields` 取自 `title`、`body`、`kind`、`assertion_status`、`evidence`、`occurred_at`、`author`。
+- `state` is the value stored by the core. `effective_state` is for display: `active`, `expired`, `revoked`, `imported_inactive` (came with an import, was never approved here, has no effect). The real decision is always made in the core.
+- `action`: `read` only lets the agent read for itself. `disclose` lets it give the fields to `recipient`, for example the model behind it. For an agent to read content, both are needed.
+- `recipient` is `agent:<id>` or `provider:<name>`. `recipient_name` is a name that can be shown.
+- `memory_title` is the title of the current version of the memory, or `null` if it was deleted.
+- `fields` are taken from `title`, `body`, `kind`, `assertion_status`, `evidence`, `occurred_at`, `author`.
 
-`POST /grants/{id}/revoke`，请求 `{}`，返回该授权的最新对象。返回时撤销已落盘，之后不会再交付。重复撤销无害。撤销不能撤回，也追不回已经交付的内容。
+`POST /grants/{id}/revoke`, with the request `{}`, returns the latest object of the grant. When it returns, the withdrawal is on disk, and nothing more is delivered afterwards. Withdrawing again does no harm. A withdrawal cannot be undone, and it cannot take back content already delivered either.
 
-`GET /agents`：
+`GET /agents`:
 
 ```json
 {
@@ -285,13 +285,13 @@ require-trusted-types-for 'script'; trusted-types 'none'
 }
 ```
 
-`status` 为 `active` 或 `disabled`。`model_provider` 为 `none`、`unknown` 或 `provider:<名称>`。`purpose` 是该 Agent 读取时会报出的用途，未设置时为 `null`。其余字段见 [Agents and proposals](#agents-and-proposals)。
+`status` is `active` or `disabled`. `model_provider` is `none`, `unknown` or `provider:<name>`. `purpose` is the purpose the agent states when it reads, or `null` if it is not set. For the other fields see [Agents and proposals](#agents-and-proposals).
 
-### 由所有者主动分享
+### Sharing on the owner's initiative
 
-Ember 不知道、也不能得知未获准的记忆是否存在，所以往往提不出正确的申请。所有者可以从一条记忆出发，自己发起授权。每一项授权都要单独预览、单独批准。
+Ember does not know, and must not learn, whether memories it has no permission for exist, so it usually cannot make the right request. The owner can start from a memory and create the grants. Each grant is previewed and approved separately.
 
-`POST /grants/preview` 不改变任何东西，返回与访问申请相同的 `preview` 对象，其中 `access_request_id` 为 `null`：
+`POST /grants/preview` changes nothing. It returns the same `preview` object as for an access request, with `access_request_id` set to `null`:
 
 ```json
 {
@@ -305,17 +305,17 @@ Ember 不知道、也不能得知未获准的记忆是否存在，所以往往�
 }
 ```
 
-- `purpose` 必须与 Agent 读取时报出的完全相同，否则授权不起作用。对 Ember 使用 `GET /agents` 给出的值。没有登记过的用途返回 404 `not_found`。
-- `action` 为 `disclose` 时必须给出 `recipient`，为 `read` 时不给。
-- `duration_seconds` 为 1 至 31622400（366 天）。
+- `purpose` must be exactly the one the agent states when it reads, otherwise the grant has no effect. For Ember, use the value given by `GET /agents`. A purpose that was never registered returns 404 `not_found`.
+- `recipient` must be given if `action` is `disclose`, and not if it is `read`.
+- `duration_seconds` is 1 to 31622400 (366 days).
 
-`POST /grants`：把预览中的 `proposal` 和 `digest` 原样送回，返回 201 与 `{"grant_id": "grt_…", "state": "active"}`。内容在预览后变了则返回 409 `conflict`。
+`POST /grants`: send the `proposal` and `digest` of the preview back unchanged. Returns 201 and `{"grant_id": "grt_…", "state": "active"}`. If the content changed after the preview, 409 `conflict` is returned.
 
-要让 Ember 能用上一条记忆，需要两项授权：`action` 为 `read`，以及 `action` 为 `disclose` 且 `recipient` 为它的 `model_provider`。`fields`、`version`、`purpose` 应相同。界面可以在一屏中并列显示两份预览，但须让用户看清两个接收方，并分别调用两次 `POST /grants`。第一项批准后，第二份预览的 `digest` 可能失效而返回 409，因此应**批准一项后再取下一项的预览**。只批准其中一项时，Ember 读不到内容。`fields` 至少包含 `title`、`body` 和 `assertion_status`，Ember 才能显示来源的标题和状态。
+For Ember to be able to use a memory, two grants are needed: one with `action` `read`, and one with `action` `disclose` and its `model_provider` as `recipient`. `fields`, `version` and `purpose` should be the same. The interface may show both previews side by side on one screen, but must let the user see both recipients clearly and call `POST /grants` twice, separately. After the first is approved, the `digest` of the second preview may become invalid and return 409, so **get the preview of the next one only after approving the first**. With only one of them approved, Ember cannot read the content. `fields` must contain at least `title`, `body` and `assertion_status` for Ember to show the title and status of the source.
 
-## 访问申请
+## Access requests
 
-`GET /grant-requests`：未处理的申请，旧的在前。这里不含记忆内容。
+`GET /grant-requests`: requests not yet decided, oldest first. They contain no memory content.
 
 ```json
 {
@@ -338,12 +338,12 @@ Ember 不知道、也不能得知未获准的记忆是否存在，所以往往�
 }
 ```
 
-`GET /grant-requests/{id}`：上述字段，另加 `preview`。用户批准前必须看到其中的接收方、字段内容、用途和到期时间。
+`GET /grant-requests/{id}`: the fields above, plus `preview`. Before approving, the user must see the recipient, the content of the fields, the purpose and the expiry in it.
 
 ```json
 {
   "access_request_id": "acc_0123456789abcdef0123456789abcdef",
-  "…": "其余字段同上",
+  "…": "other fields as above",
   "preview": {
     "proposal": {
       "agent_id": "agt_…", "memory_id": "mem_…", "version": 1, "fields": ["title", "body"],
@@ -354,29 +354,29 @@ Ember 不知道、也不能得知未获准的记忆是否存在，所以往往�
     "agent_name": "ember",
     "scope": "project:demo",
     "current_version": 2,
-    "content": {"title": "存储方案", "body": "项目决定采用本地存储"},
+    "content": {"title": "Storage plan", "body": "Project decision: use local storage"},
     "recipient_chain": [
       {"recipient": "agent:agt_…", "recipient_name": "ember", "covered_by": "this_approval"},
       {"recipient": "provider:local-model", "recipient_name": "local-model", "covered_by": "not_approved"}
     ],
-    "digest": "64 位十六进制"
+    "digest": "64 hexadecimal digits"
   }
 }
 ```
 
-- `recipient_chain` 列出会收到内容的每一方。`covered_by`：`this_approval`、`existing_grant`、`not_approved`（还需另行批准，在此之前读不到）。
-- `preview` 为 `null` 时无法批准，例如申请的记忆不存在或已删除。此时只提供拒绝。
-- `current_version` 大于 `proposal.version` 时，申请的是旧版本，应提示。
+- `recipient_chain` lists every party that will receive the content. `covered_by`: `this_approval`, `existing_grant`, `not_approved` (needs a separate approval; nothing can be read until then).
+- If `preview` is `null`, it cannot be approved, for example because the memory requested does not exist or was deleted. Then offer only to deny it.
+- If `current_version` is greater than `proposal.version`, the request is for an old version, and this should be pointed out.
 
-`POST /grant-requests/{id}/approve`：把预览中的 `proposal` 和 `digest` 原样送回，返回 `{"grant_id": "grt_…", "state": "active"}`。有效期从生成预览的时刻算起。409 `conflict` 表示记忆、Agent 或接收链在预览后变了，须重新取预览并让用户再看一次。
+`POST /grant-requests/{id}/approve`: send the `proposal` and `digest` of the preview back unchanged. Returns `{"grant_id": "grt_…", "state": "active"}`. The validity period counts from the moment the preview was made. 409 `conflict` means that the memory, the agent or the chain of recipients changed after the preview: get a new preview and let the user look again.
 
 ```json
-{"proposal": {"…": "原样"}, "digest": "原样"}
+{"proposal": {"…": "unchanged"}, "digest": "unchanged"}
 ```
 
-`POST /grant-requests/{id}/deny`，请求 `{}`，返回 `{"access_request_id": "acc_…", "state": "denied"}`。
+`POST /grant-requests/{id}/deny`, with the request `{}`, returns `{"access_request_id": "acc_…", "state": "denied"}`.
 
-已被处理的申请返回 404 `not_found`。
+A request that was already decided returns 404 `not_found`.
 
 ## Agents and proposals
 
@@ -475,9 +475,9 @@ A stored answer that used memories has the `reason` `made_before_upgrade` if it 
 whatever is approved. Suggested text: “This answer was made before the upgrade and cannot be checked any more. Approve the memories again and
 ask again.” It must not read as if something had been withdrawn, or as if the answer might come back.
 
-## 审计
+## Audit
 
-`GET /audit?actor=&result=&action=&memory_id=&grant_id=&limit=&cursor=`，新的在前。记录不可修改或删除，不含正文、标题、查询和凭据。查看审计本身也会产生一条记录。
+`GET /audit?actor=&result=&action=&memory_id=&grant_id=&limit=&cursor=`, newest first. Records cannot be changed or deleted, and contain no text, titles, queries or credentials. Looking at the audit log also creates a record.
 
 ```json
 {
@@ -503,24 +503,24 @@ ask again.” It must not read as if something had been withdrawn, or as if the 
 }
 ```
 
-- `actor` 筛选对应 `actor_kind`：`owner`、`agent`、`unknown`（没有证明身份）。
-- `result`：`allowed`（操作完成）、`released`（内容已放行给传输层，不代表对方收到）、`denied`。
-- `reason` 是固定原因码，例如 `grant_valid`、`no_read_grant`、`grant_revoked`、`grant_expired`、`version_not_granted`、`provider_not_approved`。未知的原因码原样显示。
-- `claimed_actor_id` 不为空时，有人出示了该 Agent 的凭据但没有证明自己就是它，可能是凭据泄露。
+- The `actor` filter corresponds to `actor_kind`: `owner`, `agent`, `unknown` (identity not proven).
+- `result`: `allowed` (the operation was completed), `released` (the content was released to the transport layer, which does not mean that the other side received it), `denied`.
+- `reason` is a fixed reason code, for example `grant_valid`, `no_read_grant`, `grant_revoked`, `grant_expired`, `version_not_granted`, `provider_not_approved`. Unknown reason codes are shown as they are.
+- If `claimed_actor_id` is not empty, someone presented the credential of that agent but did not prove to be it. The credential may have leaked.
 
 ## Ember
 
-Ember 是一个普通 Agent，只能读到所有者批准给它的内容。网关只把用户输入的文字和对话标识交给它，不转交所有者读到的记忆、凭据或会话。对话由 Ember 服务保存。
+Ember is an ordinary agent and can read only what the owner approved for it. The gateway gives it only the text the user typed and the conversation identifier, and does not pass on memories the owner has read, credentials or sessions. The Ember service stores the conversations.
 
-Ember 不可用时本节接口返回 503 `ember_unavailable`，页面其余部分照常工作。
+When Ember is unavailable, the interfaces of this section return 503 `ember_unavailable`, and the rest of the page works as usual.
 
-`GET /ember/conversations`，最近更新的在前：
+`GET /ember/conversations`, most recently updated first:
 
 ```json
 {
   "items": [{
     "conversation_id": "conv_0123456789abcdef0123456789abcdef",
-    "title": "和 Ember 的聊天",
+    "title": "Chat with Ember",
     "created_at": "2026-12-30T20:00:00.000000Z",
     "updated_at": "2026-12-30T20:05:00.000000Z",
     "busy": false
@@ -529,28 +529,28 @@ Ember 不可用时本节接口返回 503 `ember_unavailable`，页面其余部�
 }
 ```
 
-`POST /ember/conversations`，请求 `{}`，返回 201 与同样的对象。
+`POST /ember/conversations`, with the request `{}`, returns 201 and the same object.
 
-`GET /ember/conversations/{id}`：上述字段，另加 `messages`，旧的在前：
+`GET /ember/conversations/{id}`: the fields above, plus `messages`, oldest first:
 
 ```json
 {
   "conversation_id": "conv_0123456789abcdef0123456789abcdef",
-  "title": "和 Ember 的聊天",
+  "title": "Chat with Ember",
   "created_at": "2026-12-30T20:00:00.000000Z",
   "updated_at": "2026-12-30T20:05:00.000000Z",
   "busy": false,
   "messages": [
     {
       "message_id": "msg_0123456789abcdef0123456789abcdef", "role": "user",
-      "created_at": "2026-12-30T20:04:00.000000Z", "withheld": false, "text": "存储方案定了吗"
+      "created_at": "2026-12-30T20:04:00.000000Z", "withheld": false, "text": "Is the storage plan settled?"
     },
     {
       "message_id": "msg_1123456789abcdef0123456789abcdef", "role": "assistant",
       "created_at": "2026-12-30T20:05:00.000000Z", "withheld": false,
-      "text": "模型生成的回答", "stop_reason": "complete",
+      "text": "The answer generated by the model", "stop_reason": "complete",
       "sources": [{
-        "memory_id": "mem_0123456789abcdef0123456789abcdef", "title": "存储方案",
+        "memory_id": "mem_0123456789abcdef0123456789abcdef", "title": "Storage plan",
         "version": 1, "status": "agent_claim", "scope": "project:demo"
       }]
     },
@@ -563,36 +563,36 @@ Ember 不可用时本节接口返回 503 `ember_unavailable`，页面其余部�
 }
 ```
 
-- 只给出最近的约 20 轮。`before` 不为 `null` 时，用 `?before=<该值>` 取更早的一段，放在已有消息前面。
-- `title` 是用户在该对话中的第一句话，未发言时为空串。
-- `withheld` 为 `true` 时没有 `text`、`sources` 和标题。`reason` 为 `sources_withdrawn`（某个来源已撤权、过期、删除，或 Ember 已可读到它的新版本，存储的回答已擦除，重新授权也不恢复）、`core_unavailable`（暂时无法核对，核心恢复后重新读取可能再次出现）或 `made_before_upgrade`（[见上](#answers-of-ember-from-before-phase-3)）。界面不保留先前显示过的文字。
-- `sources` 是 Ember 实际读到的记忆，由服务记录，不是模型自称的引用。没有时为 `[]`。`title` 和 `status` 在 Ember 未获准读取相应字段时为 `null`。`scope` 由网关经所有者通道补上，查不到时为 `null`，它不会传回给 Ember。
-- 来源中有未经所有者确认的记忆时，`text` 末尾有服务加上的固定段落，如 `At least one source is unconfirmed.`。它按读取时的状态生成，不是模型写的，条件和措辞见 [EMBER_IPC](EMBER_IPC.md)。页面当作普通文字显示。
-- `stop_reason`：`complete`、`length`（达到长度上限）、`cancelled`、`error`。
+- Only the latest 20 turns or so are given. If `before` is not `null`, use `?before=<that value>` to get the earlier part, and put it in front of the messages already there.
+- `title` is the user's first sentence in the conversation, or an empty string before anything was said.
+- If `withheld` is `true`, there is no `text`, no `sources` and no title. `reason` is `sources_withdrawn` (a source was withdrawn, expired or deleted, or Ember can already read a new version of it; the stored answer was erased, and granting permission again does not restore it), `core_unavailable` (it cannot be checked at the moment; it may reappear when read again after the core recovers) or `made_before_upgrade` ([see above](#answers-of-ember-from-before-phase-3)). The interface does not keep text it showed earlier.
+- `sources` are the memories Ember actually read, recorded by the service. They are not references claimed by the model. If there are none, it is `[]`. `title` and `status` are `null` if Ember has no permission to read the field. The gateway fills in `scope` through the owner channel; it is `null` if it cannot be found, and is not passed back to Ember.
+- If a source is a memory the owner has not confirmed, the service adds a fixed paragraph at the end of `text`, such as `At least one source is unconfirmed.`. It is made from the status at the time of reading and is not written by the model; for the conditions and wording see [EMBER_IPC](EMBER_IPC.md). The page shows it as ordinary text.
+- `stop_reason`: `complete`, `length` (the length limit was reached), `cancelled`, `error`.
 
-`DELETE /ember/conversations/{id}` 返回 204，不可撤销。
+`DELETE /ember/conversations/{id}` returns 204 and cannot be undone.
 
-`POST /ember/conversations/{id}/cancel`，请求 `{}`，返回 `{"cancelled": true}`。没有正在进行的一轮时为 `false`。
+`POST /ember/conversations/{id}/cancel`, with the request `{}`, returns `{"cancelled": true}`, or `false` if no turn is in progress.
 
-### 发送消息与事件流
+### Sending a message, and the event stream
 
-`POST /ember/conversations/{id}/messages`，请求 `{"text": "存储方案定了吗"}`，1 至 4000 字。用 `fetch` 读取响应体，不用 `EventSource`。
+`POST /ember/conversations/{id}/messages`, with the request `{"text": "Is the storage plan settled?"}`, 1 to 4000 characters. Read the response body with `fetch`, not with `EventSource`.
 
-开始前的失败是普通 JSON 错误，例如 409 `conversation_busy`、503 `model_unavailable`。开始后状态码为 200，`Content-Type: text/event-stream; charset=utf-8`。每个事件为一行 `event:`、一行 `data:`（单行 JSON 对象）和一个空行。以 `:` 开头的行是保活注释，忽略即可。
+A failure before the start is an ordinary JSON error, for example 409 `conversation_busy` or 503 `model_unavailable`. After the start, the status code is 200 and `Content-Type: text/event-stream; charset=utf-8`. Each event is one `event:` line, one `data:` line (a JSON object on a single line) and an empty line. Lines that start with `:` are keep-alive comments and can be ignored.
 
-| 事件 | `data` | 说明 |
+| Event | `data` | Explanation |
 | --- | --- | --- |
-| `status` | `{"status": "searching"}` | `queued`、`loading_model`、`searching`、`generating`、`checking`（回答已写好，正在核对来源仍获准）。未知值显示为“处理中” |
-| `tool_call` | `{"call_id": "c1", "tool": "memory_search", "state": "finished", "result_count": null, "error": null}` | 同一 `call_id` 先为 `started`，后为 `finished` 或 `failed`。`error` 是原因码。`result_count` 恒为 `null`，生成期间不透露找到几条，**不能**显示成“没有找到” |
-| `sources` | `{"sources": [来源对象]}` | 完整列表，紧接在 `done` 之前，与 `done.message.sources` 相同。没有来源或回答被扣留时不发 |
-| `delta` | `{"text": "…"}` | 追加到当前回答。**依赖记忆的回答一个也没有**，它在最后一次核对后整段随 `done` 到达。只有不依赖任何记忆的回答才逐段发出 |
-| `done` | `{"message": {助手消息对象}}` | 正常结束，包括取消 |
-| `error` | `{"code": "model_unavailable", "message": "…"}` | 异常结束。另有 `ember_unavailable`、`core_unavailable`、`timeout`、`internal_error` |
+| `status` | `{"status": "searching"}` | `queued`, `loading_model`, `searching`, `generating`, `checking` (the answer is written, and it is being checked that its sources are still permitted). Show unknown values as “working” |
+| `tool_call` | `{"call_id": "c1", "tool": "memory_search", "state": "finished", "result_count": null, "error": null}` | For the same `call_id`, first `started`, then `finished` or `failed`. `error` is a reason code. `result_count` is always `null`: during generation it is not revealed how many were found, and this must **not** be shown as “nothing found” |
+| `sources` | `{"sources": [source object]}` | The complete list, right before `done` and equal to `done.message.sources`. Not sent if there are no sources or the answer is withheld |
+| `delta` | `{"text": "…"}` | Append to the current answer. **An answer that depends on memories has none at all**; it arrives as a whole with `done` after the last check. Only an answer that does not depend on any memory is sent piece by piece |
+| `done` | `{"message": {assistant message object}}` | Normal end, including cancellation |
+| `error` | `{"code": "model_unavailable", "message": "…"}` | Abnormal end. Others are `ember_unavailable`, `core_unavailable`, `timeout`, `internal_error` |
 
-- `done` 与 `error` 恰好出现一个，之后没有事件。连接断开而两者都没有时，按 `ember_unavailable` 处理，并重新读取对话。
-- `done.message` 是最终结果，**替换**已显示的增量。它可能为 `withheld`，例如生成过程中授权被撤销，此时清除已显示的文字。收到 `error` 时同样丢弃未完成的文字，以重新读取的对话为准。
-- 关闭页面或中止 `fetch` 会取消这一轮。
-- 推理在本机 CPU 上进行，首字可能要等几十秒，须显示进度并允许取消。
+- Exactly one of `done` and `error` appears, and no event follows it. If the connection is closed without either, treat it as `ember_unavailable` and read the conversation again.
+- `done.message` is the final result and **replaces** the increments already shown. It may be `withheld`, for example if a grant was withdrawn during generation; then clear the text already shown. On `error`, discard the unfinished text as well, and rely on the conversation as read again.
+- Closing the page or aborting `fetch` cancels the turn.
+- Inference runs on the local CPU, and the first character can take tens of seconds. Progress must be shown and cancelling allowed.
 
 ```text
 event: status
@@ -611,32 +611,32 @@ event: status
 data: {"status":"checking"}
 
 event: sources
-data: {"sources":[{"memory_id":"mem_…","title":"存储方案","version":1,"status":"agent_claim","scope":"project:demo"}]}
+data: {"sources":[{"memory_id":"mem_…","title":"Storage plan","version":1,"status":"agent_claim","scope":"project:demo"}]}
 
 event: done
-data: {"message":{"message_id":"msg_…","role":"assistant","created_at":"…","withheld":false,"text":"……","stop_reason":"complete","sources":[{"memory_id":"mem_…","title":"存储方案","version":1,"status":"agent_claim","scope":"project:demo"}]}}
+data: {"message":{"message_id":"msg_…","role":"assistant","created_at":"…","withheld":false,"text":"……","stop_reason":"complete","sources":[{"memory_id":"mem_…","title":"Storage plan","version":1,"status":"agent_claim","scope":"project:demo"}]}}
 ```
 
-Ember 不知道有哪些读不到的记忆，所以不会自行提出访问申请，只会说没有找到。由所有者从记忆出发分享，见[由所有者主动分享](#由所有者主动分享)。`/grant-requests` 用于其他 Agent 的申请。批准只能在授权界面进行，不能由聊天内容触发。
+Ember does not know which memories exist that it cannot read, so it does not request access by itself and only says that it found nothing. The owner shares starting from a memory, see [Sharing on the owner's initiative](#sharing-on-the-owners-initiative). `/grant-requests` is for the requests of other agents. Approval is possible only in the interface for grants and cannot be triggered by the content of a chat.
 
-## 后端就绪前的开发
+## Developing before the back end is ready
 
-`tools/web_fixture.py` 是**开发用假服务**，只依赖标准库，数据写死在内存中，重启即还原：
+`tools/web_fixture.py` is a **fake service for development**. It depends only on the standard library, its data is fixed in memory, and a restart restores it:
 
 ```sh
 python3.11 tools/web_fixture.py --web ./web --port 8788
 ```
 
-它实现本文全部接口、错误码和安全响应头。每个响应带 `X-Hearth-Fixture: 1`，`/session` 与 `/status` 的 `dev_fixture` 为 `true`，前端应据此显示醒目的假数据标记。它的聊天文字以“[FAKE SERVICE]”开头，**不是模型推理**，不能用于演示或验收。演示的启动命令不包含也不能启动它。它与真实网关用同一组模式检查，见 `tests/web_contract.py`。
+It implements all interfaces, error codes and security headers of this document. Every response carries `X-Hearth-Fixture: 1`, and `dev_fixture` in `/session` and `/status` is `true`; the front end should use this to show a prominent marker for fake data. Its chat text starts with “[FAKE SERVICE]”. It is **not model inference** and must not be used for demonstration or acceptance. The start command of the demo neither contains it nor can start it. It is checked with the same set of schemas as the real gateway, see `tests/web_contract.py`.
 
-| 用途 | 方法 |
+| Purpose | How |
 | --- | --- |
-| 登录 | 固定登录码 `F1XT-F1XT-F1XT-F1XT-F1XT`，可重复使用 |
-| 各部分不可用 | `--core down`、`--ember down`、`--model missing`、`--model loading` |
-| 版本冲突 | `PATCH` 时给出旧的 `expected_version` |
-| 预览后有变化 | 取预览后先编辑同一条记忆，再批准，返回 409 |
-| 收回的回答 | 消息中含 `/withheld` |
-| 流中出错、流中断开 | 消息中含 `/error`、`/drop` |
-| 慢速、可取消 | 消息中含 `/slow` |
-| 没有找到来源 | 消息中含 `/denied` |
-| 会话失效 | `--session-seconds 60` |
+| Signing in | Fixed sign-in code `F1XT-F1XT-F1XT-F1XT-F1XT`, can be used repeatedly |
+| Parts being unavailable | `--core down`, `--ember down`, `--model missing`, `--model loading` |
+| Version conflict | Give an old `expected_version` with `PATCH` |
+| Change after the preview | After getting a preview, first edit the same memory, then approve; returns 409 |
+| Withdrawn answer | The message contains `/withheld` |
+| Error in the stream, stream cut off | The message contains `/error`, `/drop` |
+| Slow, can be cancelled | The message contains `/slow` |
+| No source found | The message contains `/denied` |
+| End of the session | `--session-seconds 60` |

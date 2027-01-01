@@ -8,6 +8,11 @@ from. Run it with the interpreter and in a checkout of commit 951ea03, which it 
 Everything goes through that version's own core process, sockets and Ember. Only the model is
 scripted. ``ids.json`` names what was made. The real tokens are not kept: each stored hash is
 replaced by the hash of ``sample-NAME``.
+
+The harness of that commit wrote its three memories in Chinese. In the recorded files their
+titles and bodies were later replaced by the English ones of the harness of today, together
+with the two proposal digests, which that version's own code computes for the English texts.
+A new run at that commit gives the Chinese texts again.
 """
 
 from __future__ import annotations

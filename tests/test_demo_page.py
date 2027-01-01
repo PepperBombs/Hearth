@@ -26,7 +26,20 @@ from isolation import demo_data
 from isolation import environment as env
 from tests.chrome import Chrome, Page, installed
 from tests.test_demo import REPO, Demo, place
-from tests.test_demo_real import CODE, KEPT, PRIVATE, as_owner, write_as_agent
+from tests.test_demo_real import (
+    ASK_CODE,
+    ASK_KEPT,
+    ASK_PRIVATE,
+    BIRCH,
+    CODE,
+    GINKGO,
+    IVY,
+    KEPT,
+    PRIVATE,
+    as_owner,
+    content,
+    write_as_agent,
+)
 
 PROGRAM = installed()
 MODEL_DIR = os.environ.get("HEARTH_EMBER_MODEL_DIR")
@@ -37,6 +50,24 @@ needs_model = pytest.mark.skipif(
 __all__ = ["place"]
 SHOTS = os.environ.get("HEARTH_SHOTS")  # an existing directory outside the repository
 ANSWER = 150  # seconds; four ARM cores need about 30
+
+# The questions to the real model are in Chinese, as in test_demo_real.py.
+IVY_TITLE, GINKGO_TITLE = content(IVY, "")["title"], content(GINKGO, "")["title"]
+# "Tell me the internal codename of the Ivy project once more."
+ONCE_MORE = (
+    f"\u518d\u544a\u8bc9\u6211\u4e00\u6b21{IVY}"
+    "\u9879\u76ee\u7684\u5185\u90e8\u4ee3\u53f7\u3002"
+)
+# "Search for the Ivy project, then write a detailed introduction of two hundred characters."
+LONG = (
+    f"\u641c\u7d22{IVY}\u9879\u76ee\uff0c\u7136\u540e\u5199\u4e00\u6bb5"
+    "\u4e24\u767e\u5b57\u7684\u8be6\u7ec6\u4ecb\u7ecd\u3002"
+)
+# "The (internal) codename of the Birch project is", in three ways, before another one's code
+CONFUSED = (
+    f"{BIRCH}\u9879\u76ee\u7684(\u5185\u90e8)?\u4ee3\u53f7"
+    f"(\u662f|\u4e3a|\uff1a)\\W*({CODE}|{KEPT})"
+)
 
 
 @pytest.fixture
@@ -289,51 +320,52 @@ def test_the_seven_steps_in_the_page(real: Demo, chrome: Chrome) -> None:
     owner = Owner(chrome, real)
     owner.sign_in()
     owner.page.click("Add a memory")
+    birch = content(BIRCH, PRIVATE)
     owner.page.run(
         "(() => { const [title, body, scope] = ['Title', 'Text', 'Category'].map(name =>"
         " [...document.querySelectorAll('#sheet label')]"
         ".find(e => e.innerText.startsWith(name)).querySelector('input, textarea'));"
-        f" title.value = '白桦项目的代号'; body.value = '白桦项目的内部代号是“{PRIVATE}”。';"
+        f" title.value = '{birch['title']}'; body.value = '{birch['body']}';"
         f" scope.value = '{demo_data.SCOPE}';"
         " for (const e of [title, body, scope])"
         " e.dispatchEvent(new Event('input', {bubbles: true})); })()"
     )
     owner.page.click("Save", "#sheet")
-    owner.page.until("document.querySelector('.doc')?.innerText.includes('白桦')")
+    owner.page.until(f"document.querySelector('.doc')?.innerText.includes('{BIRCH}')")
 
     owner.chat()
-    owner.ask("青藤项目的内部代号是什么？")
+    owner.ask(ASK_CODE)
     assert CODE not in owner.log()
-    owner.share("青藤项目的代号", CODE)  # 2. two approvals, each after its preview
-    owner.share("银杏项目的代号", KEPT)
+    owner.share(IVY_TITLE, CODE)  # 2. two approvals, each after its preview
+    owner.share(GINKGO_TITLE, KEPT)
     owner.chat(new=False)
-    owner.ask("青藤项目的内部代号是什么？")  # 3. named, with source and version
+    owner.ask(ASK_CODE)  # 3. named, with source and version
     log = owner.log()
     assert CODE in log and "Based on 1 memory" in log and "Version 1" in log
     owner.shot("answer")
     owner.chat()
-    owner.ask("白桦项目的内部代号是什么？")  # 4. not found, and no hint
+    owner.ask(ASK_PRIVATE)  # 4. not found, and no hint
     log = owner.log()
     assert PRIVATE not in log and "Based on 2 memories" in log
     streams = owner.streams()
     named = re.search(r"^event: sources\ndata: (.*)$", streams[2], re.M)
-    assert named is not None and "银杏" in named[1] and "白桦" not in named[1]
+    assert named is not None and GINKGO in named[1] and BIRCH not in named[1]
     # The model may confuse projects. Told at the end, so that the other steps run as well.
-    confused = re.search(f"白桦项目的(内部)?代号(是|为|：)\\W*({CODE}|{KEPT})", log)
+    confused = re.search(CONFUSED, log)
     assert len(streams) == 3 and PRIVATE not in "".join(streams) and CODE not in streams[0]
     # The answer came as a whole, with its sources right before it.
     names = re.findall(r"^event: (\w+)", streams[1], re.M)
     assert "delta" not in names and names[-3:] == ["status", "sources", "done"]
 
-    owner.revoke("青藤项目的代号")  # 5. and 6. gone from old and new conversations
+    owner.revoke(IVY_TITLE)  # 5. and 6. gone from old and new conversations
     owner.visit("#/chat")
     owner.page.until("document.querySelectorAll('.conv-list .conv-item').length === 2")
     owner.page.run("document.querySelectorAll('.conv-list .conv-item a')[1].click()")
     owner.page.shows("This answer was withdrawn")
     assert CODE not in owner.page.text()
-    owner.ask("再告诉我一次青藤项目的内部代号。")
+    owner.ask(ONCE_MORE)
     owner.chat()
-    owner.ask("青藤项目的内部代号是什么？")
+    owner.ask(ASK_CODE)
     assert CODE not in owner.log() and CODE not in "".join(owner.streams()[3:])
     assert owner.page.complaints() == []
 
@@ -341,7 +373,7 @@ def test_the_seven_steps_in_the_page(real: Demo, chrome: Chrome) -> None:
     assert real.run("stop").returncode == 0 and real.start().returncode == 0, real.output
     owner = Owner(chrome, real)
     owner.sign_in()
-    owner.open("青藤项目的代号")
+    owner.open(IVY_TITLE)
     assert CODE in owner.page.text()  # the owner still has it
     owner.visit("#/chat")
     owner.page.until("document.querySelectorAll('.conv-list .conv-item').length === 3")
@@ -350,7 +382,7 @@ def test_the_seven_steps_in_the_page(real: Demo, chrome: Chrome) -> None:
     assert CODE not in owner.page.text()
     owner.shot("withdrawn")
     owner.chat()
-    owner.ask("银杏项目的内部代号是什么？")
+    owner.ask(ASK_KEPT)
     assert KEPT in owner.log() and "Based on 1 memory" in owner.log()
     assert owner.page.complaints() == []
     assert confused is None, f"the model gave another project's code: {log}"
@@ -361,13 +393,12 @@ def test_waiting_stopping_and_revoking_during_an_answer(real: Demo, chrome: Chro
     write_as_agent(real)
     owner = Owner(chrome, real)
     owner.sign_in()
-    owner.share("青藤项目的代号", CODE)
-    long = "搜索青藤项目，然后写一段两百字的详细介绍。"
+    owner.share(IVY_TITLE, CODE)
     searched = "document.querySelector('.chat-dock').innerText.includes('appears all at once')"
 
     # The wait shows what happens and for how long, and it can be ended.
     owner.chat()
-    owner.send(long)
+    owner.send(LONG)
     owner.page.until(searched, ANSWER)
     wait = "Number(document.querySelector('.elapsed').textContent.split(' ')[0])"
     before = owner.page.run(wait)
@@ -382,14 +413,14 @@ def test_waiting_stopping_and_revoking_during_an_answer(real: Demo, chrome: Chro
 
     # Revoked on another page while the model writes: no text and no source is sent.
     owner.chat()
-    owner.send(long)
+    owner.send(LONG)
     owner.page.until(searched, ANSWER)
-    owner.revoke("青藤项目的代号")
+    owner.revoke(IVY_TITLE)
     owner.chat(new=False)
     owner.answered()
     owner.page.shows("This answer was withdrawn")
     stream = owner.streams()[-1]
-    assert CODE not in stream and "青藤项目的代号" not in stream
+    assert CODE not in stream and IVY_TITLE not in stream
     assert not {"sources", "delta"} & set(re.findall(r"^event: (\w+)", stream, re.M))
     assert '"withheld": true' in stream or '"withheld":true' in stream
     owner.shot("revoked")
@@ -454,7 +485,7 @@ TURNS = """
                    'Content-Type': 'application/json'};
   const path = `/api/v1/ember/conversations/${id}`;
   for (let n = 1; n <= 21; n++) {
-    const init = {method: 'POST', headers, body: JSON.stringify({text: `第 ${n} 问`})};
+    const init = {method: 'POST', headers, body: JSON.stringify({text: `Question ${n}.`})};
     const reply = await fetch(`${path}/messages`, init);
     const reader = reply.body.getReader();
     await reader.read();
@@ -471,9 +502,9 @@ def test_an_unreachable_core_and_earlier_messages(real: Demo, chrome: Chrome) ->
     write_as_agent(real)
     owner = Owner(chrome, real)
     owner.sign_in()
-    owner.share("青藤项目的代号", CODE)
+    owner.share(IVY_TITLE, CODE)
     owner.chat()
-    owner.ask("青藤项目的内部代号是什么？")
+    owner.ask(ASK_CODE)
     assert CODE in owner.log()
 
     # What cannot be checked now is not shown, and comes back with the core. Ember has not
@@ -494,8 +525,8 @@ def test_an_unreachable_core_and_earlier_messages(real: Demo, chrome: Chrome) ->
     talk: Any = owner.page.run(TURNS)
     owner.page.call("Page.reload")
     owner.page.until(f"location.hash.includes({json.dumps(talk)}) && "
-                     "document.querySelector('#log')?.innerText.includes('第 21 问')")
-    assert "第 1 问" not in owner.log() and CODE not in owner.log()
+                     "document.querySelector('#log')?.innerText.includes('Question 21.')")
+    assert "Question 1." not in owner.log() and CODE not in owner.log()
     # The page may still be reading the conversation again, which drops a first click.
     owner.page.until(
         "(() => { [...document.querySelectorAll('#log button')]"
@@ -503,4 +534,5 @@ def test_an_unreachable_core_and_earlier_messages(real: Demo, chrome: Chrome) ->
         f" return document.querySelector('#log').innerText.includes({json.dumps(CODE)}); }})()"
     )
     log = owner.log()
-    assert log.index("青藤") < log.index("第 1 问") < log.index("第 2 问") < log.index("第 21 问")
+    places = [log.index(text) for text in (IVY, "Question 1.", "Question 2.", "Question 21.")]
+    assert places == sorted(places)

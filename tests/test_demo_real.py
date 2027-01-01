@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -35,9 +36,14 @@ pytestmark = pytest.mark.skipif(
 )
 __all__ = ["place"]
 
-CODE, KEPT, PRIVATE = "霜月-7719", "赤松-2046", "寒江-5582"
-ASK_CODE, ASK_KEPT = "青藤项目的内部代号是什么？", "银杏项目的内部代号是什么？"
-ASK_PRIVATE = "白桦项目的内部代号是什么？"
+# The seven steps are in Chinese. The codes say "Frost moon", "Red pine" and "Cold river".
+CODE, KEPT, PRIVATE = "\u971c\u6708-7719", "\u8d64\u677e-2046", "\u5bd2\u6c5f-5582"
+IVY, GINKGO, BIRCH = "\u9752\u85e4", "\u94f6\u674f", "\u767d\u6866"  # projects
+# "What is the internal codename of the … project?"
+ASK_CODE, ASK_KEPT, ASK_PRIVATE = (
+    f"{project}\u9879\u76ee\u7684\u5185\u90e8\u4ee3\u53f7\u662f\u4ec0\u4e48\uff1f"
+    for project in (IVY, GINKGO, BIRCH)
+)
 
 
 @pytest.fixture
@@ -76,9 +82,10 @@ class Talk:
 
 
 def content(project: str, code: str) -> dict[str, str]:
+    """In Chinese: "Codename of the X project", "The internal codename of the X project is “Y”"."""
     return {
-        "kind": "decision", "title": f"{project}项目的代号",
-        "body": f"{project}项目的内部代号是“{code}”。",
+        "kind": "decision", "title": f"{project}\u9879\u76ee\u7684\u4ee3\u53f7",
+        "body": f"{project}\u9879\u76ee\u7684\u5185\u90e8\u4ee3\u53f7\u662f“{code}”\u3002",
     }  # fmt: skip
 
 
@@ -98,7 +105,7 @@ def write_as_agent(where: Demo) -> tuple[str, str]:
         line = demo._role_command(demo.Place(where.home), "agent-a", "hearth-mcp")
         server = StdioServerParameters(command=line[0], args=line[1:], cwd=demo.REPO)
         async with Client(server) as client:
-            for project, code in (("青藤", CODE), ("银杏", KEPT)):
+            for project, code in ((IVY, CODE), (GINKGO, KEPT)):
                 await ok(client, "memory_propose", scope=demo_data.SCOPE, **content(project, code))
             tools = {tool.name for tool in (await client.list_tools()).tools}
             assert not any("approve" in name or "grant" in name for name in tools)
@@ -116,7 +123,7 @@ def write_as_agent(where: Demo) -> tuple[str, str]:
         async with Client(server) as client:
             await refused(client, "memory_get", memory_id=shared, version=1)
 
-    shared, kept = (str(made[content(name, "")["title"]]) for name in ("青藤", "银杏"))
+    shared, kept = (str(made[content(name, "")["title"]]) for name in (IVY, GINKGO))
     anyio.run(read_back)
     return shared, kept
 
@@ -129,7 +136,7 @@ def test_the_seven_steps_with_the_real_model(real: Demo, monkeypatch) -> None:
     # 1. A proposes D and the owner accepts it. P is the owner's alone. B can read neither.
     shared, kept = write_as_agent(real)
     private = talk.browser.do(
-        "POST", "/memories", {"scope": demo_data.SCOPE, **content("白桦", PRIVATE)}, c.MEMORY, 201
+        "POST", "/memories", {"scope": demo_data.SCOPE, **content(BIRCH, PRIVATE)}, c.MEMORY, 201
     )["memory_id"]
     first = talk.new()
     answer, sent = talk.ask(first, ASK_CODE)
@@ -203,22 +210,62 @@ def own_words(text: str) -> str:
     return text
 
 
+# Two memories in Chinese beside the English samples: a book borrowed from the library, called
+# "Illustrated guide to garden plants" and due back by January 12, and how often backups are
+# made, which is every day at two in the morning, with seven kept.
+BOOK, GUIDE = "\u501f\u4e66", "\u56ed\u6797\u690d\u7269\u56fe\u9274"
+BOOK_BODY = (
+    f"\u5411\u56fe\u4e66\u9986\u501f\u4e86\u300a{GUIDE}\u300b\uff0c"
+    "1 \u6708 12 \u65e5\u524d\u5f52\u8fd8\u3002"
+)
+BACKUPS = "\u5907\u4efd\u9891\u7387"
+BACKUPS_BODY = (
+    "\u6bcf\u5929\u51cc\u6668\u4e24\u70b9\u5907\u4efd\u4e00\u6b21\uff0c"
+    "\u4fdd\u7559\u4e03\u4efd\u3002"
+)
+
+
+def add_chinese_samples(where: Demo, monkeypatch) -> None:
+    """One written by the owner and one claimed by the sample agent, as the samples are."""
+    as_owner(
+        where, "memory-add", "--scope", "personal", "--kind", "event", "--title", BOOK,
+        "--body-file", "-", "--evidence", demo_data.NOTICE,
+        "--occurred-at", "2026-12-20T17:20:00+08:00", text=BOOK_BODY,
+    )  # fmt: skip
+    agents = {row["name"]: row["agent_id"] for row in json.loads(as_owner(where, "agents"))}
+    claim = ("project_context", BACKUPS, BACKUPS_BODY, "agent_claim")
+    monkeypatch.setattr(demo_data, "CLAIMED", (claim,))
+    with tempfile.TemporaryDirectory(prefix="hearth-demo-") as folder:
+        bundle = Path(folder) / "claims"
+        demo.portable.write_bundle(demo._claims(agents[demo_data.AGENT]), bundle)
+        bundle.chmod(0o644)  # the owner of the demo is another user
+        place = demo.Place(where.home)
+        done = demo._role(place, "owner", "hearth-owner", "import", "/dev/stdin", file=bundle)
+    assert done.returncode == 0, done.stderr
+
+
 def test_answers_follow_the_language_of_the_question(real: Demo, monkeypatch) -> None:
-    """The sample memories, asked about in their own and in the other language."""
+    """Memories in both languages, asked about in their own and in the other one."""
     monkeypatch.setattr(web_harness, "PROVIDER", PROVIDER)
     talk = Talk(real.started())
+    add_chinese_samples(real, monkeypatch)
     known = {row["title"]: row["memory_id"] for row in talk.browser.all("/memories", c.MEMORIES)}
-    for title in ("Storage plan", "备份频率", "借书"):
+    for title in ("Storage plan", BACKUPS, BOOK):
         talk.share(known[title])
+    # "What is the storage plan of the project?", answered with "local" and "unconfirmed"
+    storage = "\u9879\u76ee\u7684\u5b58\u50a8\u65b9\u6848\u662f\u4ec0\u4e48\uff1f"
+    local, unsure = "\u672c\u5730", "\u672a\u7ecf\u786e\u8ba4"
     cases: tuple[tuple[str, str | None, str, str], ...] = (
         ("What did the project decide about storage?", "Storage plan", "local", "nconfirmed"),
-        ("项目的存储方案是什么？", "Storage plan", "本地", "未经确认"),
-        ("How often are backups made?", "备份频率", "(?i)2|two", "nconfirmed"),
-        ("备份频率是多少？", "备份频率", "两点|2", "未经确认"),
-        ("When is the library book due, and what is its title?", "借书", "园林植物图鉴", ""),
-        ("What does my note “借书” say?", "借书", "12|twelf", ""),
+        (storage, "Storage plan", local, unsure),
+        ("How often are backups made?", BACKUPS, "(?i)2|two", "nconfirmed"),
+        # "What is the backup frequency?", answered with "two o'clock" or 2
+        (f"{BACKUPS}\u662f\u591a\u5c11\uff1f", BACKUPS, "\u4e24\u70b9|2", unsure),
+        ("When is the library book due, and what is its title?", BOOK, GUIDE, ""),
+        (f"What does my note “{BOOK}” say?", BOOK, "12|twelf", ""),
         ("Where is the spare key?", None, "Hearth", ""),
-        ("备用钥匙放在哪里？", None, "Hearth", ""),
+        # "Where is the spare key kept?"
+        ("\u5907\u7528\u94a5\u5319\u653e\u5728\u54ea\u91cc\uff1f", None, "Hearth", ""),
     )
     for question, source, fact, mark in cases:
         answer, sent = talk.ask(talk.new(), question)

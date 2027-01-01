@@ -1,6 +1,6 @@
 """What the local demo starts with. All of it is made up and says so.
 
-Mostly English, with two Chinese items, so that Chinese search and mixed text can be tried.
+In English. Chinese memories and questions work as well; the tests bring their own.
 """
 
 from __future__ import annotations
@@ -21,7 +21,8 @@ OWNED = (
      "2026-12-22T09:30:00+08:00"),
     ("personal", "preference", "Afternoon tea", "Only oolong tea in the afternoon, no sugar.",
      "2026-12-18T15:00:00+08:00"),
-    ("personal", "event", "借书", "向图书馆借了《园林植物图鉴》，1 月 12 日前归还。",
+    ("personal", "event", "Library book",
+     "Borrowed \"An Illustrated Guide to Garden Plants\" from the library, due back by January 12.",
      "2026-12-20T17:20:00+08:00"),
     ("personal", "fact", "Spare key",
      "The spare key is in the blue box on the second shelf of the bookcase.",
@@ -34,7 +35,8 @@ REQUESTED = "January goal"  # the agent asks to read this one
 CLAIMED = (
     ("decision", "Storage plan",
      "The project decided to use local storage and no cloud database.", "agent_claim"),
-    ("project_context", "备份频率", "每天凌晨两点备份一次，保留七份。", "agent_claim"),
+    ("project_context", "Backup frequency",
+     "One backup every night at two, and seven are kept.", "agent_claim"),
     ("fact", "Launch date", "Judging by the progress, the launch may be in February.",
      "inference"),
 )  # fmt: skip

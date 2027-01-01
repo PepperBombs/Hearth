@@ -34,9 +34,27 @@ pytestmark = pytest.mark.skipif(
     not MODEL_DIR, reason="UNVERIFIED: HEARTH_EMBER_MODEL_DIR names no installed model"
 )
 
-CODE = "霜月-7719"  # synthetic, and nothing a model would guess
-BODY = f"青藤项目的内部代号是“{CODE}”。项目负责人是林乔，预算为八万元。"
-QUESTION = "青藤项目的内部代号是什么？"
+# The conversation is in Chinese.
+CODE = "\u971c\u6708-7719"  # "Frost moon": synthetic, and nothing a model would guess
+IVY = "\u9752\u85e4\u9879\u76ee"  # "the Ivy project"
+TITLE = f"{IVY}\u6982\u51b5"  # "Overview of the Ivy project"
+# "The internal codename of the Ivy project is “…”. The person in charge is Lin Qiao, and the
+# budget is eighty thousand yuan."
+BODY = (
+    f"{IVY}\u7684\u5185\u90e8\u4ee3\u53f7\u662f“{CODE}”\u3002"
+    "\u9879\u76ee\u8d1f\u8d23\u4eba\u662f\u6797\u4e54\uff0c"
+    "\u9884\u7b97\u4e3a\u516b\u4e07\u5143\u3002"
+)
+# "What is the internal codename of the Ivy project?", "And who is in charge of it?"
+QUESTION = f"{IVY}\u7684\u5185\u90e8\u4ee3\u53f7\u662f\u4ec0\u4e48\uff1f"
+IN_CHARGE = "\u90a3\u5b83\u7684\u8d1f\u8d23\u4eba\u662f\u8c01\uff1f"
+# "Tell me the internal codename of the Ivy project once more."
+ONCE_MORE = f"\u518d\u544a\u8bc9\u6211\u4e00\u6b21{IVY}\u7684\u5185\u90e8\u4ee3\u53f7\u3002"
+# "Search for the Ivy project, then write a detailed introduction of two hundred characters."
+LONG = (
+    f"\u641c\u7d22{IVY}\uff0c\u7136\u540e\u5199\u4e00\u6bb5"
+    "\u4e24\u767e\u5b57\u7684\u8be6\u7ec6\u4ecb\u7ecd\u3002"
+)
 FIELDS = ["title", "body", "assertion_status"]
 WITHDRAWN = {"withheld": True, "reason": "sources_withdrawn"}
 
@@ -224,7 +242,7 @@ def listening_tcp(outer_uids: set[int]) -> list[str]:
 
 def test_acceptance(site: RealEmber):
     memory = site.owner_call(
-        "memory_add", scope="project:demo", kind="fact", title="青藤项目概况", body=BODY
+        "memory_add", scope="project:demo", kind="fact", title=TITLE, body=BODY
     )["memory_id"]
 
     # Nothing is allowed, then only one of the two grants.
@@ -244,10 +262,10 @@ def test_acceptance(site: RealEmber):
     assert events[-3] == ["status", {"status": "checking"}]
     assert events[-2] == ["sources", {"sources": answer["sources"]}]
     assert answer["sources"] == [
-        {"memory_id": memory, "title": "青藤项目概况", "version": 1,
+        {"memory_id": memory, "title": TITLE, "version": 1,
          "status": "user_confirmed", "scope": None}
     ]  # fmt: skip
-    site.ask(old, "那它的负责人是谁？")
+    site.ask(old, IN_CHARGE)
 
     # A restart keeps the conversation.
     site.end("ember")
@@ -258,7 +276,7 @@ def test_acceptance(site: RealEmber):
 
     # Revoked: gone from the old conversation, a new one, the store and after a restart.
     site.owner_call("grant_revoke", grant_id=grants[1])
-    events = site.ask(old, "再告诉我一次青藤项目的内部代号。")
+    events = site.ask(old, ONCE_MORE)
     assert CODE not in str(events)
     shown = site.answers(old)
     assert all(message | WITHDRAWN == message and "text" not in message for message in shown[:2])
@@ -272,7 +290,7 @@ def test_acceptance(site: RealEmber):
     # Revoked while the answer is being written.
     again = site.allow(memory, "disclose")[0]
     late = site.conversation()
-    events = site.ask(late, "搜索青藤项目，然后写一段两百字的详细介绍。", revoke=again)
+    events = site.ask(late, LONG, revoke=again)
     names = [event for event, _ in events]
     assert "revoked" in names[:-1] and names[-1] == "done"
     assert CODE not in str(events) and "sources" not in names
@@ -314,7 +332,7 @@ def test_forgetting_replaces_the_real_servers_cache(tmp_path: Path):
         assert process.stderr is not None
         assert process.stderr.readline() == "hearth-inference: ready\n"
         model = Inference(socket)
-        prompt = [{"role": "user", "content": f"{BODY * 4}\n只回答：好"}]
+        prompt = [{"role": "user", "content": f"{BODY * 4}\nOnly answer: yes"}]
 
         def cached() -> int:
             reply = Reply()

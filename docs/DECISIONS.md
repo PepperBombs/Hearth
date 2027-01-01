@@ -1,101 +1,101 @@
-# 决策记录
+# Decision record
 
-2026-12-30 · 状态按条目标明。改变已采纳项时追加原因、替代方案、影响和验证结果。
+2026-12-30 · Each entry states its own status. When an adopted entry changes, the reason, the alternatives, the effects and the verification results are appended.
 
-## 001 已定 · 产品边界
+## 001 Settled · Product boundaries
 
-个人拥有数据，本地优先、自托管、开放接口、可迁移。Chat + 用户创建的 Spaces。Hearth 持有身份、授权和数据，Ember、专业 Agent、模型与记忆引擎可换。用户拥有最终披露权。直接影响是审批与审计必须独立于模型运行。
+Individuals own their data. Local first, self-hosted, open interfaces, portable. Chat plus Spaces created by the user. Hearth holds identity, authorization and data; Ember, specialist agents, models and memory engines can be replaced. The user has the final say on disclosure. The direct consequence is that approval and audit must work independently of any model.
 
-## 002 实测 · 开发环境快照
+## 002 Measured · Snapshot of the development environment
 
-本地验证在 Linux ARM64（4 核，约 22 GiB 内存）上进行，使用 Python 3.11 与 SQLite 3.34 的 FTS5 做可用性探针；Node 22 的 node:sqlite 也可建 FTS5 表；Go 工具链未安装，未编译或测量。仅为环境快照，未确认容器配额或其他设备性能，也不构成最低配置或性能排名。
+Local verification ran on Linux ARM64 (4 cores, about 22 GiB of memory), with Python 3.11 and the FTS5 of SQLite 3.34 for availability probes. node:sqlite of Node 22 can create FTS5 tables too. The Go toolchain was not installed, so nothing was compiled or measured with it. This is only a snapshot of the environment: container quotas and the performance of other devices were not established, and it is neither a minimum configuration nor a performance ranking.
 
-Python 3.11 默认 FTS5 对单条“项目决定采用本地存储”全文匹配命中 1，搜索“决定”命中 0。候选方案为先限制可访问集再做子串匹配，后测中文分词与索引增量更新。以上仅为可用性检查，无吞吐、内存或语言性能排名。
+With the default FTS5 of Python 3.11, a full-text match of the whole of one Chinese record (ten characters, “the project decided to use local storage”) had 1 hit, and a search for the two characters in it that mean “decide” had 0 hits. The candidate solution is to restrict the accessible set first and then match substrings, and to test Chinese word segmentation and incremental index updates later. These are only availability checks, without any ranking of throughput, memory or languages.
 
-## 003 建议 · Phase 1 默认候选
+## 003 Proposed · Default candidates for Phase 1
 
-优先试 Python 3.11 + SQLite 的模块化单体和本地 MCP 适配。先以单写事务保证授权、审计、版本一致，减少外部服务与安装负担。FTS5 作为可重建加速层。暂缓引入向量库、常驻推理服务和 A2A。详见[架构](ARCHITECTURE.md)和[调研](RESEARCH.md)。
+Try a modular monolith in Python 3.11 + SQLite with a local MCP adapter first. Start with a single write transaction to keep authorization, audit and versions consistent, and to reduce external services and installation effort. FTS5 serves as an acceleration layer that can be rebuilt. Vector databases, a resident inference service and A2A are put off. See [architecture](ARCHITECTURE.md) and [research](RESEARCH.md).
 
-技术栈尚未定案。首个切片前核实受支持运行时、MCP SDK 版本、许可和 SQLite 维护情况。若分发成为瓶颈，优先对比 Go。若前端共用契约收益显著，再比较 TypeScript。用同一组合成中英文记录、并发撤权与崩溃重启场景，比较 ARM64 和 x86-64 的安装步骤、冷启动、峰值内存、检索 P95 和权限正确性。若单写排队影响交互，再评估独立数据库。
+The technology stack is not settled yet. Before the first slice, check the supported runtimes, the MCP SDK version, the licenses and the maintenance of SQLite. If distribution becomes the bottleneck, compare Go first. If sharing contracts with the front end brings clear benefits, then compare TypeScript. Using one set of synthetic Chinese and English records, concurrent withdrawal and crash-restart scenarios, compare the installation steps, cold start, peak memory, search P95 and correctness of permissions on ARM64 and x86-64. If queuing on the single writer affects interaction, evaluate a separate database.
 
-## 004 待定 · 发布和信任
+## 004 Open · Release and trust
 
-开源许可证、目标最低硬件、所有者认证和恢复、隔离方式、备份密钥与删除期限需决定。原型收到后再核对视觉与交互。未明确授权前保持本地开发。
+The open-source license, the minimum target hardware, owner authentication and recovery, the method of isolation, backup keys and deletion periods still have to be decided. Visuals and interaction will be checked once the prototype has been received. Development stays local until there is explicit authorization.
 
-## 005 已定 · 只处理文件的数据适配器与可迁移包
+## 005 Settled · Data adapters that handle files only, and portable bundles
 
-Markdown 扫描与可迁移包由 `hearth.adapters` 实现，不接触数据库和权限。包为 ZIP，含 `manifest.json` 与逐表 JSONL，记录版本、行数、字节数和 SHA-256。写入原子、权限 0600、拒绝覆盖，读取全部校验通过后才返回。清单无签名，只能发现损坏和未重算摘要的改动，无法识别重写全部摘要的人。
+The Markdown scan and the portable bundles are implemented by `hearth.adapters`, which touches neither the database nor permissions. A bundle is a ZIP with `manifest.json` and one JSONL per table, and records versions, line counts, byte counts and SHA-256. Writing is atomic, with mode 0600, and refuses to overwrite; reading returns only after everything has been verified. The manifest has no signature. It reveals only corruption and changes whose digests were not recalculated, and cannot detect someone who rewrote all the digests.
 
-Phase 1 拒绝根目录下的所有符号链接，包括指向根内的链接，逐条记为 ScanIssue。代价是用链接组织笔记的用户须改用真实文件。有此类真实需求时复评。格式见[数据适配器](DATA_ADAPTERS.md)。
+Phase 1 refuses every symbolic link below the root directory, including links that point inside the root, and records each one as a ScanIssue. The cost is that users who organize notes with links have to use real files instead. Re-evaluate when there is a real need of this kind. For the format see [data adapters](DATA_ADAPTERS.md).
 
-## 006 已采纳 · Phase 1 技术栈与回滚日志模式
+## 006 Adopted · Phase 1 technology stack and rollback-journal mode
 
-确认 003 的 Python 3.11 + SQLite 模块化单体。运行依赖只有官方 MCP SDK（实测 2.4.1，MIT，要求 Python 3.11+）和 jsonschema。SDK 的用法按其 README、迁移指南和已安装源码核对。使用底层 `Server`，由 Hearth 自己校验参数，避免框架错误信息回显数据。限定 `mcp>=2.4.1,<3`，未做锁文件。
+Confirms the modular monolith in Python 3.11 + SQLite of 003. The only runtime dependencies are the official MCP SDK (tested with 2.4.1, MIT, requires Python 3.11+) and jsonschema. The use of the SDK was checked against its README, its migration guide and the installed source. The low-level `Server` is used and Hearth validates arguments itself, so that error messages of the framework do not echo data. The constraint is `mcp>=2.4.1,<3`; there is no lock file.
 
-不用 WAL。[SQLite 官方说明](https://sqlite.org/wal.html) 3.7.0 至 3.51.2 的 WAL 模式在多连接下有罕见损坏缺陷，验证环境为 3.34.1 且多进程共用一库。改用 DELETE 日志、`synchronous=FULL` 和 `secure_delete=ON`。代价是读写互相等待，最多 5 秒后返回不可用。本版每次读取都写审计，本来就需要写锁。运行时 SQLite 升到已修复版本且排队影响交互时复评。003 所列的 ARM64 与 x86-64 性能对比尚未做。
+WAL is not used. According to the [official SQLite documentation](https://sqlite.org/wal.html), WAL mode in 3.7.0 to 3.51.2 has a rare corruption bug with several connections, while the verification environment has 3.34.1 and several processes share one database. The DELETE journal, `synchronous=FULL` and `secure_delete=ON` are used instead. The cost is that reads and writes wait for each other, for at most 5 seconds, before unavailable is returned. In this version every read writes an audit record, so it needs the write lock anyway. Re-evaluate when the runtime SQLite has reached a fixed version and queuing affects interaction. The performance comparison of ARM64 and x86-64 listed in 003 has not been done yet.
 
-迁移文件放在 `src/hearth/migrations/`，以便随包安装。
+The migration files are in `src/hearth/migrations/`, so that they are installed with the package.
 
-## 007 已采纳 · 中文检索用授权集合内的精确子串扫描
+## 007 Adopted · Chinese search by exact substring scan within the authorized set
 
-默认 FTS5 不切分中文，trigram 无法匹配少于三个字符的词。Phase 1 不建全文索引：先算出当前允许的版本和字段，再对这些文本做 NFKC、大小写折叠后的子串匹配，空格分隔的词须全部命中，标题命中优先，再按时间和标识排序。一字和两字查询已有测试。没有全局词频和索引，也就没有相应泄漏和重建问题。
+The default FTS5 does not segment Chinese, and trigram cannot match words shorter than three characters. Phase 1 builds no full-text index. It first works out which versions and fields are currently allowed, then matches substrings in those texts after NFKC normalization and case folding. All words separated by spaces have to match; title matches come first, then the order is by time and identifier. Queries of one and two characters have tests. There are no global term frequencies and no index, and so none of the leaks and rebuilding problems that come with them.
 
-代价是耗时随授权集合线性增长，会跨词边界命中（“京东”命中“北京东路”），不处理简繁和同义词。未测规模和延迟。授权集合达到数千条或延迟影响使用时，再评估按主体分区的索引。
+The cost is that the time grows linearly with the authorized set, and that matches can cross word boundaries (`\u4eac\u4e1c`, the name of a company, matches inside `\u5317\u4eac\u4e1c\u8def`, “Beijing East Road”). Simplified and traditional forms and synonyms are not handled. Scale and latency were not measured. When the authorized set reaches several thousand items or latency affects use, evaluate an index partitioned by principal.
 
-## 008 已采纳 · 读取与披露的授权语义
+## 008 Adopted · Semantics of read and disclosure grants
 
-- `read` 授权只让 Agent 本身接收字段，接收方固定为该 Agent。`disclose` 授权针对它之外的每一方。Agent 背后的模型商是接收方之一，因此接了模型商的 Agent 要读到内容，还需要对该模型商的 `disclose` 授权。模型商未知时全部拒绝。`none` 是所有者的声明，Hearth 无法验证。
-- 授权绑定 Agent、对象版本、范围、字段、目的、动作、接收方和起止时间。写入者也没有隐含的读取权。只匹配已授权字段，否则查询可探测其余字段。
-- 目的须先由所有者登记，未登记的只记原因码，避免自由文本进入审计。目的由 Agent 自报，无法证明。
-- 状态词在五种之外增加 `unverified_import`，因为导入内容既不是 Agent 主张也不是推断。Agent 的新版本不会取代用户已确认的版本，两者并存。Agent 看不到“已被取代”，以免得知有未授权的新版本。
-- 首次取用与交付分两步，交付时在写锁内复核授权、有效期和授权代次。代次变化一律拒绝，正常请求偶尔要重试一次。
+- A `read` grant only lets the agent itself receive fields; the recipient is always that agent. A `disclose` grant is for each party other than the agent. The model provider behind an agent is one of the recipients, so an agent connected to a model provider also needs a `disclose` grant for that provider before it can read content. If the provider is unknown, everything is refused. `none` is a declaration by the owner, which Hearth cannot verify.
+- A grant is bound to the agent, the version of the object, the scope, the fields, the purpose, the action, the recipient, and the start and end time. Writing something does not imply permission to read it either. Only authorized fields are matched, because otherwise queries could probe the other fields.
+- A purpose has to be registered by the owner first. For one that is not registered, only a reason code is recorded, so that free text does not get into the audit log. The agent states its purpose itself, and it cannot be proven.
+- Besides the five status words there is `unverified_import`, because imported content is neither a claim by an agent nor an inference. A new version from an agent does not replace a version the user has confirmed; the two exist side by side. An agent does not see “superseded”, so that it does not learn of a new version it is not authorized for.
+- The first fetch and the delivery are two steps. At delivery, the grant, its validity and the authorization generation are checked again under the write lock. Any change of the generation leads to refusal, so a normal request occasionally has to be retried once.
 
-替代方案是把 `read` 理解为仅可检索、交付都算披露。那样每次共享都要两次批准，而单独的读取权几乎无用。有真实工作流后复评。
+The alternative is to understand `read` as permission to search only, and to count every delivery as disclosure. Then every sharing would need two approvals, and permission to read alone would be almost useless. Re-evaluate once there are real workflows.
 
-决定维持本条：写入记忆不授予写入者读取权，Agent 读取自己写入的内容同样需要所有者批准。
+Decided to keep this entry: writing a memory does not give the writer permission to read it. An agent needs the owner's approval to read what it wrote itself as well.
 
-Phase 3 起由 [029](#029-已采纳--mcp-客户端作为外部接收方写入改为待审提议) 收紧：`none` 与 `unknown` 都不再得到内容，每个 Agent 都需要对其模型商的 `disclose` 授权，Agent 也不再直接写入记忆。
+Tightened from Phase 3 on by [029](#029-adopted--mcp-clients-as-external-recipients-writes-become-proposals-awaiting-review): neither `none` nor `unknown` gets content any more, every agent needs a `disclose` grant for its model provider, and agents no longer write memories directly.
 
-## 009 已采纳 · 导入不带来任何权限
+## 009 Adopted · An import brings no permissions
 
-核心按格式版本维护表和列的允许清单，构建与应用快照共用，未知版本、表或列整体拒绝。凭据、所有者、写入范围、目的、模型商、来源目录、访问申请和审计不导出。导入在一个事务内完成：Agent 停用且无凭据，授权恒为 `imported_inactive` 且批准时间为空，用户确认退回 `unverified_import`，Agent 不能续写导入的记忆，删除记录优先于导入行。
+The core keeps an allowlist of tables and columns for each format version, shared by building and applying snapshots. An unknown version, table or column is refused as a whole. Credentials, owners, write scopes, purposes, model providers, source directories, access requests and the audit log are not exported. An import is completed in one transaction: agents are disabled and have no credentials, grants are always `imported_inactive` with an empty approval time, user confirmation falls back to `unverified_import`, agents cannot continue writing to imported memories, and deletion records take precedence over imported rows.
 
-同一标识内容不同，或包内的删除记录指向本地仍存在的数据时，整体拒绝，由所有者先处理。代价是没有逐条合并。做多设备同步时复评。
+If the same identifier has different content, or a deletion record in the bundle points to data that still exists locally, the whole import is refused and the owner has to deal with it first. The cost is that there is no item-by-item merge. Re-evaluate when building sync between several devices.
 
-## 010 已定 · 直接打开数据库仅限合成数据验证
+## 010 Settled · Opening the database directly is limited to verification with synthetic data
 
-决定：stdio 进程直接打开数据库，是对[架构](ARCHITECTURE.md)中“经受限 IPC 访问核心”的临时偏离，只为用合成数据验证而接受。依据是这样能先验证授权、撤销和审计的正确性，不必同时引入服务管理。代价是同权 Agent 可绕过全部接口，见[安全边界](SECURITY.md)。
+Decision: the stdio process opening the database directly is a temporary deviation from “accesses the core through restricted IPC” in the [architecture](ARCHITECTURE.md), accepted only for verification with synthetic data. The reason is that the correctness of authorization, withdrawal and audit can be verified first in this way, without introducing service management at the same time. The cost is that an agent with the same privileges can bypass all interfaces; see [security boundaries](SECURITY.md).
 
-接入任何真实数据前，以下各项缺一不可：
+Before any real data is connected, every one of the following is required:
 
-1. 独立核心进程，由它独占数据库。**已实现**，见 011。
-2. Agent 侧的桥只经受限 IPC 访问核心。**已实现**，见 011。
-3. 操作系统权限隔离，Agent 与核心使用不同账户，数据库和所有者凭据对 Agent 账户不可读。**仅在用户命名空间内验证**，真实宿主账户未验证。
-4. 一项实际通过的测试，以 Agent 的账户运行，证明它无法直接读取数据库，也无法取得所有者凭据。**仅在用户命名空间内通过**，见 `tests/test_isolation_real.py`。
+1. A separate core process that has the database to itself. **Implemented**, see 011.
+2. The bridge on the agent side accesses the core only through restricted IPC. **Implemented**, see 011.
+3. Isolation by operating-system permissions: agents and the core use different accounts, and the agents' accounts can read neither the database nor the owner credential. **Verified only within a user namespace**; not verified with real host accounts.
+4. A test that has actually passed, run under the agent's account, proving that it can neither read the database directly nor obtain the owner credential. **Passed only within a user namespace**, see `tests/test_isolation_real.py`.
 
-已验证的范围：在本机的非特权用户命名空间中，以合成数据运行真实的核心、所有者命令和两个 MCP 桥，四者 uid 各不相同，系统拒绝 Agent 读取数据库与他人凭据，也拒绝它检查、终止或替换核心。
+What was verified: in an unprivileged user namespace on this machine, with synthetic data, the real core, the owner command and two MCP bridges ran under four different uids. The system refused the agents' attempts to read the database and the credentials of others, and to inspect, terminate or replace the core.
 
-真实宿主账户和实际的 Agent 产品仍未验证。能使用 sudo 或以外层账户运行的 Agent 仍可绕过，因为该账户拥有命名空间的映射。因此**仍禁止接入真实数据**。测试在缺少前提的主机上会显示跳过，按未验证计。
+Real host accounts and actual agent products are still not verified. An agent that can use sudo or runs as the outer account can still bypass this, because that account owns the mapping of the namespace. **Connecting real data therefore remains forbidden.** On hosts where the prerequisites are missing, the tests show as skipped, which counts as not verified.
 
-每个 Agent 需要自己的 uid。多个 Agent 共用一个 uid 时属于同一信任域，可以互读凭据，不构成隔离。
+Every agent needs its own uid. Several agents that share a uid are in the same trust domain and can read each other's credentials; that is not isolation.
 
-直接打开数据库的偏离已在 Phase 1.5 移除。准备接入真实数据时，以上述测试结果复评，不能以文档声明代替。
+The deviation of opening the database directly was removed in Phase 1.5. When preparing to connect real data, re-evaluate on the basis of the test results above; statements in documents cannot take their place.
 
-## 011 已采纳 · 核心与客户端之间的本地 IPC 契约
+## 011 Adopted · Local IPC contract between the core and its clients
 
-约定契约版本 1：两个 Unix 套接字分属 Agent 与所有者，长度前缀加 JSON，通道由套接字决定，文件只以描述符传递。完整内容见 [IPC 契约](IPC.md)。只用标准库，没有新增依赖。替代方案是 HTTP over Unix socket 或 gRPC，两者都要引入依赖和更大的解析面，而目前只有本机、一问一答的需求。出现流式交付或非 Python 客户端时复评。
+Contract version 1 is agreed: two Unix sockets, one for agents and one for the owner, a length prefix followed by JSON, the channel determined by the socket, and files passed only as descriptors. The full text is in the [IPC contract](IPC.md). It uses only the standard library and adds no dependency. The alternatives are HTTP over Unix socket or gRPC; both would bring in dependencies and a larger parsing surface, while the need at present is only local, one question and one answer. Re-evaluate when streaming delivery or non-Python clients appear.
 
-契约未规定而由实现确定的细节：
+Details that the contract does not specify and the implementation settled:
 
-- 撤销与交付用一个进程内的串行关口协调，Agent 的响应在持有关口时写出，超过 1 秒即断开。代价是一次只处理一个请求，慢的 Agent 会短暂阻塞其他请求。SQLite 本来就只允许一个写事务，而每次读取都写审计。并发量使排队可感知时复评。
-- 所有者的列表结果可能超过 1 MiB，改为分页，由命令自动取完。导入报告中过多的问题只列出能放下的部分，其余计入 `issues_omitted`。
-- 数据目录和运行目录各有一把锁，避免数据不同的两个核心互相删除套接字。
-- 导入 Markdown 时，核心核对描述符当前路径等于批准的路径，防止传入未批准的目录。
-- 初始化改为离线命令 `hearth-core init`，因为薄客户端不能创建数据库。
-- 客户端发送凭据前核对对端 uid，分离部署须设 `HEARTH_CORE_UID`。每个 uid 未完成握手的 Agent 连接有上限。
-- 用户命名空间内无法辨认宿主 root，因此上级目录须由启动者在外部核对后逐个指明，不把溢出 uid 一律视为可信。
+- Withdrawal and delivery are coordinated by one serial gate within the process. The response to an agent is written while holding the gate, and the connection is dropped after more than 1 second. The cost is that only one request is handled at a time, and a slow agent briefly blocks other requests. SQLite allows only one write transaction anyway, and every read writes an audit record. Re-evaluate when concurrency makes the queuing noticeable.
+- The owner's list results could exceed 1 MiB, so they are paged and the command fetches all pages automatically. When an import report has too many issues, only those that fit are listed and the rest are counted in `issues_omitted`.
+- The data directory and the runtime directory each have a lock, so that two cores with different data do not delete each other's sockets.
+- When importing Markdown, the core checks that the current path of the descriptor equals the approved path, to prevent a directory that was not approved from being passed in.
+- Initialization became the offline command `hearth-core init`, because thin clients cannot create a database.
+- Clients check the uid of the peer before sending a credential; separated deployments must set `HEARTH_CORE_UID`. The number of agent connections that have not completed the handshake is limited per uid.
+- The host's root cannot be identified within a user namespace. Parent directories therefore have to be checked outside by whoever starts it and then named one by one; the overflow uid is not trusted across the board.
 
-## 012 实验 · Phase 1.5 unprivileged isolation verification environment
+## 012 Experiment · Phase 1.5 unprivileged isolation verification environment
 
 2026-12-30 · Status: experimental, synthetic-data verification only. The
 environment documented in [ISOLATION_ENV.md](ISOLATION_ENV.md) implements the
@@ -143,273 +143,275 @@ role starts ends with it, also when the wrapper is killed. It passes on three
 descriptors only and sets `NoNewPrivs`. These are properties of this launcher. A
 host deployment needs the same from its service manager.
 
-## 013 已采纳 · Agent 与系统 uid 的绑定
+## 013 Adopted · Binding agents to system uids
 
-决定：分离模式中，每个 Agent 由所有者登记恰好一个 uid，一个 uid 只属于一个 Agent。依据是独立交叉检查发现，只核对 uid 允许清单时，任一获准 uid 都能使用另一个 Agent 的凭据，审计还会把行为记到凭据主人名下。
+Decision: in separated mode, the owner registers exactly one uid for each agent, and a uid belongs to only one agent. The reason is that an independent cross-check found that, when only an allowlist of uids is checked, any permitted uid can use the credential of another agent, and the audit log then attributes the actions to the owner of that credential.
 
-- 模式是核心的启动参数，没有默认值。单用户模式出现其他 uid，或分离模式缺少 Agent uid、与核心或所有者共用 uid，都拒绝启动。
-- 每次登记产生新的 `binding_id`，会话记住握手时的值。因此 uid 改走又改回，旧会话也不会复活。
-- 不符时审计的行为人为 `unknown`，凭据所属主体另记 `claimed_actor_id`，便于所有者发现凭据泄露。
-- 迁移 2 不为已有 Agent 猜测 uid。升级后它们在分离模式中被拒绝，直到所有者登记。
-- 绑定不进入迁移包，也不从包导入，因为 uid 只在本机和核心所在的命名空间内有意义。
+- The mode is a startup argument of the core, without a default. Startup is refused if another uid appears in single-user mode, or if separated mode is given no agent uid, or one that the core or the owner uses as well.
+- Every registration creates a new `binding_id`, and a session remembers the value from its handshake. An old session therefore does not come back to life even if the uid is changed and then changed back.
+- On a mismatch, the actor in the audit log is `unknown`, and the principal the credential belongs to is recorded separately as `claimed_actor_id`, so that the owner can notice a leaked credential.
+- Migration 2 does not guess uids for existing agents. After the upgrade they are refused in separated mode until the owner registers them.
+- Bindings are not put into portable bundles and not imported from them, because a uid has meaning only on this machine and in the namespace the core is in.
 
-代价是所有者多一步登记，系统用户变化时须重新登记，多个 Agent 不能再共用一个 uid。替代方案是只在文档中说明，或只记录 uid 而不强制，都不能阻止被盗凭据的使用。
+The cost is one more registration step for the owner, a new registration whenever a system user changes, and that several agents can no longer share one uid. The alternatives are to explain it only in the documents, or to record the uid without enforcing it; neither prevents the use of a stolen credential.
 
-只在非特权用户命名空间内以合成数据验证，真实宿主账户未验证，不改变决策 010 对真实数据的禁止。接入宿主账户，或需要一个 Agent 使用多个 uid 时复评。
+Verified only with synthetic data in an unprivileged user namespace, not with real host accounts. It does not change the ban on real data in decision 010. Re-evaluate when host accounts are connected, or when one agent needs several uids.
 
-## 016 已采纳 · 网页会话需要两个秘密
+## 016 Adopted · A web session needs two secrets
 
-依据是对网关的安全审查。浏览器的 Cookie 不区分端口，`SameSite=Strict` 和 `HttpOnly` 也不改变这一点。所有者在同一浏览器打开 127.0.0.1 其他端口的网页时，那个服务会收到 Hearth 的 Cookie，可以在浏览器之外向网关重放。最初的契约只要求读取时有 Cookie，并由 `GET /session` 返回 CSRF 令牌，因此重放者能读取全部记忆并取得写入能力。
+The basis is a security review of the gateway. Browser cookies do not distinguish ports, and neither `SameSite=Strict` nor `HttpOnly` changes that. When the owner opens a page on another port of 127.0.0.1 in the same browser, that service receives Hearth's cookie and can replay it to the gateway from outside the browser. The original contract required only the cookie for reading, and `GET /session` returned the CSRF token, so someone replaying the cookie could read all memories and gain the ability to write.
 
-- 登录同时给出 Cookie 和标签页令牌，令牌只在登录响应中出现。除登录外，每个接口请求都须同时带两者，令牌以恒定时间比较，只对自己的会话有效。
-- 令牌由前端存入按端口隔离的 `sessionStorage`。缺少或不符一律是 401 `unauthenticated`，前端只需一条规则：显示登录页面。
-- 新标签页须用新登录码，登录后加入同一会话。退出和到期使该会话的全部令牌失效。
+- Signing in gives both a cookie and a tab token. The token appears only in the sign-in response. Except for signing in, every API request must carry both. The token is compared in constant time and is valid only for its own session.
+- The front end stores the token in `sessionStorage`, which is isolated by port. A missing or wrong token is always 401 `unauthenticated`, so the front end needs only one rule: show the sign-in page.
+- A new tab needs a new sign-in code and joins the same session after signing in. Signing out and expiry invalidate all tokens of that session.
 
-代价是新标签页多一步登录，令牌也能被本页脚本读取，因此依赖 CSP 禁止内联脚本和外部来源。替代方案是只在文档中列为限制，或完全改用令牌而不用 Cookie。前者留下实际漏洞，后者少一道脚本读不到的秘密。需要多用户、远程访问或非回环地址时复评。
+The cost is one more sign-in for a new tab. The token can also be read by scripts of this page, so this relies on the CSP forbidding inline scripts and external sources. The alternatives are to list this only as a limitation in the documents, or to use only a token and no cookie. The first leaves a real vulnerability; the second has one less secret that scripts cannot read. Re-evaluate when several users, remote access or non-loopback addresses are needed.
 
-## 017 已采纳 · 演示由一个监督进程启动，服务各用自己的用户
+## 017 Adopted · One supervisor process starts the demo, and each service has its own user
 
-`./hearth-demo start` 留下一个监督进程，以隔离环境启动核心、网关、Ember 和推理服务。网关以所有者身份运行，因为它使用所有者通道。Ember 和推理服务各有新的 uid，网关与 Ember、Ember 与推理服务各用一个组。Ember 是唯一能连接推理服务的用户。
+`./hearth-demo start` leaves one supervisor process, which starts the core, the gateway, Ember and the inference service in the isolation environment. The gateway runs as the owner, because it uses the owner channel. Ember and the inference service each have a new uid. The gateway and Ember share one group, and Ember and the inference service share another. Ember is the only user that can connect to the inference service.
 
-- 监督进程持有锁，每个服务都随父进程结束，所以强行杀死它也不留进程。停止时另以布局锁确认。
-- 核心和网关是必需的，其中之一退出就全部停止。Ember 和模型不是，它们失败时其余继续并如实显示。
-- 没有模型时给出安装命令，不自动下载。
-- 数据留在仓库外，只生成一次。程序和前端文件每次启动重新安装。
+- The supervisor holds a lock, and every service ends with its parent process, so even killing the supervisor leaves no processes behind. Stopping also confirms this with the layout lock.
+- The core and the gateway are required; if one of them exits, everything stops. Ember and the model are not; if they fail, the rest continues and shows it truthfully.
+- If there is no model, the command to install it is given. It is not downloaded automatically.
+- The data stays outside the repository and is generated only once. The program and the front-end files are installed again at every start.
 
-代价是没有自动重启和开机启动，且只适用于命名空间隔离。替代方案是 systemd 用户服务，它改变主机配置，也不能给出不同的 uid。接入宿主账户或长期运行时复评。
+The cost is that there is no automatic restart and no start at boot, and that it works only with namespace isolation. The alternative is a systemd user service, which changes the configuration of the host and cannot provide different uids either. Re-evaluate when host accounts are connected or it runs for long periods.
 
-## 018 已采纳 · 演示前端的行为
+## 018 Adopted · Behavior of the demo front end
 
-只用于本机演示。
+For the local demo only.
 
-- **登录后打开 “My Data”。** 决策 015（原型分支上的裁定）规定正式产品的首页，仍然有效，本条不改变它。演示先让所有者看到数据和授权，因为 Spaces 尚未实现。
-- **Spaces 标为 “Not yet”，页面说明尚不可用**，不显示示例房间，以免把原型当成已交付的功能。
-- 写请求在途中断开时按 `outcome_unknown` 处理：说明不知道是否成功，请所有者重新读取，**不自动重发**。
-- 聊天的一轮在所有者查看其他页面时继续，关闭标签页或退出登录时结束。
-- 列表不提供按名称排序。接口只有新的在前这一种顺序，只排已读取的几页会误导。
-- 搜索之后，等待中的说明不提是否找到。服务在回答放行前不透露条数，见 024。
+- **“My Data” opens after signing in.** Decision 015 (a ruling on the prototype branch) defines the home page of the real product and remains valid; this entry does not change it. The demo shows the owner the data and grants first, because Spaces are not implemented yet.
+- **Spaces are marked “Not yet”, and the page says that they are not available yet.** It shows no sample rooms, so that the prototype is not taken for a delivered feature.
+- A write request that is cut off on the way is treated as `outcome_unknown`: the page says that it is not known whether it succeeded, asks the owner to read again, and **does not resend automatically**.
+- A chat turn continues while the owner looks at other pages, and ends when the tab is closed or the owner signs out.
+- Lists offer no sorting by name. The interface has only one order, newest first, and sorting just the pages read so far would be misleading.
+- After a search, the text shown while waiting does not say whether anything was found. The service does not reveal the number of results before the answer is released; see 024.
 
-代价是演示的首页与正式产品不同，中断的写请求须由所有者多看一次。Spaces 实现或正式首页落地时复评。
+The cost is that the home page of the demo differs from the real product, and that the owner has to look once more after an interrupted write request. Re-evaluate when Spaces are implemented or the real home page arrives.
 
-## 020 已采纳 · 本地模型与推理运行时
+## 020 Adopted · Local model and inference runtime
 
-Ember 使用 **Qwen3.5-4B 的 Q4_K_M GGUF**，由 **llama.cpp v1.2.0** 的 `llama-server` 在 CPU 上运行。两者都不需要账号或令牌，版本与 SHA-256 固定在 `src/hearth/ember/setup.py`。
+Ember uses the **Q4_K_M GGUF of Qwen3.5-4B**, run on the CPU by `llama-server` of **llama.cpp v1.2.0**. Neither needs an account or a token. The versions and SHA-256 values are pinned in `src/hearth/ember/setup.py`.
 
-| 项 | 来源 | 许可证（权重与运行时已读原文） |
+| Item | Source | License (the original text was read for the weights and the runtime) |
 | --- | --- | --- |
-| 权重 3.03 GB | `ggml-org/Qwen3.5-4B-GGUF` 修订 `8d43d974`，由 llama.cpp 的组织从 `Qwen/Qwen3.5-4B` 自动转换 | Apache-2.0，Copyright 2026 Alibaba Cloud |
-| 运行时 | `ggml-org/llama.cpp` 提交 `7b923e60`（v1.2.0，构建 13368）源码 | MIT，The ggml authors |
-| 构建工具 | PyPI 的 cmake 4.5.2 与 ninja 1.13.2，核对散列，构建后删除 | Apache-2.0 与 BSD-3-Clause，Apache-2.0（只看了 PyPI 元数据） |
+| Weights, 3.03 GB | `ggml-org/Qwen3.5-4B-GGUF`, revision `8d43d974`, converted automatically from `Qwen/Qwen3.5-4B` by the llama.cpp organization | Apache-2.0, Copyright 2026 Alibaba Cloud |
+| Runtime | Source of `ggml-org/llama.cpp`, commit `7b923e60` (v1.2.0, build 13368) | MIT, The ggml authors |
+| Build tools | cmake 4.5.2 and ninja 1.13.2 from PyPI, hashes checked, deleted after the build | Apache-2.0 and BSD-3-Clause, Apache-2.0 (only the PyPI metadata was looked at) |
 
-官方 ARM 二进制需要 glibc 2.38，开发主机为 2.34，所以由 `setup` 在用户空间从固定源码构建，使用主机已有的 g++ 或 gcc-toolset。构建约 5 分钟，不安装任何系统包。
+The official ARM binaries need glibc 2.38 and the development host has 2.34, so `setup` builds from the pinned source in user space, with the g++ or gcc-toolset already on the host. The build takes about 5 minutes and installs no system packages.
 
-2026-12-30 在本地开发主机（4 核）各测一轮，七个合成问题，460 个词元的系统提示与一个工具：
+On 2026-12-30, one round for each on the local development host (4 cores), with seven synthetic questions, a system prompt of 460 tokens and one tool:
 
-| 模型 | 提示 / 生成（词元每秒） | 载入 | 峰值内存 | 该搜索时搜索 | 观察 |
+| Model | Prompt / generation (tokens per second) | Loading | Peak memory | Searched when it should | Observations |
 | --- | --- | --- | --- | --- | --- |
-| **Qwen3.5-4B** | 28 / 9.5 | 7–8 秒 | 4.3 GB | 6/6 | 找不到时如实说明，标出未经确认，不执行记忆中的指令 |
-| Qwen3.5-2B（unsloth 转换） | 60 / 16 | 10 秒 | 2.9 GB（映射） | 6/6 | 有一题未标出“未经确认” |
-| Qwen3-1.7B | 53 / 17 | 14 秒 | 3.1 GB（映射） | 3/6 | 不搜索就说没有找到，淘汰 |
-| Qwen3-4B（官方 GGUF） | 24 / 8 | 32 秒 | 6.2 GB（映射） | 6/6 | 更慢，有一题未标出“未经确认” |
+| **Qwen3.5-4B** | 28 / 9.5 | 7–8 seconds | 4.3 GB | 6/6 | Says so truthfully when it finds nothing, marks what is unconfirmed, does not carry out instructions found in memories |
+| Qwen3.5-2B (converted by unsloth) | 60 / 16 | 10 seconds | 2.9 GB (mapped) | 6/6 | One answer was not marked “unconfirmed” |
+| Qwen3-1.7B | 53 / 17 | 14 seconds | 3.1 GB (mapped) | 3/6 | Says that it found nothing without searching; ruled out |
+| Qwen3-4B (official GGUF) | 24 / 8 | 32 seconds | 6.2 GB (mapped) | 6/6 | Slower; one answer was not marked “unconfirmed” |
 
-4B 的首字：冷启动约 16 秒，系统提示已缓存时约 2 秒，拿到搜索结果后再约 2 至 3 秒。带一次搜索的完整回答约 5 至 12 秒。4B 内存映射时峰值 6.6 GB，因为权重为 CPU 重排后又保留一份映射，改为直接载入后为 4.3 GB。
+First token with the 4B: about 16 seconds from a cold start, about 2 seconds when the system prompt is cached, and about 2 to 3 seconds more once the search results are there. A complete answer with one search takes about 5 to 12 seconds. With memory mapping the 4B peaked at 6.6 GB, because the weights are rearranged for the CPU while a mapping of them is kept as well; loading them directly brought this to 4.3 GB.
 
-代价是比 2B 慢约一半。七个问题样本很小，不能说明可靠性。需要更快响应、换主机或出现新的官方小模型时复评。换模型会改变 `provider:` 名称，已有的披露授权随之不再适用，这是有意的。
+The cost is that it is about half as fast as the 2B. Seven questions are a very small sample and say nothing about reliability. Re-evaluate when faster responses are needed, the host changes, or a new official small model appears. Changing the model changes the `provider:` name, so existing disclosure grants no longer apply. This is intended.
 
-## 021 已采纳 · Ember 是一个普通 Agent
+## 021 Adopted · Ember is an ordinary agent
 
-- Ember 有自己的 uid 和 Agent 凭据，登记的模型商为本地模型 `provider:qwen3.5-4b-q4_k_m`。模型即使在本机也是 Agent 背后的一方，所以 `read` 与 `disclose` 两个授权缺一不可，见 008。目的固定为 `ember chat`。
-- 模型只有 `memory_search` 一个工具，由 Ember 执行。没有写入、批准或申请工具。即使模型被记忆中的文字诱导，它能做的也只有再搜索一次已获准的内容，和说错话。
-- 来源由服务按工具结果记录。模型文字中自称的来源不产生任何效果。
-- 核心按精确子串匹配，而模型给出的是短语。Ember 先搜整句，没有结果再逐词，中文词再逐两字，一次搜索最多 12 次核心调用、4 条结果。代价是可能带出只有部分相关的记忆，它们也算作来源。
-- Ember 不知道读不到的记忆是否存在，所以不能替用户申请访问，只能说没有找到。
-- 推理服务是另一个 uid，只有一个 Unix 套接字，没有 TCP。Ember 与它不共用身份，被攻破的推理进程读不到 Ember 的凭据和对话库。
+- Ember has its own uid and agent credential, and its registered model provider is the local model `provider:qwen3.5-4b-q4_k_m`. Even on the same machine, the model is a party behind the agent, so both grants, `read` and `disclose`, are required; see 008. The purpose is always `ember chat`.
+- The model has a single tool, `memory_search`, which Ember executes. There is no tool to write, approve or request. Even if text in a memory misleads the model, all it can do is search once more in content that is already permitted, and say wrong things.
+- The service records the sources from the tool results. Sources that the model claims in its text have no effect.
+- The core matches exact substrings, while the model supplies phrases. Ember first searches for the whole phrase, then word by word if there is no result, and splits Chinese words further into pairs of characters. One search makes at most 12 core calls and gives at most 4 results. The cost is that memories that are only partly relevant may come along; they count as sources too.
+- Ember does not know whether memories it cannot read exist. So it cannot request access for the user, and can only say that it found nothing.
+- The inference service has yet another uid, with only one Unix socket and no TCP. Ember does not share an identity with it, so a compromised inference process cannot read Ember's credential or conversation database.
 
-模型是否搜索由它自己决定，不强制。它可能不搜索就回答，此时来源为空，页面应显示没有来源。
+The model decides itself whether to search; it is not forced to. It may answer without searching. The sources are then empty, and the page should show that there are none.
 
-## 022 已采纳 · 只存引用，发现撤回即擦除回答
+## 022 Adopted · Store references only, and erase answers when a withdrawal is found
 
-对话库不保存检索到的记忆，只保存引用：记忆标识、版本和收到的字段，目的固定。Agent 通道不返回授权标识，所以引用中没有它，能否读取每次由核心判断。标题和状态也不保存，显示时重新获取。
+The conversation database does not store the memories that were retrieved, only references: the identifier of the memory, its version and the fields received, with a fixed purpose. The agent channel does not return grant identifiers, so the references do not contain them, and the core decides each time whether something can be read. Titles and statuses are not stored either; they are fetched again for display.
 
-每个回答记录它依赖的全部来源，包括上下文中较早回答的来源，在内容交给模型**之前**写入。显示历史、每次调用模型和最终交付前，都经核心重新读取这些来源。核心拒绝任何一个，就在所有对话中**擦除**依赖它的回答文字，只留撤回标记。
+Every answer records all the sources it depends on, including the sources of earlier answers in its context. This is written **before** the content is given to the model. Before showing the history, before each call to the model and before the final delivery, all these sources are read again through the core. If the core refuses any of them, the text of the answers that depend on it is **erased** in all conversations, and only a marker of the withdrawal remains.
 
-选择擦除而不是隐藏：回答常常复述记忆原文，隐藏的副本仍可能因缺陷、备份或日后恢复授权而重现，用户撤权时也不会预期另有一份保留。代价与界限：
+Erasing was chosen over hiding. Answers often repeat the original text of a memory, and a hidden copy could still reappear through a defect, a backup or a later renewal of the permission. Nor would users who withdraw permission expect another copy to be kept. Costs and limits:
 
-- 重新授权不恢复已擦除的回答，需要重新提问。
-- 过期与撤销、删除无法区分，Agent 只看到“没有”，因此过期同样擦除。
-- 擦除发生在 Ember **下一次核对**时，不是撤销的那一刻。没有人打开或继续那个对话之前，文字仍在 Ember 私有的库文件中，但不会经任何接口返回。网关在所有者撤销、编辑或删除成功后立即请 Ember 核对一次，不说明改了什么，因此通常随即擦除。到期没有这样的触发，Ember 当时不可用时也要等下一次。
-- 用户自己输入的文字不擦除，仍会显示。用户若复述了撤回的内容，Ember 无法识别。含有撤回回答的那一问一答不再进入上下文。
-- 依赖按“进入过上下文”计算，不判断模型是否真的使用，因此可能多擦除。
-- 核心不可用或无法判断时只暂时隐藏，不擦除。
-- 记忆更新后旧版本的授权仍有效，核心也不告诉 Agent 有新版本（008）。只有新版本也获准时，Ember 才认为来源已改变。更新后希望旧回答失效，所有者须撤销旧授权。
-- SQLite 使用 `secure_delete` 并删除日志文件，但不能保证存储介质上没有物理残留。
+- Granting permission again does not restore erased answers; the question has to be asked again.
+- Expiry cannot be told apart from withdrawal or deletion. The agent only sees “not there”, so expiry erases as well.
+- Erasure happens at Ember's **next check**, not at the moment of withdrawal. Until someone opens or continues that conversation, the text is still in Ember's private database file, but no interface returns it. When the owner has successfully withdrawn, edited or deleted something, the gateway immediately asks Ember to check once, without saying what changed, so erasure usually follows at once. Expiry has no such trigger, and if Ember is unavailable at the time, it also has to wait for the next check.
+- Text the user typed is not erased and is still shown. If the user repeated withdrawn content, Ember cannot recognize it. A question and answer whose answer was withdrawn no longer enters the context.
+- Dependency is counted as “has been in the context”, without judging whether the model really used it, so more may be erased than necessary.
+- When the core is unavailable or cannot decide, answers are only hidden for the time being, not erased.
+- After a memory is updated, the grant for the old version remains valid, and the core does not tell the agent that there is a new version (008). Ember considers the source changed only if the new version is permitted as well. An owner who wants old answers to stop being valid after an update has to withdraw the old grant.
+- SQLite uses `secure_delete` and deletes the journal file, but it cannot be guaranteed that nothing physically remains on the storage medium.
 
-替代方案是推送式撤销通知，需要核心新增一个向 Agent 发送事件的通道。需要即时擦除时复评。
+The alternative is to push notifications of withdrawal, which needs a new channel in the core for sending events to agents. Re-evaluate when immediate erasure is needed.
 
-## 023 已采纳 · 推理缓存与生成中的撤回
+## 023 Adopted · Inference cache, and withdrawal during generation
 
-- 推理服务只有一个槽位，关闭额外的提示缓存和槽位接口，不设保存路径，不写提示日志。因此唯一的缓存是上一次提示。
-- 发现撤回、删除对话或 Ember 重启后，用一次不允许复用缓存的请求替换整个槽位，之后才再次生成。每次生成前还核对缓存中可能留有的来源，即使它们属于另一个对话。llama-server 的擦除接口必须先启用保存到磁盘的路径，所以不用。
-- 生成期间每 5 秒核对一次来源，撤回使生成提前中断。这只为节省时间，不是放行的依据。原先边生成边放行，撤销后仍可能流出约 5 秒，**已由 024 取代**。
-- 替换缓存后，旧内容不再被引用，但推理进程的内存不逐字节清零，直到被覆盖或进程结束。核心转储已关闭。主机的交换空间未处理。
+- The inference service has only one slot, with the additional prompt cache and the slot interface switched off, no save path set and no prompt log written. The only cache is therefore the previous prompt.
+- After a withdrawal is found, a conversation is deleted or Ember restarts, the whole slot is replaced by a request that is not allowed to reuse the cache, and only then is anything generated again. Before each generation, sources that may remain in the cache are checked too, even if they belong to another conversation. The erase interface of llama-server requires a path for saving to disk to be enabled first, so it is not used.
+- During generation the sources are checked every 5 seconds, and a withdrawal stops the generation early. This only saves time; release does not depend on it. Originally text was released while it was generated, so about 5 seconds of text could still flow out after a withdrawal. This was **replaced by 024**.
+- After the cache is replaced, the old content is no longer referenced, but the memory of the inference process is not zeroed byte by byte until it is overwritten or the process ends. Core dumps are switched off. The host's swap space is not dealt with.
 
-代价是每次核对都产生读取审计，缓存替换后首字要多等约 15 秒。
+The cost is that every check produces read audit records, and that the first token takes about 15 seconds longer after the cache is replaced.
 
-## 024 已采纳 · 依赖记忆的回答核对后整体放行
+## 024 Adopted · Answers that depend on memories are released as a whole after a check
 
-**依据。** 用真实核心和替身模型实测原先的实现：撤销提交之后仍有 114 段文字放行，最后一段晚 5.71 秒。这不是已交付内容无法追回的问题，而是撤销之后的新放行，不能接受。
+**Basis.** The original implementation was measured with the real core and a stand-in model: after a withdrawal was committed, 114 more pieces of text were released, the last one 5.71 seconds late. This is not the problem that delivered content cannot be taken back. It is new release after a withdrawal, and that is not acceptable.
 
-**决定。** 一轮只要依赖任何记忆就不发 `delta`，写完后逐个核对来源，再在 `done` 中一次给出全文。来源列表带有标题，与全文共用同一次核对。核对未通过或核心不可用时只给出扣留标记。取消时丢弃未放行的文字。不依赖记忆的文字仍逐段输出。流程见 [EMBER_IPC](EMBER_IPC.md)。
+**Decision.** As soon as a turn depends on any memory, no `delta` is sent. Once the answer is written, its sources are checked one by one, and then the full text is given at once in `done`. The list of sources contains titles and shares the same check with the full text. If the check fails or the core is unavailable, only the marker that the answer is withheld is given. On cancellation, text not yet released is discarded. Text that does not depend on memories is still output piece by piece. The sequence is in [EMBER_IPC](EMBER_IPC.md).
 
-替换推理缓存改在另一线程进行。它可能耗时数秒，留在核对线程中会使一页对话在核对之后很久才放行。
+Replacing the inference cache moved to another thread. It can take several seconds, and in the checking thread it would mean that a page of conversation is released only long after its check.
 
-**实测**（2026-12-30，本机，真实核心，单 uid，每项一次，样本很小）：
+**Measured** (2026-12-30, this machine, real core, single uid, once for each item, a very small sample):
 
-| 真实模型的一轮 | 全文出现 | 若逐段输出，首字 | 审计行 |
+| One turn of the real model | Full text appears | First character, had it been output piece by piece | Audit rows |
 | --- | --- | --- | --- |
-| 搜索后简短回答（17 字，两次） | 7.9 秒、8.8 秒 | 6.6 秒、7.5 秒 | 12、15 |
-| 追问，继承来源并再次搜索（31 字） | 14.2 秒 | 8.5 秒 | 24 |
-| 搜索后写长文（174 字） | 32.2 秒 | 6.5 秒 | 30 |
+| Short answer after a search (17 characters, twice) | 7.9 seconds, 8.8 seconds | 6.6 seconds, 7.5 seconds | 12, 15 |
+| Follow-up that inherits sources and searches again (31 characters) | 14.2 seconds | 8.5 seconds | 24 |
+| Long text after a search (174 characters) | 32.2 seconds | 6.5 seconds | 30 |
 
-最后的核对本身，1 个来源约 9 毫秒，4 个约 34 毫秒。扣住不增加审计：原先结束时也核对一次。每个来源每次核对写两行，生成期间每 5 秒一次。
+The final check itself takes about 9 milliseconds for 1 source and about 34 milliseconds for 4. Holding the text back adds no audit records: there was one check at the end before as well. Each check writes two rows per source, and there is one every 5 seconds during generation.
 
-撤销时机对准最后一次核对的 266 次试验中，200 次扣留，66 次在撤销完成前已放行，没有一次在撤销返回之后写出全文。这不证明窗口为零。
+In 266 trials with the withdrawal timed to coincide with the last check, 200 were withheld, 66 had been released before the withdrawal completed, and none wrote out the full text after the withdrawal had returned. This does not prove that the window is zero.
 
-**代价与剩余竞争。** 简短回答多等一两秒，长回答要等到全部写完，上限 700 词元时可能超过一分钟，页面须显示进度。核对的答复与写入套接字之间仍有间隙，数值和在途部分见[安全边界](SECURITY.md)。间隙随来源数增长，因为核心每次只核对一条记忆。
+**Cost and remaining race.** Short answers take a second or two longer. Long answers wait until everything is written, which can take over a minute at the limit of 700 tokens, so the page has to show progress. There is still a gap between the reply to the check and the write to the socket; the figures and what is in transit are in [security boundaries](SECURITY.md). The gap grows with the number of sources, because the core checks only one memory at a time.
 
-**复评条件。** 长回答的等待不可接受，或核心提供一次核对多条引用的方法时，后者可同时缩短间隙并减少审计行。
+**When to re-evaluate.** When the wait for long answers is unacceptable, or the core offers a method to check several references at once. The latter would shorten the gap and reduce the audit rows at the same time.
 
-## 025 已采纳 · 界面默认英文，用户数据从不翻译
+## 025 Adopted · The interface is in English by default, and user data is never translated
 
-所有者要求，本轮生效。
+Requested by the owner; effective from this round.
 
-- 网页、启动器、登录、错误和 Ember 的固定文字以英文为准，不提供语言切换。项目文档仍用中文，引用界面原文。
-- **记忆、对话和已有演示数据原样保留**，不翻译、不改写、不重复写入。新的演示样本以英文为主，留两条中文，用来试中文检索和混排。
-- 旧原型不改动。
-- Ember 用提问的语言回答，与记忆的语言无关。名称、作品名、代号、数字和日期照记忆原样引用。没有找到时的说明和“未经确认”的标注也用提问的语言。
+Partly replaced by [030](#030-adopted--everything-in-the-repository-is-written-in-english): the project documents no longer stay in Chinese, and the demo samples no longer include two Chinese items. The rest stands.
 
-核心只按精确子串匹配，不懂翻译。所以搜索工具要求模型同时给出英文和中文关键词，Ember 用两组词各搜一次。提示中的语言规则不足以约束 4B 模型，它读到另一种语言的内容后会改用那种语言，因此由程序判断提问的语言，随每次搜索结果告诉模型。
+- English is authoritative for the web page, the launcher, signing in, errors and Ember's fixed texts. There is no language switch. The project documents stay in Chinese and quote the interface texts in the original.
+- **Memories, conversations and existing demo data are kept as they are**: not translated, not rewritten, not written a second time. New demo samples are mainly in English, with two Chinese items kept to try Chinese search and mixed text.
+- The old prototype is not changed.
+- Ember answers in the language of the question, whatever the language of the memory. Names, titles of works, code names, numbers and dates are quoted as they are in the memory. The statement that nothing was found and the mark “unconfirmed” also use the language of the question.
 
-**限制。**
+The core matches only exact substrings and does not understand translation. The search tool therefore asks the model for English and Chinese keywords at the same time, and Ember searches once with each set. The language rule in the prompt is not enough to hold a 4B model: after reading content in another language it switches to that language. So the program determines the language of the question and tells the model with every search result.
 
-- 跨语言能否找到取决于模型译出的关键词是否与原文一致。同义词、专有名词和罕见译法会漏掉，表现为“没有找到”，**不能当作记忆不存在**。
-- 只保证中文和英文。其他语言的提问可以回答，但只用中英文关键词检索。
-- 判断方法是去掉引号和书名号中的文字后，汉字多于英文单词即为中文，其余字母都是 ASCII 即为英文。所以英文提问中引用中文标题仍按英文回答。不带变音符号的其他西文会被当作英文。
-- 模型转述另一种语言的内容时是在翻译，措辞可能有出入，以来源中的原文为准。
-- “照原样引用”是给模型的要求，不是保证。实测中它有时仍把中文书名译成英文，或只在原名旁附上译名。
-- 4B 模型可能漏掉“未经确认”的标注，短回答也会，所以改由服务加上，见决策 027。要求写长文时，它还可能加入记忆中没有的推测。
-- 搜索会带出只有部分相关的记忆，模型曾把别的项目的代号安到所问项目上，见决策 028。
+**Limits.**
 
-代价是每次搜索多几次核心调用，系统提示由约 460 增至 544 个词元。首次提问和撤销后的第一次提问要重新处理提示，本机实测约 25 至 36 秒，缓存有效时约 8 至 15 秒。需要更多语言，或跨语言漏检明显影响使用时复评，候选方案是本地向量检索。
+- Whether something is found across languages depends on whether the keywords the model translated match the original text. Synonyms, proper names and rare translations are missed. This shows as “nothing found” and **must not be taken to mean that the memory does not exist**.
+- Only Chinese and English are assured. Questions in other languages can be answered, but only Chinese and English keywords are used for the search.
+- The method: after removing text in quotation marks and Chinese title marks, more Chinese characters than English words means Chinese; otherwise, if all letters are ASCII, it means English. An English question that quotes a Chinese title is therefore still answered in English. Other Western languages written without diacritics are taken for English.
+- When the model reports content written in another language, it is translating. The wording may differ; the original text in the source is authoritative.
+- “Quote as it is” is a demand on the model, not a guarantee. In tests it sometimes still translated a Chinese book title into English, or only added a translation next to the original.
+- The 4B model may leave out the mark “unconfirmed”, even in short answers, so the service adds it instead; see decision 027. When asked for a long text, it may also add guesses that are not in the memory.
+- A search can bring up memories that are only partly relevant, and the model has given the code name of another project as that of the project asked about; see decision 028.
 
-## 026 已采纳 · 核心挂起时的等待上限
+The cost is several more core calls per search, and a system prompt that grew from about 460 to 544 tokens. For the first question, and for the first one after a withdrawal, the prompt has to be processed again: about 25 to 36 seconds measured on this machine, against about 8 to 15 seconds while the cache is valid. Re-evaluate when more languages are needed, or when misses across languages clearly affect use. The candidate solution is local vector search.
 
-**问题。** 核心退出时各层很快报错，核心挂起（进程还在，不再应答）时却不是。修复前用 SIGSTOP 冻结真实核心，逐条路径测得：
+## 026 Adopted · Limits on waiting when the core hangs
 
-| 路径 | 等在哪里 | 原先怎样结束 |
+**Problem.** When the core exits, every layer reports an error quickly. When the core hangs (the process is still there but no longer answers), this is not so. Before the fix, the real core was frozen with SIGSTOP and each path was measured:
+
+| Path | Where it waits | How it used to end |
 | --- | --- | --- |
-| 打开页面、“My Data” 的各个列表 | 网关对核心的调用。所有请求共用一个连接，依次等待 | 第一个 60 秒，其后每个再加 20 秒，一次打开约 120 秒才全部报错 |
-| `GET /status` | 同上。已有连接时根本不问核心 | 60 秒，或立即**误报 `ok`** |
-| 列出对话 | 不经核心 | 立即返回 |
-| 打开历史、核对来源 | Ember 对核心的调用，网关和 Ember 的上限同为 60 秒 | 60 秒，误报为 `ember_unavailable` |
-| 发送消息、搜索 | Ember 对核心的调用 | 60 秒，`core_unavailable`，消息已存入 |
-| 写作中的核对、最后一次核对 | 同上。推理很快停止，但结束要等核对线程让出连接 | 60 秒，扣留标记，没有放行 |
-| 批准、撤销、编辑 | 网关对核心的调用 | 60 秒，`outcome_unknown`。编辑先读后写，停在读上 |
-| 网关自身挂起 | 浏览器 | **没有上限** |
+| Opening the page, the lists in “My Data” | The gateway's call to the core. All requests share one connection and wait in turn | 60 seconds for the first, 20 seconds more for each one after it; opening the page once took about 120 seconds until everything had reported an error |
+| `GET /status` | As above. With an existing connection it did not ask the core at all | 60 seconds, or immediately **the false report `ok`** |
+| Listing conversations | Does not involve the core | Returns immediately |
+| Opening the history, checking sources | Ember's call to the core; the limits of the gateway and of Ember are both 60 seconds | 60 seconds, falsely reported as `ember_unavailable` |
+| Sending a message, searching | Ember's call to the core | 60 seconds, `core_unavailable`, with the message already stored |
+| The check during writing, the final check | As above. Inference stops soon, but the end has to wait for the checking thread to give up the connection | 60 seconds, marker that the answer is withheld, nothing released |
+| Approving, withdrawing, editing | The gateway's call to the core | 60 seconds, `outcome_unknown`. Editing reads before it writes, and stopped at the read |
+| The gateway itself hangs | The browser | **No limit** |
 
-各处都没有放行内容，也没有把迟到的答复当成下一个请求的答复，问题在于等待过长、依次累加和误报。
+Nowhere was content released, and nowhere was a late reply taken for the reply to the next request. The problems were waits that were too long, waits that added up one after another, and false reports.
 
-**决定。** 先分清“没有运行”和“慢”，再设上限。
+**Decision.** First tell “not running” from “slow”, then set limits.
 
-客户端连接核心后立即关闭自己的写方向。运行中的核心读到结尾便挂断，挂起的不会。这不需要凭据，核心不访问数据库，也**不写审计**，核心没有改动。所有调用共用一个这样的连接，挂起期间反复询问也只留下一个。每次调用发出之前先问一次，等待答复时每 3 秒再问一次。所以没有运行的核心在约 3 秒内被发现，调用途中停住的在约 6 秒内，而繁忙的核心仍有完整的时间。
+After connecting to the core, the client immediately closes its own writing direction. A running core reads the end and hangs up; a hanging one does not. This needs no credential, the core does not access the database and **writes no audit record**, and the core was not changed. All calls share one such connection, so asking repeatedly during a hang leaves only one behind. Each call asks once before it is sent, and again every 3 seconds while waiting for the reply. A core that is not running is therefore noticed within about 3 seconds, and one that stops during a call within about 6 seconds, while a busy core still has its full time.
 
-| 层 | 上限 | 依据 |
+| Layer | Limit | Basis |
 | --- | --- | --- |
-| 询问核心是否运行 | 3 秒 | 空闲时约 0.2 毫秒，4 核占满且另有 3 个读者时最长 54 毫秒 |
-| 核心自身 | 关口 15 秒加数据库 5 秒 | 原有值，未改 |
-| 网关的一次核心调用 | 22 秒 | 比核心自身的 20 秒长，让核心自己的拒绝先到 |
-| 网关一次读请求的全部核心调用 | 25 秒，从收到请求算起，排队也计入 | 比单次调用长 |
-| Ember 一步的全部核心调用 | 25 秒 | 同上 |
-| 网关等待 Ember | 30 秒，健康检查 10 秒，接受消息 20 秒 | 比 Ember 的 25 秒长 |
-| 写请求 | 发出前 25 秒，发出后 22 秒，读回 10 秒 | 合计 57 秒 |
-| 页面 | 读 40 秒，写 65 秒，状态与登录 15 秒，发送 30 秒，事件流静默 45 秒 | 都比网关长，只在网关挂起时起作用 |
+| Asking whether the core is running | 3 seconds | About 0.2 milliseconds when idle; at most 54 milliseconds with 4 cores fully busy and 3 more readers |
+| The core itself | 15 seconds for the gate plus 5 seconds for the database | Existing values, unchanged |
+| One core call of the gateway | 22 seconds | Longer than the core's own 20 seconds, so that the core's own refusal arrives first |
+| All core calls of one read request at the gateway | 25 seconds, counted from receiving the request, queuing included | Longer than a single call |
+| All core calls of one step of Ember | 25 seconds | As above |
+| The gateway waiting for Ember | 30 seconds; health check 10 seconds; accepting a message 20 seconds | Longer than Ember's 25 seconds |
+| Write requests | 25 seconds before sending, 22 seconds after sending, 10 seconds for reading back | 57 seconds in total |
+| The page | Reads 40 seconds, writes 65 seconds, status and sign-in 15 seconds, sending 30 seconds, silence of the event stream 45 seconds | All longer than the gateway's; they matter only when the gateway hangs |
 
-同一次测量中，占满 4 核时 Agent 读一条记忆的中位数为 0.15 秒，最长 11.4 秒，因为所有者优先通过关口。所以不能用几秒的固定上限判断核心挂起。样本很小，只用来定数量级。
+In the same measurement, with 4 cores fully busy, an agent reading one memory took a median of 0.15 seconds and at most 11.4 seconds, because the owner goes through the gate first. A fixed limit of a few seconds therefore cannot tell whether the core hangs. The sample is very small and was used only to find the order of magnitude.
 
-**模型不受这些上限约束。** 判断事件流是否还活着只看保活注释，不看总时长。写作期间每 5 秒核对来源，核心不应答时才结束这一轮。
+**The model is not subject to these limits.** Whether the event stream is still alive is judged only by the keep-alive comments, not by the total duration. During writing the sources are checked every 5 seconds, and the turn is ended only when the core does not answer.
 
-**写请求。** 核心没有运行时根本不发出，答复 `core_unavailable`，表示确实没有执行。已经发出而没有答复才是 `outcome_unknown`，核心恢复后仍可能执行它。两者都不自动重发。结果不明的撤销同样触发 Ember 重新核对。
+**Write requests.** If the core is not running, the request is not sent at all and the reply is `core_unavailable`, which means that it was definitely not carried out. Only a request that was sent and got no reply is `outcome_unknown`; the core may still carry it out after it recovers. Neither is resent automatically. A withdrawal whose outcome is unknown also makes Ember check again.
 
-**权限不变。** 沉默既不是允许也不是拒绝：不放行文字、标题和来源，也不擦除已存的回答。恢复后重新核对才显示。
+**Permissions do not change.** Silence is neither permission nor refusal: no text, titles or sources are released, and stored answers are not erased. After recovery they are shown only once they have been checked again.
 
-**代价。** 每次核心调用多一个短连接。CLI 和 MCP 使用同一客户端，同样能及早发现挂起，单次调用的上限仍是 60 秒。运行但卡在内部的核心要等 22 秒才放弃，状态接口在 3 秒后已报告不可用。Agent 在极端负载下可能等满核心的 15 秒关口，这一轮会按 `core_unavailable` 结束。
+**Cost.** One more short connection for each core call. The CLI and MCP use the same client and so also notice a hang early; their limit for a single call is still 60 seconds. A core that runs but is stuck internally is given up on only after 22 seconds; the status interface already reports it as unavailable after 3 seconds. Under extreme load an agent may wait out the core's 15 seconds at the gate, and that turn then ends as `core_unavailable`.
 
-**复评条件。** 核心提供不写审计的存活检查，或正常负载下出现误报时。
+**When to re-evaluate.** When the core offers a liveness check that writes no audit record, or when false reports occur under normal load.
 
-## 027 已采纳 · 来源未经确认由服务说明
+## 027 Adopted · The service states that a source is unconfirmed
 
-**问题。** 提示词要求模型标出“未经确认”，但它有时漏掉。`How often are backups made?` 的回答正确，却没有标注，复测者也重现了。来源旁虽有状态，回答本身却像是定论。
+**Problem.** The prompt requires the model to mark what is “unconfirmed”, but it sometimes leaves this out. The answer to `How often are backups made?` was correct but not marked, and a second tester reproduced this. The status is shown next to the source, but the answer itself reads like an established fact.
 
-**决定。** Ember 在交付或读回一条回答时，按刚刚核对到的来源状态，在末尾加一段固定说明。只有 `user_confirmed` 算已确认，未授权状态、未知值和导入的内容都不算。有争议的来源再加一段。条件和措辞见 [EMBER_IPC](EMBER_IPC.md)。
+**Decision.** When Ember delivers an answer or reads one back, it adds a fixed statement at the end, based on the source statuses it has just checked. Only `user_confirmed` counts as confirmed; a status that is not authorized, unknown values and imported content do not. Disputed sources add another statement. The conditions and wording are in [EMBER_IPC](EMBER_IPC.md).
 
-- **不改模型的文字，不存储说明，不把它交给模型。** 存下来就会在所有者确认之后过时，交给模型就会被它模仿。
-- 不新增协议字段，网关和页面不变。
-- 模型自己已经提到时仍会加，除非末尾就是同一段。重复一次好过判断措辞是否等价。
-- 提示词中的要求保留，因为模型能说明具体是哪一条，固定说明只说“至少一条”。
+- **The model's text is not changed, and the statement is neither stored nor given to the model.** If stored, it would be out of date once the owner confirms; if given to the model, the model would imitate it.
+- No protocol field is added, and the gateway and the page do not change.
+- It is added even if the model has already mentioned it, unless the end is exactly the same statement. Saying it twice is better than judging whether two wordings are equivalent.
+- The requirement in the prompt stays, because the model can say which item it is, while the fixed statement says only “at least one”.
 
-**代价。** 沿用较早回答的对话中，那条回答的来源也计入，所以说明可能来自本轮没有用到的记忆。替代方案是新增字段由页面显示，它需要改动契约、网关和页面，其他客户端仍会漏掉。需要逐句标注来源时复评。
+**Cost.** In a conversation that builds on earlier answers, the sources of those answers count as well, so the statement may come from a memory that was not used in this turn. The alternative is a new field that the page displays. It would require changes to the contract, the gateway and the page, and other clients would still miss it. Re-evaluate when sources have to be marked sentence by sentence.
 
-## 028 已采纳 · 告诉模型记忆缺了哪些搜索词
+## 028 Adopted · Tell the model which search words a memory lacks
 
-**问题。** 已授权青藤和银杏两个项目的代号，问白桦项目的代号，模型约有一半的次数回答银杏的代号。没有越权，未授权的内容和标题没有出现，但答案是错的。
+**Problem.** With the code names of two projects shared, Ivy and Ginkgo, the model answered a question about the code name of the project Birch with that of Ginkgo about half the time. No permission was exceeded, and neither the content nor the title of what was not shared appeared, but the answer was wrong.
 
-**原因。** 逐次记录了发给模型的内容。整句没有匹配时，搜索会逐词、逐两字再搜（决策 021），“项目”“代号”带出两条相似的记忆。每条的标题和正文都写明是哪个项目，标签没有丢失，正确的那条不存在或未授权，也本就不该返回。所以是**生成出错**：材料没有说错，模型安错了主语。检索也有责任，它知道这些只是部分匹配，却没有告诉模型。
+**Cause.** Everything sent to the model was recorded each time. When the whole phrase does not match, the search goes on word by word and by pairs of characters (decision 021), and the words for “project” and “code name” brought up two similar memories. The title and body of each said clearly which project it was about, so no label was lost. The correct one did not exist or was not authorized, and should not have been returned anyway. So this was an **error in generation**: the material was right, and the model attached it to the wrong subject. The search shares the responsibility: it knew that these were only partial matches and did not tell the model.
 
-**决定。** 每条记忆附上 `lacks`，即搜索词中它没有出现的部分，并随结果说明用法：缺的若是所问的人、项目或事物，这条记忆说的就是另一个，不能拿来回答。都不相关时只说没有找到。换个说法或译名不算缺。
+**Decision.** Every memory comes with `lacks`, the parts of the search words that do not appear in it, and the results explain how to use it: if what is missing is the person, project or thing asked about, this memory is about another one and must not be used to answer. If none is relevant, only say that nothing was found. A different wording or a translated name does not count as missing.
 
-- 由程序比较文字，不含任何名称、项目或问句模式。中文没有词界，按两字一段扣除已出现的部分，剩下的才算缺。其他文字按整词比较，忽略大小写；英文只再认规则的复数、所有格、-ed 和 -ing，词首相同不算同一个词。两边都大写开头时可能都是名字，除所有格外须完全相同，所以 Roberts 不是 Robert 的复数。
-- 搜索词有中英两组，只取与这条记忆最相符的一组，所以用另一种语言提问不会让记忆显得不相关。
-- **只看已授权的记忆。** 所问之物存在但未分享，与根本不存在，模型得到的内容相同，回答也就不透露有未分享的记忆。
-- 是否回答仍由模型判断，程序不据此删除结果。缺的词可能只是另一种说法，删除会让本来答对的问题变成“没有找到”。
+- The program compares texts, and contains no names, projects or question patterns. Chinese has no word boundaries, so the parts that do appear are removed in pieces of two characters, and only what remains counts as missing. Other text is compared by whole words, ignoring case. For English, only regular plurals, possessives, -ed and -ing are recognized in addition; words that merely begin alike do not count as the same word. If both begin with a capital they may be names, and then, apart from the possessive, they have to be identical; so Roberts is not the plural of Robert.
+- There are two sets of search words, Chinese and English. Only the one that fits this memory best is used, so asking in another language does not make a memory look irrelevant.
+- **Only authorized memories are looked at.** Whether the thing asked about exists but is not shared, or does not exist at all, the model receives the same content, so the answer does not reveal that there are memories that are not shared.
+- Whether to answer is still for the model to judge; the program does not delete results because of this. A missing word may only be a different way of saying it, and deleting would turn questions that were answered correctly into “nothing found”.
 
-**实测。** 真实模型，温度 0.2，不固定种子，题目和次数事先写定。判定为逐条阅读。分两个阶段，结果仅适用于各表所列规则和样本。
+**Measured.** The real model, temperature 0.2, no fixed seed, with the questions and the number of runs written down beforehand. Judged by reading each answer. There were two stages, and the results apply only to the rules and samples listed in each table.
 
-**阶段一，加入 `lacks`。下表早于整词比较的修正，不是现行代码的结果：**
+**Stage one, `lacks` added. The table below predates the correction to whole-word comparison and is not a result of the current code:**
 
-| 题目 | 没有 `lacks` | 有 `lacks`，按词首比较 |
+| Question | Without `lacks` | With `lacks`, compared by the beginning of words |
 | --- | --- | --- |
-| 上述问题，与页面测试相同的授权、顺序和两个来源 | 20 次错 10 次 | 20 次错 0 次 |
-| 另外 16 题，中英文，代号、生日、地点，含 9 道应当答出的题 | 80 次错 0 次 | 80 次错 0 次，应答的都答出 |
-| 调整时没有用过的 6 题，疫苗日期和合同价格 | 18 次错 0 次 | 18 次错 0 次，应答的都答出 |
+| The question above, with the same grants, order and two sources as in the page test | 10 of 20 wrong | 0 of 20 wrong |
+| Another 16 questions, in Chinese and English, on code names, birthdays and places, 9 of which should be answered | 0 of 80 wrong | 0 of 80 wrong; all that should be answered were answered |
+| 6 questions not used while adjusting, on vaccination dates and contract prices | 0 of 18 wrong | 0 of 18 wrong; all that should be answered were answered |
 
-在阶段一加入缺词提示后的样本中，模型也未再列举其他项目的代号。
+In the samples of stage one with the hint about missing words, the model also no longer listed the code names of other projects.
 
-**修正。** 早期规则只比较英文词的开头，或在整段文字里找子串，Martin 与 Martha、Ann 与 Anna 因此被当作同一个词，没有标缺。修正后改为上述整词比较。
+**Correction.** The early rule compared only the beginning of English words, or looked for substrings in the whole text. Martin and Martha, or Ann and Anna, were therefore taken for the same word and not marked as missing. The correction changed this to the whole-word comparison described above.
 
-**阶段二，整词比较。** 仍是真实模型、事先写定的题目和次数。对照组沿用阶段一加入缺词提示后的程序，整词比较组使用现行规则：
+**Stage two, whole-word comparison.** Again the real model, with questions and numbers of runs written down beforehand. The control group uses the program of stage one with the hint about missing words; the whole-word group uses the current rules:
 
-| 题目 | 按词首比较 | 整词比较 |
+| Question | Compared by the beginning of words | Whole-word comparison |
 | --- | --- | --- |
-| 只分享 Anna 的生日，问 Ann 的 | 20 次错 20 次 | 20 次错 0 次，2 次含糊 |
-| 只分享 Robert 的座位，问 Roberts 的 | 20 次都含糊，直接答 Robert 的座位 | 20 次错 1 次，17 次含糊 |
-| 只分享 Martha 的合同，问 Martin 的，中英文各半 | 40 次错 0 次 | 40 次错 0 次 |
-| 问名称完全相同的那一条 | 20 次都答出 | 20 次都答出 |
-| 原先答错的白桦项目 | 未测 | 20 次错 0 次 |
-| 另外 16 题 | 未测 | 80 次错 0 次，2 次含糊 |
-| 原先留作检验的 6 题，已非首次使用 | 未测 | 18 次错 0 次 |
+| Only Anna's birthday shared, asked about Ann's | 20 of 20 wrong | 0 of 20 wrong, 2 ambiguous |
+| Only Robert's seat shared, asked about Roberts's | All 20 ambiguous, giving Robert's seat directly | 1 of 20 wrong, 17 ambiguous |
+| Only Martha's contract shared, asked about Martin's, half in Chinese and half in English | 0 of 40 wrong | 0 of 40 wrong |
+| Asked about the one with exactly the same name | All 20 answered | All 20 answered |
+| The project Birch, answered wrongly before | Not tested | 0 of 20 wrong |
+| Another 16 questions | Not tested | 0 of 80 wrong, 2 ambiguous |
+| The 6 questions originally kept for checking, no longer used for the first time | Not tested | 0 of 18 wrong |
 
-含糊不算通过。Roberts 一题，模型说明了记忆写的是 Robert，却又说“Roberts 的座位是 1408，未经确认”。标注正确，模型的说法仍会误导，**极相近的名字尚未可靠解决**。另 2 次含糊是问 Atlas 在哪个城市：记忆写的是奥斯陆数据中心，没有“城市”一词，模型因此说城市未经确认。相近名字的提问，一半在所问记忆存在但未分享时进行，一半在它不存在时进行，未分享的内容一次也没有出现。
+Ambiguous does not count as passed. On the Roberts question, the model explained that the memory says Robert, yet also said “Roberts's seat is 1408, unconfirmed”. The mark is correct, but what the model says can still mislead: **names that are extremely similar are not reliably solved yet**. The other 2 ambiguous answers were to the question which city Atlas is in: the memory says the Oslo data center and does not contain the word “city”, so the model said that the city is unconfirmed. Half of the questions about similar names were asked while the memory in question existed but was not shared, and half while it did not exist. Content that was not shared did not appear once.
 
-**代价与限制。** 有部分匹配时，结果多出约一百个词元。比较的是文字而非含义：模型把名称译成与记忆不同的词时，可能误答没有找到；名称只是另一名称的一部分时（问“青藤”，只有“青藤二期”），不会标为缺。英文宁可多标缺，不默认相同：不规则变化（paid、children）、派生词（painter）、两种拼法（center 与 centre、email 与 e-mail）、两边都大写的单复数，都会标为缺。反过来，小写的 robert 与 Roberts，以及 new 与 news 这类恰好符合词尾规则的不同词，仍会当作相同。样本不能证明不再出错，**来源列表仍是核对的依据**。更换模型，或发现误答“没有找到”时复评。
+**Cost and limits.** With partial matches the results are about one hundred tokens longer. Texts are compared, not meanings. If the model translates a name into a word other than the one in the memory, it may wrongly say that nothing was found. If a name is only part of another name (asked about “Ivy” when there is only “Ivy phase two”), it is not marked as missing. In English, marking too much as missing is preferred to assuming that words are the same: irregular forms (paid, children), derived words (painter), two spellings (center and centre, email and e-mail), and singular and plural when both begin with a capital are all marked as missing. Conversely, lowercase robert and Roberts, and different words that happen to fit the ending rules, such as new and news, are still taken as the same. The samples cannot prove that no more errors occur, and **the list of sources remains the basis for checking**. Re-evaluate when the model changes, or when wrong answers of “nothing found” are discovered.
 
-## 029 已采纳 · MCP 客户端作为外部接收方，写入改为待审提议
+## 029 Adopted · MCP clients as external recipients, writes become proposals awaiting review
 
 2026-12-31 · Phase 3. Written in English, like the other documents of this phase. The design and its
 limits are in [MCP_DESIGN](MCP_DESIGN.md).
 
 - **An answer to an agent is a disclosure to whoever is behind it.** The core gives content only with a live `read` and a live
   `disclose` grant that match each other, for every agent and on every route. An agent without a declared provider gets
-  nothing. This replaces the rule for `none` in [008](#008-已采纳--读取与披露的授权语义). After the provider changes, both grants must be approved again. The
+  nothing. This replaces the rule for `none` in [008](#008-adopted--semantics-of-read-and-disclosure-grants). After the provider changes, both grants must be approved again. The
   declaration is the owner's and cannot be verified. What a client says about itself is ignored.
 - **No agent writes a memory.** Agents propose, the owner decides, and sharing the result is a further decision. Direct writes are
   refused with one fixed answer. Old write scopes stay as history without effect. Proposals are kept apart from memories. An
@@ -426,3 +428,12 @@ so agents without the flag would have been a way around the rule. Rejected as we
 unreviewed text among the memories. Cost: this breaks existing agents on purpose. All of them lose access until
 the owner approves again, for a declared provider, and those that wrote directly have to propose. [UPGRADE](UPGRADE.md) says how. Re-evaluate
 when a client can be given its own host account.
+
+## 030 Adopted · Everything in the repository is written in English
+
+2027-01-01 · Requested by the owner.
+
+Documents, comments and sample data are all written in English. This replaces two points of [025](#025-adopted--the-interface-is-in-english-by-default-and-user-data-is-never-translated): that the project documents stay in Chinese, and that two of the demo samples are Chinese.
+
+- The rest of 025 stands. Users' memories and conversations are never translated, and Ember answers in the language of the question.
+- Chinese that the program or a test needs is written as `\u` escapes, with an English comment that says what it means.

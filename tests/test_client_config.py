@@ -39,7 +39,7 @@ def site(tmp_path: Path) -> Iterator[Site]:
 
 @pytest.fixture
 def private(site: Site, tmp_path: Path) -> Path:
-    path = tmp_path / "记忆 b.credential"
+    path = tmp_path / "\u8bb0\u5fc6 b.credential"  # "memory", a name that is not ASCII
     path.touch(mode=0o600)
     path.write_text(site.b_token + "\n")
     return path

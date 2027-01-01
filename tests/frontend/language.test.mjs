@@ -94,17 +94,20 @@ await section('dialogs and chat', async () => {
 
 await section('Chinese data stays as it is', async () => {
   const f = await fixture(); const t = await open(browser, f.url); const { page } = t;
-  await page.waitForSelector('.row'); await page.fill('#q', '茶'); await wait(page, 600);
+  await page.waitForSelector('.row'); await page.fill('#q', '\u8336'); await wait(page, 600); // tea
   await page.locator('.row').first().click(); await page.waitForSelector('.doc'); await wait(page);
   const text = await page.locator('.doc').innerText();
-  check(text.startsWith('喝茶') && text.includes('下午只喝 Oolong 乌龙茶，不加糖。'), 'a Chinese memory is shown as stored', text.slice(0, 120));
-  const wide = '混合 mixed 文字 with a_very_long_unbroken_identifier_that_must_not_push_the_page_sideways_0123456789 和很长很长很长很长很长很长很长很长很长很长的中文。';
+  // “Drinking tea” and “Only Oolong tea in the afternoon, no sugar.”
+  check(text.startsWith('\u559d\u8336') && text.includes('\u4e0b\u5348\u53ea\u559d Oolong \u4e4c\u9f99\u8336\uff0c\u4e0d\u52a0\u7cd6\u3002'), 'a Chinese memory is shown as stored', text.slice(0, 120));
+  // “Mixed” and “text”, then “and some very (ten times) long Chinese.”, and “Is the storage plan settled?”
+  const wide = '\u6df7\u5408 mixed \u6587\u5b57 with a_very_long_unbroken_identifier_that_must_not_push_the_page_sideways_0123456789 \u548c\u5f88\u957f\u5f88\u957f\u5f88\u957f\u5f88\u957f\u5f88\u957f\u5f88\u957f\u5f88\u957f\u5f88\u957f\u5f88\u957f\u5f88\u957f\u7684\u4e2d\u6587\u3002';
+  const asked = `${wide} \u50a8\u5b58\u65b9\u6848\u5b9a\u4e86\u5417\uff1f`;
   await page.locator('.side a', { hasText: 'Chat' }).click(); await page.waitForSelector('#chat-input'); await wait(page, 500);
-  await page.fill('#chat-input', `${wide} 储存方案定了吗？`); await page.keyboard.press('Enter'); await wait(page, 500);
+  await page.fill('#chat-input', asked); await page.keyboard.press('Enter'); await wait(page, 500);
   await page.setViewportSize({ width: 320, height: 568 }); await wait(page, 300);
-  check((await page.locator('#log').innerText()).includes(`${wide} 储存方案定了吗？`), 'a Chinese question is sent and shown as typed');
+  check((await page.locator('#log').innerText()).includes(asked), 'a Chinese question is sent and shown as typed');
   const sent = t.calls.find((c) => c.path.endsWith('/messages'));
-  check(JSON.parse(sent.body).text === `${wide} 储存方案定了吗？`, 'and reaches Ember unchanged');
+  check(JSON.parse(sent.body).text === asked, 'and reaches Ember unchanged');
   check(await page.evaluate(() => [...document.querySelectorAll('.me .b')].every((e) => e.getBoundingClientRect().right <= innerWidth && e.scrollWidth <= e.clientWidth + 1)), 'mixed text wraps on the smallest phone'); await t.shot('chat-mixed-320x568');
   const fonts = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
   check(/Noto Sans SC/.test(fonts) && /PingFang SC/.test(fonts), 'Chinese fallback fonts are named', fonts);
@@ -115,9 +118,9 @@ await section('input methods', async () => {
   const f = await fixture(); const t = await open(browser, f.url); const { page } = t; const cdp = await t.context.newCDPSession(page);
   const compose = (text) => cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
   const sends = () => t.calls.filter((c) => c.path.endsWith('/messages')).length;
-  await page.waitForSelector('.row'); await page.focus('#q'); await compose('lu ying');
-  await page.keyboard.press('Escape'); await cdp.send('Input.insertText', { text: '露营' }); await wait(page, 600);
-  check(await page.inputValue('#q') === '露营' && await page.locator('.row').count() === 1, 'an input method can fill the search field', await page.inputValue('#q'));
+  await page.waitForSelector('.row'); await page.focus('#q'); await compose('lu ying'); // the letters typed for “camping”
+  await page.keyboard.press('Escape'); await cdp.send('Input.insertText', { text: '\u9732\u8425' }); await wait(page, 600);
+  check(await page.inputValue('#q') === '\u9732\u8425' && await page.locator('.row').count() === 1, 'an input method can fill the search field', await page.inputValue('#q'));
   await page.locator('.side a', { hasText: 'Chat' }).click(); await page.waitForSelector('#chat-input'); await wait(page, 500); await page.focus('#chat-input');
   await page.evaluate(() => { window.keys = []; document.querySelector('#chat-input').addEventListener('keydown', (e) => window.keys.push([e.key, e.isComposing]), true); });
   await compose('ni hao'); await page.keyboard.press('Enter'); await wait(page, 400);
@@ -125,10 +128,11 @@ await section('input methods', async () => {
   check(keys.some(([k, c]) => k === 'Enter' && c), 'the browser reports Enter as part of the composition', JSON.stringify(keys));
   check(sends() === 0, 'Enter while composing does not send');
   // Safari ends the composition first and marks the key with 229 only.
-  await page.fill('#chat-input', '你好'); await page.evaluate(() => document.querySelector('#chat-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true }))); await wait(page, 300);
+  const hello = '\u4f60\u597d'; // “Hello”
+  await page.fill('#chat-input', hello); await page.evaluate(() => document.querySelector('#chat-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true }))); await wait(page, 300);
   check(sends() === 0, 'nor does the key 229 that Safari reports');
   await page.keyboard.press('Enter'); await wait(page, 400);
-  check(sends() === 1 && JSON.parse(t.calls.find((c) => c.path.endsWith('/messages')).body).text === '你好', 'the next Enter sends');
+  check(sends() === 1 && JSON.parse(t.calls.find((c) => c.path.endsWith('/messages')).body).text === hello, 'the next Enter sends');
   await t.context.close(); await f.stop();
 });
 

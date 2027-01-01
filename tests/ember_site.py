@@ -20,15 +20,15 @@ from hearth.ember.store import Store
 from hearth.protocol import Message
 from tests.harness import Site
 
-SECRET = "鹿角蕨七十三"
-FACT = f"青藤项目的内部代号是{SECRET}"
-ANSWER = f"代号是{SECRET}。"
+SECRET = "staghorn fern 73"
+FACT = f"The internal codename of the Ivy project is {SECRET}"
+ANSWER = f"The codename is {SECRET}."
 FIELDS = ["title", "body", "assertion_status"]
 
 Step = Any  # text, a search, or a function called with the stub's Call
 
 
-def search(chinese: str, name: str = "memory_search", english: str = "") -> Message:
+def search(english: str, name: str = "memory_search", chinese: str = "") -> Message:
     words = {"english": english, "chinese": chinese}
     return {"name": name, "arguments": json.dumps(words, ensure_ascii=False)}
 
@@ -83,7 +83,7 @@ class EmberSite(Site):
         self.owner.call("provider_add", {"recipient": PROVIDER})
         made = self.owner.call("agent_add", {"name": "ember", "model_provider": PROVIDER})
         self.ember_id, self.ember_token = made["agent_id"], made["token"]
-        self.fact = self.remember("青藤代号", FACT)
+        self.fact = self.remember("Ivy codename", FACT)
         self.model = StubModel()
         self.open()
 
@@ -139,7 +139,9 @@ class EmberSite(Site):
 
     def ask(self, conversation: str) -> Message:
         """The usual turn: one search, then an answer that repeats the fact."""
-        events = self.say(conversation, "代号是什么？", lambda _: [search("代号")], ANSWER)
+        events = self.say(
+            conversation, "What is the codename?", lambda _: [search("codename")], ANSWER
+        )
         assert events[-1][0] == "done", events[-1]
         message: Message = events[-1][1]["message"]
         return message

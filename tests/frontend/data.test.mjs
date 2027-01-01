@@ -69,7 +69,8 @@ await section('list, search and filters', async () => {
   check(badges.length === 5 && new Set(badges.map((b) => b.split('|').slice(1).join())).size === 5, 'five statuses have five looks', badges.join('\n'));
   await page.fill('#q', 'camping lamp'); await wait(page, 600);
   check(await page.locator('.row').count() === 1 && await page.locator('.row mark').count() > 0, 'search finds and marks');
-  for (const [q, hits] of [['茶', 1], ['露营', 1], ['湖边 lamp', 1], ['乌龙', 1], ['火', 0]]) {
+  // In Chinese: tea, camping, lakeside, Oolong, and fire, which no memory has.
+  for (const [q, hits] of [['\u8336', 1], ['\u9732\u8425', 1], ['\u6e56\u8fb9 lamp', 1], ['\u4e4c\u9f99', 1], ['\u706b', 0]]) {
     await page.fill('#q', q); await wait(page, 600);
     check(await page.locator('.row').count() === hits && (await page.locator('.row mark').count() > 0) === hits > 0, `Chinese search “${q}” gives ${hits}`);
   }
@@ -107,22 +108,22 @@ await section('create, edit, confirm, dispute, delete', async () => {
   check(/can’t be empty/.test(await sheet(page)), 'an empty memory is refused');
   const evil = '<img src=x onerror="window.pwned=1"><script>window.pwned=1</script>';
   await page.locator('#sheet').getByLabel('Title').fill(evil);
-  await page.locator('#sheet').getByLabel('Text').fill(`正文 text ${evil}`);
+  await page.locator('#sheet').getByLabel('Text').fill(`Some text ${evil}`);
   await page.locator('#sheet').getByLabel(/^Category/).fill('personal');
   await inSheet(page, 'Save'); await page.waitForSelector('.doc'); await wait(page);
   check((await doc(page)).includes(evil) && !(await page.evaluate(() => window.pwned)) && !(await page.locator('.doc img, .row img').count()), 'markup is shown as text');
   await act(page, 'Edit');
-  await page.locator('.doc').getByLabel('Text').fill('Changed text 改过的正文');
+  await page.locator('.doc').getByLabel('Text').fill('Changed text, now longer');
   await page.locator('.side a', { hasText: 'Spaces' }).click();
   check(/aren’t saved/.test(await sheet(page)), 'leaving with unsaved text asks first');
   await inSheet(page, 'Keep editing');
   await page.goBack().catch(() => {}); await wait(page);
-  check(/aren’t saved/.test(await sheet(page)) && await page.locator('.doc').getByLabel('Text').inputValue() === 'Changed text 改过的正文', 'so does the back button');
+  check(/aren’t saved/.test(await sheet(page)) && await page.locator('.doc').getByLabel('Text').inputValue() === 'Changed text, now longer', 'so does the back button');
   await inSheet(page, 'Keep editing');
   await page.getByRole('button', { name: 'Save as version 2' }).click(); await wait(page, 500);
   check(/Version 2/.test(await doc(page)) && await page.locator('.ver del').count() > 0, 'the edit adds a version and shows what changed');
   const patch = t.calls.find((c) => c.method === 'PATCH');
-  check(patch.body === JSON.stringify({ expected_version: 1, body: 'Changed text 改过的正文' }), 'only the changed field is sent', patch.body);
+  check(patch.body === JSON.stringify({ expected_version: 1, body: 'Changed text, now longer' }), 'only the changed field is sent', patch.body);
   await page.getByRole('button', { name: 'Open version 1' }).click(); await wait(page, 400);
   check(/looking at old version 1/.test(await doc(page)), 'an old version can be opened');
   await page.getByRole('button', { name: 'See the latest' }).click(); await wait(page, 400);
@@ -149,16 +150,16 @@ const idOf = async (page, title) => (await api(page, 'GET', `/memories?q=${encod
 await section('version conflict', async () => {
   const f = await fixture(); const t = await open(browser, f.url); const { page } = t;
   await page.waitForSelector('.row'); const id = await idOf(page, 'Library books');
-  await openRow(page, 'Library books'); await act(page, 'Edit'); await page.locator('.doc').getByLabel('Text').fill('My wording 我的写法');
+  await openRow(page, 'Library books'); await act(page, 'Edit'); await page.locator('.doc').getByLabel('Text').fill('My wording, kept');
   await api(page, 'PATCH', `/memories/${id}`, { expected_version: 1, body: 'Their wording', title: 'Library books, changed' });
   await page.getByRole('button', { name: 'Save as version 2' }).click(); await wait(page, 500);
   check(/just got a version 2/.test(await doc(page)) && /Their wording/.test(await doc(page)), 'the newer version is shown next to mine');
-  check(await page.locator('.doc').getByLabel('Text').inputValue() === 'My wording 我的写法' && await page.locator('.doc').getByLabel('Title').inputValue() === 'Library books, changed', 'my text stays and untouched fields follow the newer version');
+  check(await page.locator('.doc').getByLabel('Text').inputValue() === 'My wording, kept' && await page.locator('.doc').getByLabel('Title').inputValue() === 'Library books, changed', 'my text stays and untouched fields follow the newer version');
   await t.shot('conflict-desktop');
   check((await api(page, 'GET', `/memories/${id}`)).version === 2, 'nothing is overwritten by itself');
   await page.getByRole('button', { name: 'Save as version 3' }).click(); await wait(page, 500);
   const now = await api(page, 'GET', `/memories/${id}`);
-  check(now.version === 3 && now.body === 'My wording 我的写法' && now.title === 'Library books, changed', 'saving again is my decision');
+  check(now.version === 3 && now.body === 'My wording, kept' && now.title === 'Library books, changed', 'saving again is my decision');
   t.problems.splice(0, t.problems.length, ...t.problems.filter((p) => !/409/.test(p)));
   await clean(t, 'conflict'); await t.context.close(); await f.stop();
 });

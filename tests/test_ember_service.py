@@ -64,8 +64,8 @@ def test_events_and_history_over_the_socket(served):
     site, client, _ = served
     site.allow()
     conversation = client.call("conversation_create")["conversation_id"]
-    site.model.script = [lambda _: [search("代号")], ANSWER]
-    events = list(client.send(conversation, "代号？"))
+    site.model.script = [lambda _: [search("codename")], ANSWER]
+    events = list(client.send(conversation, "The codename?"))
     assert events[-1][0] == "done"
     shown = client.call("conversation_get", {"conversation_id": conversation})
     assert shown["messages"][-1] == events[-1][1]["message"] and not shown["busy"]
@@ -77,7 +77,7 @@ def test_events_and_history_over_the_socket(served):
 def test_closing_the_stream_cancels(served):
     site, client, _ = served
     conversation = client.call("conversation_create")["conversation_id"]
-    site.model.script = [lambda call: blocked(call, threading.Event(), "一")]
+    site.model.script = [lambda call: blocked(call, threading.Event(), "One")]
     stream = client.send(conversation, "?")
     while next(stream)[0] != "delta":
         pass
@@ -267,19 +267,19 @@ def test_streamed_text_and_tool_calls_are_assembled(stub_http):
         return event(tool_calls=[{"index": 0, "function": function}])
 
     canned["events"] = [
-        event(content="我"), event(content="查"), piece(name="memory_search", arguments='{"qu'),
-        piece(arguments='ery": "代号"}'), event("tool_calls"),
+        event(content="Let "), event(content="me "), piece(name="memory_search", arguments='{"qu'),
+        piece(arguments='ery": "codename"}'), event("tool_calls"),
     ]  # fmt: skip
     pieces, reply = chat(model)
-    assert pieces == ["我", "查"] and reply.finish == "tool_calls"
-    assert reply.calls == [{"name": "memory_search", "arguments": '{"query": "代号"}'}]
+    assert pieces == ["Let ", "me "] and reply.finish == "tool_calls"
+    assert reply.calls == [{"name": "memory_search", "arguments": '{"query": "codename"}'}]
     model.forget()
     assert canned["bodies"][0]["cache_prompt"] and not canned["bodies"][1]["cache_prompt"]
 
 
 def test_failures_of_the_model_server(stub_http, tmp_path: Path):
     model, canned = stub_http
-    canned["events"] = [event(content="半")]
+    canned["events"] = [event(content="Half")]
     assert error_code(chat, model) == "model_unavailable"  # it ended without a reason
     canned["events"] = [{"error": {"message": SECRET}}]
     assert error_code(chat, model) == "model_unavailable"

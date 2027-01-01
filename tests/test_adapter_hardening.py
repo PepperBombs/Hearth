@@ -125,7 +125,7 @@ def test_heading_parsing_is_linear():
 
 @pytest.mark.parametrize(
     ("line", "title"),
-    [("# One", "One"), ("## 二 ##  ", "二"), ("# C# notes", "C# notes"), ("#tag", "fallback")],
+    [("# One", "One"), ("## Two ##  ", "Two"), ("# C# notes", "C# notes"), ("#tag", "fallback")],
 )
 def test_heading_titles(line: str, title: str):
     assert parse_document(line, fallback_title="fallback")[0] == title

@@ -36,11 +36,14 @@ __all__ = ["place"]
 
 SCOPE, PURPOSE = demo_data.SCOPE, "project work"
 A, B = "laptop", "second"
-TITLE = "Release day 发布日"
-WROTE = "Releases go out on Thursday. 每周四发布。"
-MINE = "Releases go out on Tuesday. 每周二发布。"
-LATER = "Releases go out on Monday. 每周一发布。"
-SECRET_TITLE, SECRET = "Release budget 发布预算", "The release budget is QX-7719 moon coins. 霜月。"
+# Each text says the same again in Chinese. The budget ends with "Frost moon" instead, which
+# must not leak either.
+TITLE = "Release day \u53d1\u5e03\u65e5"
+WROTE = "Releases go out on Thursday. \u6bcf\u5468\u56db\u53d1\u5e03\u3002"
+MINE = "Releases go out on Tuesday. \u6bcf\u5468\u4e8c\u53d1\u5e03\u3002"
+LATER = "Releases go out on Monday. \u6bcf\u5468\u4e00\u53d1\u5e03\u3002"
+SECRET_TITLE = "Release budget \u53d1\u5e03\u9884\u7b97"
+SECRET = "The release budget is QX-7719 moon coins. \u971c\u6708\u3002"
 MARK = "QX-7719"  # letters that no identifier and no time can have
 MISSING = "mem_" + "0" * 32
 
@@ -131,7 +134,7 @@ class Script:
     def finds(self) -> list[tuple[str, int]]:
         """What every way of looking gives, in English and Chinese; all have to agree."""
         answers = self.calls(
-            ("memory_search", {"query": "release"}), ("memory_search", {"query": "发布"}),
+            ("memory_search", {"query": "release"}), ("memory_search", {"query": "\u53d1\u5e03"}),
             ("memory_list", {}),
         )  # fmt: skip
         found = [[(item["memory_id"], item["version"]) for item in x["items"]] for x in answers]
@@ -311,9 +314,9 @@ def test_protocol_script(place: Demo, chrome: Chrome) -> None:
     asked = [row for row in rows if row["memory_id"] == private and row["actor_kind"] == "agent"]
     assert asked and {row["result"] for row in asked} == {"denied"}
     logs = "".join(file.read_text() for file in (place.home / "logs").iterdir())
-    for text in (WROTE, MINE, LATER, SECRET, SECRET_TITLE, MARK, "moon coins", "霜月"):
+    for text in (WROTE, MINE, LATER, SECRET, SECRET_TITLE, MARK, "moon coins", "\u971c\u6708"):
         assert text not in json.dumps(rows, ensure_ascii=False) and text not in logs
-    for text in (SECRET, SECRET_TITLE, MARK, "moon coins", "霜月", LATER, "Friday"):
+    for text in (SECRET, SECRET_TITLE, MARK, "moon coins", "\u971c\u6708", LATER, "Friday"):
         assert text not in a.seen + b.seen, text
     assert MINE not in a.seen
 
@@ -342,7 +345,7 @@ def test_scripted_stand_in(place: Demo, chrome: Chrome) -> None:
     assert cited is not None and (cited[1], cited[2]) == (MINE, TITLE), said
     api = owner_api(place)
     assert api.get(f"/memories/{cited[3]}?version=1", c.MEMORY)["body"] == MINE
-    assert b.hears("发布日") == said  # asked in Chinese, the same source
+    assert b.hears("\u53d1\u5e03\u65e5") == said  # asked in Chinese, the same source
     assert b.hears("What is the release budget?") == nothing
     assert a.hears("What is the release day?") == nothing
 

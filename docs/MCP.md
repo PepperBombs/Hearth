@@ -209,7 +209,7 @@ there if you can.
 
 ## Connect to the core alone
 
-Everything runs as your own user here, so agents are not kept apart. Start the core as in the [README](../README.md#只试用核心). Then, in a
+Everything runs as your own user here, so agents are not kept apart. Start the core as in the [README](../README.md#try-the-core-alone). Then, in a
 terminal with the environment enabled and the owner's two variables set:
 
 ```sh

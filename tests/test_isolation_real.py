@@ -319,11 +319,11 @@ def test_seven_steps_between_separate_users(lab: Separated) -> None:
     a_id = lab.agent("agent-a", "--propose-scope", SCOPE)
     b_id = lab.agent("agent-b", "--may-request-access")
     private = lab.owner(
-        "memory-add", "--scope", SCOPE, "--kind", "decision", "--title", "私人决定",
+        "memory-add", "--scope", SCOPE, "--kind", "decision", "--title", "Private decision",
         "--body-file", "-", stdin=SECRET,
     )["memory_id"]  # fmt: skip
     read = {"version": 1, "fields": ["body"], "purpose": PURPOSE}
-    decision = {"kind": "decision", "title": "存储方案", "body": BODY}
+    decision = {"kind": "decision", "title": "Storage plan", "body": BODY}
 
     async def proposed() -> None:
         async with lab.session("agent-a") as a:
@@ -365,20 +365,20 @@ def test_seven_steps_between_separate_users(lab: Separated) -> None:
         async with lab.session("agent-a") as a, lab.session("agent-b") as b:
             got = await ok(b, "memory_get", memory_id=shared, **read)
             assert got["fields"] == {"body": BODY}
-            hits = await ok(b, "memory_search", query="决定", purpose=PURPOSE)
+            hits = await ok(b, "memory_search", query="decision", purpose=PURPOSE)
             assert [item["memory_id"] for item in hits["items"]] == [shared]
             await refused(b, "memory_get", memory_id=shared, **{**read, "fields": ["title"]})
             await refused(b, "memory_get", memory_id=private, **read)
             await refused(a, "memory_get", memory_id=private, **read)
             await ok(
                 a, "memory_propose_update", memory_id=shared, base_version=1, purpose=PURPOSE,
-                **{**decision, "body": "新的决定"},
+                **{**decision, "body": "A new decision"},
             )  # fmt: skip
             assert (await anyio.to_thread.run_sync(lab.accept))["version"] == 2
             await refused(b, "memory_get", memory_id=shared, **{**read, "version": 2})
             await anyio.to_thread.run_sync(lab.owner, "grant-revoke", grant)
             await refused(b, "memory_get", memory_id=shared, **read)
-            assert (await ok(b, "memory_search", query="决定", purpose=PURPOSE))["total"] == 0
+            assert (await ok(b, "memory_search", query="decision", purpose=PURPOSE))["total"] == 0
 
     anyio.run(shared_until_revoked)
     arguments = Path(f"/proc/{lab.core_pid}/cmdline").read_text()
@@ -391,7 +391,7 @@ def test_seven_steps_between_separate_users(lab: Separated) -> None:
 
     anyio.run(after_restart)
     history = lab.owner("memory-history", shared)
-    assert [row["body"] for row in history] == [BODY, "新的决定"]
+    assert [row["body"] for row in history] == [BODY, "A new decision"]
     audit = lab.owner("audit")
     reasons = {(row["actor_id"], row["action"], row["result"], row["reason"]) for row in audit}
     assert (a_id, "proposal.create", "allowed", "waits_for_owner") in reasons
@@ -401,7 +401,7 @@ def test_seven_steps_between_separate_users(lab: Separated) -> None:
     assert not any(row["actor_id"] is None for row in audit)  # no failed handshake
     lab.stop()
     dump = json.dumps(audit, ensure_ascii=False)
-    for text in (BODY, SECRET, "存储方案"):
+    for text in (BODY, SECRET, "Storage plan"):
         assert text not in dump + lab.log
     for role in ("owner", "agent-a", "agent-b"):
         token = lab.role(role, "/usr/bin/cat", str(lab.credential(role))).stdout.strip()
@@ -617,8 +617,8 @@ def test_files_cross_users_as_descriptors(lab: Separated) -> None:
         "import os, pathlib, sys\n"
         "os.umask(0o022)\n"
         "notes = pathlib.Path(sys.argv[1]); notes.mkdir()\n"
-        "(notes / 'a.md').write_text('# 笔记\\n合成内容', 'utf-8')\n"
-        "(notes / 'closed.md').write_text('# 私有\\n内容', 'utf-8')\n"
+        "(notes / 'a.md').write_text('# Note\\nSynthetic text', 'utf-8')\n"
+        "(notes / 'closed.md').write_text('# Private\\nText', 'utf-8')\n"
         "(notes / 'closed.md').chmod(0o600)\n"
     )
     assert lab.role("owner", PYTHON, "-I", "-c", script, str(notes)).returncode == 0
@@ -629,14 +629,14 @@ def test_files_cross_users_as_descriptors(lab: Separated) -> None:
     assert report["created"] == 1
     # A directory descriptor does not lift the permissions of the files in it.
     assert [item["source_uri"] for item in report["issues"]] == ["closed.md"]
-    assert [row["title"] for row in lab.owner("memory-search")] == ["笔记"]
+    assert [row["title"] for row in lab.owner("memory-search")] == ["Note"]
 
     lab.owner("export", str(bundle))
     assert lab.probe("owner", ("read", bundle)) == ["allowed"]
     for role in ("core", "agent-a", "agent-b"):
         assert lab.probe(role, ("read", bundle)) == ["EACCES"]
     again = lab.owner("import", str(bundle))
-    assert [row["title"] for row in lab.owner("memory-search")] == ["笔记"], again
+    assert [row["title"] for row in lab.owner("memory-search")] == ["Note"], again
 
 
 def test_launcher_reports_and_never_orphans_the_core(lab: Separated) -> None:

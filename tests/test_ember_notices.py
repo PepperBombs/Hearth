@@ -37,7 +37,11 @@ def claim(site: EmberSite) -> list[str]:
 def test_the_exact_words():
     assert NOTICES == {
         "English": ("At least one source is unconfirmed.", "At least one source is disputed."),
-        "Chinese": ("至少一条来源未经确认。", "至少一条来源有争议。"),
+        # The same two sentences
+        "Chinese": (
+            "\u81f3\u5c11\u4e00\u6761\u6765\u6e90\u672a\u7ecf\u786e\u8ba4\u3002",
+            "\u81f3\u5c11\u4e00\u6761\u6765\u6e90\u6709\u4e89\u8bae\u3002",
+        ),
     }
 
 
@@ -90,16 +94,19 @@ def test_only_the_missing_one_is_added():
 def test_the_notice_is_neither_stored_nor_given_to_the_model(site: EmberSite):
     claim(site)
     conversation = site.conversation()
-    answer = ask(site, conversation, "What is the plan?", "Local storage.", "存储")
+    answer = ask(site, conversation, "What is the plan?", "Local storage.", "storage")
     assert answer["text"] == f"Local storage.\n\n{EN}"
     for _ in range(2):  # reading does not add it again
         assert site.messages(conversation)[-1] == answer
     site.reopen()
     assert site.messages(conversation)[-1] == answer
-    again = ask(site, conversation, "存储方案是什么？", "本地存储。", "存储")
-    assert again["text"] == f"本地存储。\n\n{ZH}"
+    # "What is the storage plan?" and "Local storage."
+    question = "\u5b58\u50a8\u65b9\u6848\u662f\u4ec0\u4e48\uff1f"
+    body = "\u672c\u5730\u5b58\u50a8\u3002"
+    again = ask(site, conversation, question, body, "storage")
+    assert again["text"] == f"{body}\n\n{ZH}"
     prompts = "".join(site.model.prompts)
-    assert "Local storage." in prompts and "本地存储。" not in prompts
+    assert "Local storage." in prompts and body not in prompts
     for notice in (EN, EN_DISPUTED, ZH, ZH_DISPUTED):
         assert notice not in prompts and notice.encode() not in site.bytes_on_disk()
 
@@ -107,7 +114,7 @@ def test_the_notice_is_neither_stored_nor_given_to_the_model(site: EmberSite):
 def test_the_status_of_this_moment_counts(site: EmberSite):
     claim(site)
     conversation = site.conversation()
-    ask(site, conversation, "What is the plan?", "Local storage.", "存储")
+    ask(site, conversation, "What is the plan?", "Local storage.", "storage")
     for status, added in ((OURS, []), ("disputed", [EN, EN_DISPUTED]), (OURS, [])):
         site.owner.call("memory_assert", {"memory_id": site.d, "version": 1, "status": status})
         shown = site.messages(conversation)[-1]
@@ -116,13 +123,18 @@ def test_the_status_of_this_moment_counts(site: EmberSite):
 
 
 @pytest.mark.parametrize(
-    ("question", "notice"), [("计划是什么？", ZH), ("What is it?", EN), ("Où est-il décidé ?", EN)]
+    ("question", "notice"),
+    [
+        ("\u8ba1\u5212\u662f\u4ec0\u4e48\uff1f", ZH),  # "What is the plan?"
+        ("What is it?", EN),
+        ("Où est-il décidé ?", EN),
+    ],
 )
 def test_an_answer_whose_question_is_on_another_page(site: EmberSite, question: str, notice: str):
     claim(site)
     conversation = site.conversation()
-    ask(site, conversation, question, "x", "存储")
-    other = "What else?" if notice == ZH else "还有什么？"
+    ask(site, conversation, question, "x", "storage")
+    other = "What else?" if notice == ZH else "\u8fd8\u6709\u4ec0\u4e48\uff1f"  # the same
     for _ in range(3):
         site.say(conversation, other, "y")
     answer = site.store.messages(conversation)[1]
@@ -136,9 +148,9 @@ def test_an_answer_whose_question_is_on_another_page(site: EmberSite, question: 
 def test_no_notice_without_the_answer(site: EmberSite):
     grants = claim(site)
     conversation = site.conversation()
-    ask(site, conversation, "What is the plan?", "Local storage.", "存储")
+    ask(site, conversation, "What is the plan?", "Local storage.", "storage")
     cancelled = site.say(
-        conversation, "And now?", lambda _: [search("存储")],
+        conversation, "And now?", lambda _: [search("storage")],
         lambda _: (site.ember.cancel(conversation), "z"),
     )[-1][1]["message"]  # fmt: skip
     assert (cancelled["text"], cancelled["stop_reason"]) == ("", "cancelled")

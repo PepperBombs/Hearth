@@ -25,8 +25,8 @@ from tests.history import old_claim
 
 PURPOSE = "project handover"
 SCOPE = "project:hearth"
-BODY = "项目决定采用本地存储"
-SECRET = "私人决定：合成的秘密内容"
+BODY = "Project decision: use local storage"
+SECRET = "Private decision: synthetic secret content"
 MISSING = "mem_" + "f" * 32
 PROVIDER = "provider:lab"  # declared behind every agent of the lab
 
@@ -133,7 +133,7 @@ def lab(tmp_path: Path) -> Lab:
 
 def add_private(lab: Lab) -> str:
     return lab.owner(
-        "memory-add", "--scope", SCOPE, "--kind", "decision", "--title", "私人决定",
+        "memory-add", "--scope", SCOPE, "--kind", "decision", "--title", "Private decision",
         "--body-file", "-", stdin=SECRET,
     )["memory_id"]  # fmt: skip
 
@@ -142,7 +142,7 @@ def test_share_read_revoke_and_restart(lab: Lab) -> None:
     a_id, a = lab.agent("agent-a", "--propose-scope", SCOPE)
     b_id, b = lab.agent("agent-b", "--may-request-access")
     private = add_private(lab)
-    decision: dict[str, Any] = {"kind": "decision", "title": "存储方案", "body": BODY}
+    decision: dict[str, Any] = {"kind": "decision", "title": "Storage plan", "body": BODY}
     # Written by A when agents could still write.
     shared, kept = (old_claim(lab.db, a_id, scope=SCOPE, **decision) for _ in range(2))
 
@@ -219,10 +219,10 @@ def test_share_read_revoke_and_restart(lab: Lab) -> None:
         async with lab.session(b) as client:
             got = await ok(client, "memory_get", memory_id=shared, **read)
             assert got["fields"] == {"body": BODY} and got["version"] == 1
-            hits = await ok(client, "memory_search", query="决定", purpose=PURPOSE)
+            hits = await ok(client, "memory_search", query="decision", purpose=PURPOSE)
             assert [item["memory_id"] for item in hits["items"]] == [shared]
             assert hits["total"] == 1
-            for tool, extra in (("memory_search", {"query": "秘密"}), ("memory_list", {})):
+            for tool, extra in (("memory_search", {"query": "secret"}), ("memory_list", {})):
                 assert private not in str(await ok(client, tool, purpose=PURPOSE, **extra))
             wider = {**read, "fields": ["body", "title"]}
             await refused(client, "memory_get", memory_id=shared, **wider)
@@ -241,12 +241,12 @@ def test_share_read_revoke_and_restart(lab: Lab) -> None:
 
     async def update_then_revoke() -> None:
         async with lab.session(b) as reader:
-            old_claim(lab.db, a_id, memory_id=shared, **{**decision, "body": "新的决定"})
+            old_claim(lab.db, a_id, memory_id=shared, **{**decision, "body": "A new decision"})
             await refused(reader, "memory_get", memory_id=shared, **{**read, "version": 2})
             await ok(reader, "memory_get", memory_id=shared, **read)
             await anyio.to_thread.run_sync(lab.owner, "grant-revoke", grant)
             await refused(reader, "memory_get", memory_id=shared, **read)
-            gone = await ok(reader, "memory_search", query="决定", purpose=PURPOSE)
+            gone = await ok(reader, "memory_search", query="decision", purpose=PURPOSE)
             assert gone["total"] == 0
 
     anyio.run(update_then_revoke)
@@ -259,11 +259,11 @@ def test_share_read_revoke_and_restart(lab: Lab) -> None:
             still = await ok(
                 client, "memory_get", memory_id=kept, version=1, fields=["title"], purpose=PURPOSE
             )
-            assert still["fields"] == {"title": "存储方案"}
+            assert still["fields"] == {"title": "Storage plan"}
 
     anyio.run(after_restart)
     history = lab.owner("memory-history", shared)
-    assert [row["body"] for row in history] == [BODY, "新的决定"]
+    assert [row["body"] for row in history] == [BODY, "A new decision"]
     states = {row["grant_id"]: row["state"] for row in lab.owner("grants")}
     assert states == {
         grant: "revoked", disclosed: "active", **dict.fromkeys(kept_grants, "active"),
@@ -281,7 +281,7 @@ def test_share_read_revoke_and_restart(lab: Lab) -> None:
     assert (b_id, "memory.read.prepare", "denied", "grant_revoked") in reasons
     assert (b_id, "memory.read.prepare", "denied", "version_not_granted") in reasons
     dump = json.dumps(audit, ensure_ascii=False)
-    for text in (BODY, SECRET, "存储方案", "秘密"):
+    for text in (BODY, SECRET, "Storage plan", "secret"):
         assert text not in dump
     for path in (a, b, lab.owner_file):
         token = path.read_text().strip()
@@ -300,7 +300,7 @@ def test_private_record_is_not_inferable_over_mcp(lab: Lab) -> None:
                     purpose=PURPOSE,
                 )
             ]  # fmt: skip
-            for tool, extra in (("memory_search", {"query": "决定"}), ("memory_list", {})):
+            for tool, extra in (("memory_search", {"query": "decision"}), ("memory_list", {})):
                 page = await ok(client, tool, purpose=PURPOSE, **extra)
                 page.pop("request_id")
                 seen.append(page)

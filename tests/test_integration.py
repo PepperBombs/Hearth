@@ -47,12 +47,15 @@ def state(lab: Lab, scratch: Path) -> dict:
 
 def test_markdown_import_needs_owner_approval_and_resyncs(lab: Lab, tmp_path: Path):
     notes = tmp_path / "notes"
-    write(notes, "决定.md", "---\ntitle: 存储决定\nstatus: user_confirmed\n---\n采用本地存储\n")
-    write(notes, "sub/b.md", "# 第二篇\n内容")
-    write(notes, "gone.md", "# 将删除\n内容三")
+    # A Chinese file name, title and text: "decision", "Storage decision", "Use local storage".
+    named, chinese = "\u51b3\u5b9a.md", "\u5b58\u50a8\u51b3\u5b9a"
+    text = "\u91c7\u7528\u672c\u5730\u5b58\u50a8"
+    write(notes, named, f"---\ntitle: {chinese}\nstatus: user_confirmed\n---\n{text}\n")
+    write(notes, "sub/b.md", "# Second note\nText")
+    write(notes, "gone.md", "# To be deleted\nText three")
     write(tmp_path, "outside.md", "OUTSIDE")
     (notes / "out.md").symlink_to(tmp_path / "outside.md")
-    (notes / "in.md").symlink_to(notes / "决定.md")
+    (notes / "in.md").symlink_to(notes / named)
     (notes / "dir").symlink_to(notes / "sub")
     (notes / "bad.md").write_bytes(b"\xff\xfe")
 
@@ -74,22 +77,22 @@ def test_markdown_import_needs_owner_approval_and_resyncs(lab: Lab, tmp_path: Pa
         "in.md": "symlink_rejected",
         "out.md": "symlink_escape",
     }
-    assert titles(lab) == {"存储决定", "第二篇", "将删除"}
+    assert titles(lab) == {chinese, "Second note", "To be deleted"}
     assert {row["assertion_status"] for row in lab.owner("memory-search")} == {"unverified_import"}
     assert lab.owner("import-markdown", "notes")["unchanged"] == 3
 
-    write(notes, "sub/b.md", "# 第二篇\n改过的内容")
+    write(notes, "sub/b.md", "# Second note\nChanged text")
     (notes / "gone.md").unlink()
     second = lab.owner("import-markdown", "notes")
     assert (second["updated"], second["unchanged"], second["missing"]) == (1, 1, 1)
-    changed = lab.owner("memory-search", "--query", "改过")[0]
+    changed = lab.owner("memory-search", "--query", "changed")[0]
     assert (changed["version"], changed["evidence"]) == (2, "notes/sub/b.md")
-    assert "将删除" in titles(lab)  # a missing file is reported, never deleted for the owner
+    assert "To be deleted" in titles(lab)  # a missing file is reported, never deleted for the owner
 
     lab.owner("memory-delete", changed["memory_id"])
     third = lab.owner("import-markdown", "notes")
     assert (third["created"], third["blocked_by_deletion"]) == (0, 1)
-    assert "第二篇" not in titles(lab)
+    assert "Second note" not in titles(lab)
 
     lab.owner("source-revoke", "notes")
     assert lab.command("import-markdown", "notes").returncode == 1
@@ -109,13 +112,13 @@ def test_authorized_root_replaced_by_a_link_is_refused(lab: Lab, tmp_path: Path)
 def populate(lab: Lab, tmp_path: Path) -> tuple[str, str, Path]:
     """Imported note, confirmed two-version memory, live and revoked grants, tombstone."""
     notes = tmp_path / "notes"
-    write(notes, "a.md", "---\ntags: [甲, 乙]\n---\n# 笔记\n正文")
+    write(notes, "a.md", "---\ntags: [one, two]\n---\n# Note\nText")
     lab.owner("source-authorize", "notes", str(notes), "--scope", SCOPE)
     lab.owner("import-markdown", "notes")
     agent_id, credential = lab.agent("agent-b")
-    base = ("--kind", "decision", "--title", "决定", "--body-file", "-")
-    memory = lab.owner("memory-add", "--scope", SCOPE, *base, stdin="第一版")["memory_id"]
-    lab.owner("memory-update", memory, "--expected-version", "1", *base, stdin="第二版")
+    base = ("--kind", "decision", "--title", "Decision", "--body-file", "-")
+    memory = lab.owner("memory-add", "--scope", SCOPE, *base, stdin="First version")["memory_id"]
+    lab.owner("memory-update", memory, "--expected-version", "1", *base, stdin="Second version")
     grant = (
         "--agent", agent_id, "--memory", memory, "--version", "2", "--field", "body",
         "--purpose", PURPOSE, "--expires-in", "3600",
@@ -123,7 +126,7 @@ def populate(lab: Lab, tmp_path: Path) -> tuple[str, str, Path]:
     lab.approve(*grant)
     _, revoked = lab.approve(*grant)
     lab.owner("grant-revoke", revoked)
-    dead = lab.owner("memory-add", "--scope", SCOPE, *base, stdin="已删除")["memory_id"]
+    dead = lab.owner("memory-add", "--scope", SCOPE, *base, stdin="Deleted")["memory_id"]
     lab.owner("memory-delete", dead)
     return memory, dead, credential
 
@@ -158,7 +161,7 @@ def test_round_trip_into_an_empty_database(lab: Lab, tmp_path: Path):
     assert {row["state"] for row in after["grants"]} == {"imported_inactive"}
     assert {row["approved_at"] for row in copy.owner("grants")} == {None}
     history = copy.owner("memory-history", memory)
-    assert [row["body"] for row in history] == ["第一版", "第二版"]
+    assert [row["body"] for row in history] == ["First version", "Second version"]
     # The old credential means nothing here.
     done = copy.command("grants", credential=credential)
     assert "unauthenticated" in done.stderr
@@ -179,7 +182,7 @@ def test_round_trip_into_an_empty_database(lab: Lab, tmp_path: Path):
     copy.approve(*terms)
     anyio.run(attempt, refused)  # reading alone
     copy.approve(*terms, "--action", "disclose", "--recipient", PROVIDER)
-    assert anyio.run(attempt, ok)["fields"] == {"body": "第二版"}
+    assert anyio.run(attempt, ok)["fields"] == {"body": "Second version"}
 
 
 def test_deleted_record_does_not_return_from_an_old_bundle(lab: Lab, tmp_path: Path):

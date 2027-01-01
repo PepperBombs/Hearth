@@ -512,7 +512,9 @@ def lab(tmp_path: Path) -> Lab:
     return lab
 
 
-DECISION = {"kind": "decision", "title": "存储方案", "body": "项目决定采用本地存储"}
+DECISION = {
+    "kind": "decision", "title": "Storage plan", "body": "Project decision: use local storage",
+}  # fmt: skip
 
 
 def test_bridge_outlives_the_core_without_reading_the_database(lab: Lab):
@@ -539,7 +541,7 @@ def test_bridge_outlives_the_core_without_reading_the_database(lab: Lab):
                 outcome.append(payload["error"]["code"] if failed else "written")
 
             outcome: list[str] = []
-            second = {**DECISION, "title": "另一项"}  # an equal one would be kept once anyway
+            second = {**DECISION, "title": "Another one"}  # an equal one would be kept once anyway
             with blocked_database(lab.db):
                 async with anyio.create_task_group() as tasks:
                     tasks.start_soon(write, outcome)
@@ -557,8 +559,9 @@ def test_bridge_outlives_the_core_without_reading_the_database(lab: Lab):
 def test_two_agents_changing_the_same_version_cannot_both_win(lab: Lab):
     """Both propose for version 1. After one is approved the other is out of date, and an
     approval of it that was prepared before is refused."""
-    memory = lab.owner("memory-add", "--scope", SCOPE, "--kind", "decision", "--title", "存储方案",
-                       "--body-file", "-", stdin="原来的决定")["memory_id"]  # fmt: skip
+    memory = lab.owner("memory-add", "--scope", SCOPE, "--kind", "decision",
+                       "--title", "Storage plan", "--body-file", "-",
+                       stdin="The original decision")["memory_id"]  # fmt: skip
     credentials = []
     for name in ("agent-a", "agent-b"):
         agent_id, credential = lab.agent(name, "--propose-scope", SCOPE)
@@ -577,8 +580,8 @@ def test_two_agents_changing_the_same_version_cannot_both_win(lab: Lab):
 
         async with lab.session(credentials[0]) as one, lab.session(credentials[1]) as two:
             async with anyio.create_task_group() as tasks:
-                tasks.start_soon(attempt, one, "甲的版本")
-                tasks.start_soon(attempt, two, "乙的版本")
+                tasks.start_soon(attempt, one, "The version of A")
+                tasks.start_soon(attempt, two, "The version of B")
         return results
 
     assert anyio.run(scenario) == ["waits_for_owner"] * 2  # neither learns of the other
