@@ -283,6 +283,8 @@ In 266 trials with the withdrawal timed to coincide with the last check, 200 wer
 
 Requested by the owner; effective from this round.
 
+Partly replaced by [030](#030-adopted--everything-in-the-repository-is-written-in-english): the project documents no longer stay in Chinese, and the demo samples no longer include two Chinese items. The rest stands.
+
 - English is authoritative for the web page, the launcher, signing in, errors and Ember's fixed texts. There is no language switch. The project documents stay in Chinese and quote the interface texts in the original.
 - **Memories, conversations and existing demo data are kept as they are**: not translated, not rewritten, not written a second time. New demo samples are mainly in English, with two Chinese items kept to try Chinese search and mixed text.
 - The old prototype is not changed.
@@ -426,3 +428,12 @@ so agents without the flag would have been a way around the rule. Rejected as we
 unreviewed text among the memories. Cost: this breaks existing agents on purpose. All of them lose access until
 the owner approves again, for a declared provider, and those that wrote directly have to propose. [UPGRADE](UPGRADE.md) says how. Re-evaluate
 when a client can be given its own host account.
+
+## 030 Adopted · Everything in the repository is written in English
+
+2027-01-01 · Requested by the owner.
+
+Documents, comments and sample data are all written in English. This replaces two points of [025](#025-adopted--the-interface-is-in-english-by-default-and-user-data-is-never-translated): that the project documents stay in Chinese, and that two of the demo samples are Chinese.
+
+- The rest of 025 stands. Users' memories and conversations are never translated, and Ember answers in the language of the question.
+- Chinese that the program or a test needs is written as `\u` escapes, with an English comment that says what it means.
